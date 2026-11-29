@@ -19,6 +19,7 @@
 #     서비스 도메인 이름     고객 DNS 담당        alb_record_name
 #     WAF                    고객 보안팀          외부용 LB에 붙일 Web ACL (필요 시 main.tf에서 ec2-<용도>의 waf_acl_arn으로 넘김)
 #     주말 중지 대상·시간    고객 운영팀          ec2_weekend_stop, was/webide.weekend_stop_enable
+#     EKS 관리 서버          고객 EKS 운영 담당   eksadm.enabled (EKS 사이트만), eksadm.tools (kubectl·helm 버전 = 클러스터 버전 ±1 minor, 파일은 00-bootstrap 도구 버킷에 업로드)
 #     접근 로그              고객 보안팀          ALB 접근·연결 로그는 항상 저장 (00-bootstrap 로그 버킷, 중앙화하면 central_log_bucket_arn)
 #     로그 최종 보관 기간    고객 보안팀          00-bootstrap log_retention_days (S3, 기본 365일. CloudWatch는 14일)
 #     삭제 보호 (운영 모드)  고객 운영팀          operation_mode, deletion_protection
@@ -142,6 +143,23 @@ webide = {
   app_port            = 80                      # 서버 서비스 포트 (기본 80)
   health_check_path   = "/"                     # ALB 헬스체크 경로 (기본 /)
   autoscale           = { enabled = false }     # 자동 확장 (형식은 was와 같음, 기본 꺼짐)
+}
+
+# ── EKS 관리 서버 (EKS를 쓰는 사이트만) ─────────────────────────
+# kubectl, helm을 00-bootstrap 도구 버킷에서 받아 설치 (sha256 확인, 같은 버전이 이미 있으면 건너뜀)
+#   파일: s3://<접두어>-s3-tools-01/<도구>/<버전>/linux-amd64/<도구>  (helm은 tar.gz를 풀어 helm 파일만)
+#   04-eks가 이 서버 SG에서만 EKS API(443)를 허용하고, 이 서버 역할을 클러스터 관리자로 등록
+eksadm = {
+  enabled          = false                   # EKS 사이트면 true
+  ami              = "ami-0eff555c11692fc96" # (켜면 필수) 커스텀 이미지 AMI ID (AWS CLI v2 포함)
+  instance_type    = "t3.small"              # 기본 t3.small
+  project_access   = false                   # (켜면 필수 협의값) 프로젝트 수행자가 이 서버에 SSH로 접근하는지
+  root_volume_size = 30
+  tools = {
+    # version: x.y.z (v 없이), sha256: 올린 파일의 값 (서버 아키텍처용)
+    kubectl = { version = "1.33.4", sha256 = "0000000000000000000000000000000000000000000000000000000000000000" }
+    helm    = { version = "3.18.6", sha256 = "0000000000000000000000000000000000000000000000000000000000000000" }
+  }
 }
 
 # ── SSH 포트 (사이트 전체) ─────────────────────────────────────

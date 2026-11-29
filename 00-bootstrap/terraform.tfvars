@@ -34,6 +34,12 @@ common_tags = {}
 # 모든 CloudWatch 로그 그룹을 S3 로그 버킷으로 보냄 (계정 단위 구독). 쓰지 않는 환경은 false
 enable_log_subscription = false
 
+# ── 도구 버킷 (tools.tf) ──────────────────────────────────────
+# 폐쇄망 서버가 설치할 바이너리 보관 (EKS 관리 서버의 kubectl, helm 등). 기본 생성 <접두어>-s3-tools-01
+#   파일은 구축 담당자가 공식 배포처에서 받아 sha256 확인 후 업로드: <도구>/<버전>/<OS>-<아키텍처>/<파일>
+#   예) aws s3 cp kubectl s3://<버킷>/kubectl/1.33.4/linux-amd64/kubectl
+# create_tools_bucket = true
+
 # ── 운영 모드 (삭제 보호) ─────────────────────────────────────
 # operation_mode = "enable" : 운영. 버킷·KMS 키 삭제 불가, KMS 삭제 대기 30일 등
 # 그 외(null, 기본)         : 모두 삭제 가능 (테스트처럼 만들고 지우는 환경)

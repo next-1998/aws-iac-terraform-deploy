@@ -229,6 +229,13 @@ module "parameters" {
         bucket_arn = module.log_bucket["this"].arn
       }
     } : {},
+    # 도구 버킷 (tools.tf). 경로 <도구>/<버전>/<OS>-<아키텍처>/<파일>
+    var.create_tools_bucket ? {
+      tools = {
+        bucket     = module.tools_bucket["this"].id
+        bucket_arn = module.tools_bucket["this"].arn
+      }
+    } : {},
   )
 
   common_tags = var.common_tags

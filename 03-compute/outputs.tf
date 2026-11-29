@@ -28,12 +28,28 @@ output "backup_plan_check" {
   }
 }
 
+output "eksadm" {
+  value = var.eksadm.enabled ? {
+    instance_id = module.ec2_eksadm[0].instance_id
+    private_ip  = module.ec2_eksadm[0].private_ip
+    tools       = module.ec2_eksadm[0].eks_tools.versions
+  } : null
+}
+
 # 수행자 접근 여부 (필수 협의값): 켠 서버 용도마다 project_access를 정하지 않으면 plan에서 막음
 output "project_access_check" {
-  value = { was = var.was.enabled ? var.was.project_access : null, webide = var.webide.enabled ? var.webide.project_access : null }
+  value = {
+    was    = var.was.enabled ? var.was.project_access : null
+    webide = var.webide.enabled ? var.webide.project_access : null
+    eksadm = var.eksadm.enabled ? var.eksadm.project_access : null
+  }
 
   precondition {
-    condition     = (!var.was.enabled || var.was.project_access != null) && (!var.webide.enabled || var.webide.project_access != null)
-    error_message = "project_access를 정하지 않은 서버 용도가 있습니다: ${join(", ", compact([var.was.enabled && var.was.project_access == null ? "was" : "", var.webide.enabled && var.webide.project_access == null ? "webide" : ""]))}. 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지 협의해 true 또는 false로 넣으세요."
+    condition     = length(local.project_access_missing) == 0
+    error_message = "project_access를 정하지 않은 서버 용도가 있습니다: ${join(", ", local.project_access_missing)}. 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지 협의해 true 또는 false로 넣으세요."
   }
+}
+
+locals {
+  project_access_missing = [for n, s in { was = var.was, webide = var.webide, eksadm = var.eksadm } : n if s.enabled && s.project_access == null]
 }

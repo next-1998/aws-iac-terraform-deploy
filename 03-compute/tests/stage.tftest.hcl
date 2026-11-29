@@ -235,3 +235,75 @@ run "access_sg_project_true" {
     error_message = "접근자 SG 한도 계산: ${module.ec2_was[0].access_sg_check} / ALB ${module.ec2_was[0].alb_access_sg_check}"
   }
 }
+
+run "eksadm_off_by_default" {
+  command = plan
+  assert {
+    condition     = length(module.ec2_eksadm) == 0 && !contains(keys(local.purpose_sg_ids), "eksadm.app")
+    error_message = "EKS 관리 서버는 기본 꺼짐"
+  }
+}
+
+run "eksadm_installs_tools" {
+  command = plan
+  variables {
+    eksadm = {
+      enabled        = true
+      ami            = "ami-0123456789abcdef0"
+      project_access = true
+      tools = {
+        kubectl = { version = "1.33.4", sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+        helm    = { version = "3.18.6", sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+      }
+    }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_tools[0]
+    values = { insecure_value = "{\"bucket\":\"hw-iac-dev-an2-s3-tools-01\",\"bucket_arn\":\"arn:aws:s3:::hw-iac-dev-an2-s3-tools-01\"}" }
+  }
+  assert {
+    condition     = keys(module.ec2_eksadm[0].eks_tools.associations) == ["hw-iac-dev-an2-ssa-eksadmtools-01"]
+    error_message = "도구 설치 연결: ${jsonencode(keys(module.ec2_eksadm[0].eks_tools.associations))}"
+  }
+  assert {
+    condition     = module.ec2_eksadm[0].eks_tools.versions == { helm = "3.18.6", kubectl = "1.33.4" }
+    error_message = "도구 버전: ${jsonencode(module.ec2_eksadm[0].eks_tools.versions)}"
+  }
+  assert {
+    # 같은 단계 SG 이름표에 들어감 (04-eks가 contract로 받음)
+    condition     = contains(keys(local.purpose_sg_ids), "eksadm.app") && output.eksadm != null
+    error_message = "SG 이름표: ${jsonencode(keys(local.purpose_sg_ids))}"
+  }
+  assert {
+    # ALB 없음, 서비스 SG 인바운드 기본 규칙 없음
+    condition     = length([for k in keys(module.ec2_eksadm[0].sg_rules.ingress) : k if startswith(k, "base|")]) == 0
+    error_message = "인바운드 기본 규칙: ${jsonencode(keys(module.ec2_eksadm[0].sg_rules.ingress))}"
+  }
+}
+
+run "reject_eksadm_without_tools" {
+  command = plan
+  variables {
+    eksadm = { enabled = true, ami = "ami-0123456789abcdef0", project_access = false }
+  }
+  expect_failures = [var.eksadm]
+}
+
+run "reject_eksadm_without_project_access" {
+  command = plan
+  variables {
+    eksadm = {
+      enabled = true
+      ami     = "ami-0123456789abcdef0"
+      tools = {
+        kubectl = { version = "1.33.4", sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+        helm    = { version = "3.18.6", sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+      }
+    }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_tools[0]
+    values = { insecure_value = "{\"bucket\":\"hw-iac-dev-an2-s3-tools-01\"}" }
+  }
+  expect_failures = [output.project_access_check]
+}

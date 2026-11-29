@@ -25,5 +25,6 @@ locals {
   n = {
     state_bucket = "${local.name_prefix}-s3-tfstate-01"
     log_bucket   = "${local.name_prefix}-s3-logs-01"
+    tools_bucket = "${local.name_prefix}-s3-tools-01"
   }
 }

@@ -1,0 +1,3 @@
+sg,no,direction,protocol,from_port,to_port,source,description,memo
+app,1,egress,tcp,443,443,pl:corp_proxy,to corp proxy,차트·이미지 저장소 (사내 프록시 경유)
+app,2,egress,tcp,22,22,cidr:10.185.20.0/24,git over ssh,사내 Git 서버 (매니페스트·차트)

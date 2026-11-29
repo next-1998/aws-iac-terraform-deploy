@@ -1,0 +1,32 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadToolsBucket",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": [
+%{ for i, t in tools ~}
+        "arn:${partition}:s3:::${bucket}/${t}/*"%{ if i < length(tools) - 1 },%{ endif }
+%{ endfor ~}
+      ]
+    },
+%{ if kms_key_arn != null ~}
+    {
+      "Sid": "DecryptToolsBucketObjects",
+      "Effect": "Allow",
+      "Action": "kms:Decrypt",
+      "Resource": "${kms_key_arn}",
+      "Condition": {
+        "StringEquals": { "kms:ViaService": "s3.${region}.amazonaws.com" }
+      }
+    },
+%{ endif ~}
+    {
+      "Sid": "FindEksClusters",
+      "Effect": "Allow",
+      "Action": ["eks:DescribeCluster", "eks:ListClusters"],
+      "Resource": "*"
+    }
+  ]
+}

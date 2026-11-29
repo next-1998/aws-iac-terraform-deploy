@@ -35,6 +35,25 @@ run "defaults" {
   }
 }
 
+run "tools_bucket_default" {
+  command = plan
+  assert {
+    condition     = module.tools_bucket["this"].bucket == "hw-iac-dev-an2-s3-tools-01" && length(module.tools_logging) == 1
+    error_message = "tools bucket: ${module.tools_bucket["this"].bucket}, 접근 로그 ${length(module.tools_logging)}"
+  }
+}
+
+run "tools_bucket_off" {
+  command = plan
+  variables {
+    create_tools_bucket = false
+  }
+  assert {
+    condition     = length(module.tools_bucket) == 0 && !contains(keys(module.parameters.names), "tools")
+    error_message = "create_tools_bucket = false면 버킷·파라미터 없음"
+  }
+}
+
 run "central_logs_without_local_log_bucket" {
   command = plan
   variables {
@@ -65,7 +84,7 @@ run "account_security_defaults" {
     error_message = "계정 S3 퍼블릭 차단 4개 모두 true여야 함: ${jsonencode(module.s3_account_public_access_block[0].settings)}"
   }
   assert {
-    condition     = toset(keys(module.parameters.names)) == toset(["state", "logs", "kms", "naming"])
+    condition     = toset(keys(module.parameters.names)) == toset(["state", "logs", "kms", "naming", "tools"])
     error_message = "파라미터: ${jsonencode(keys(module.parameters.names))}"
   }
 }
