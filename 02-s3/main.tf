@@ -31,7 +31,8 @@ locals {
   s3_kms_key_arn = lookup(var.central_kms_key_arns, "s3", try(local.boot.kms.key_arns.s3, null))
   log_bucket     = try(local.boot.logs.bucket, null)
 
-  cdn_values      = { for i, n in data.aws_ssm_parameters_by_path.cdn.names : n => data.aws_ssm_parameters_by_path.cdn.values[i] }
+  # CloudFront 배포 ARN은 비밀값이 아님 (by_path 조회 결과는 민감값으로 표시되므로 풀어서 씀)
+  cdn_values      = { for i, n in nonsensitive(data.aws_ssm_parameters_by_path.cdn.names) : n => nonsensitive(data.aws_ssm_parameters_by_path.cdn.values[i]) }
   cloudfront_arns = try(jsondecode(lookup(local.cdn_values, "/iac/${var.site}/03-cdn/cloudfront", "{}")), {})
 }
 

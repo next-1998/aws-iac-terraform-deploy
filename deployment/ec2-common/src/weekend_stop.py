@@ -82,16 +82,20 @@ def handle_rds(action):
             targets.append(db["DBInstanceIdentifier"])
 
     logger.info(json.dumps({"target": "rds", "action": action, "instances": targets, "skipped_aurora": skipped, "dry_run": DRY_RUN}))
-    if not DRY_RUN:
-        for db_id in targets:
-            try:
-                if action == "stop":
-                    rds.stop_db_instance(DBInstanceIdentifier=db_id)
-                else:
-                    rds.start_db_instance(DBInstanceIdentifier=db_id)
-            except Exception as ex:  # 한 대가 실패해도 나머지는 계속
-                logger.error(json.dumps({"db": db_id, "error": str(ex)}))
-    return targets
+    if DRY_RUN:
+        return targets, []
+    done, failed = [], []
+    for db_id in targets:
+        try:
+            if action == "stop":
+                rds.stop_db_instance(DBInstanceIdentifier=db_id)
+            else:
+                rds.start_db_instance(DBInstanceIdentifier=db_id)
+            done.append(db_id)
+        except Exception as ex:  # 한 대가 실패해도 나머지는 계속하고, 끝난 뒤 실패로 알림
+            logger.error(json.dumps({"db": db_id, "error": str(ex)}))
+            failed.append({"db": db_id, "error": str(ex)})
+    return done, failed
 
 
 def lambda_handler(event, context):
@@ -100,10 +104,15 @@ def lambda_handler(event, context):
         raise ValueError(f"action은 stop 또는 start여야 합니다: {action}")
 
     if TARGET == "ec2":
-        result = handle_ec2(action)
+        done, failed = handle_ec2(action), []  # EC2는 한 번에 요청 (실패하면 예외가 그대로 올라감)
     elif TARGET == "rds":
-        result = handle_rds(action)
+        done, failed = handle_rds(action)
     else:
         raise ValueError(f"TARGET은 ec2 또는 rds여야 합니다: {TARGET}")
 
-    return {"target": TARGET, "action": action, "count": len(result)}
+    result = {"target": TARGET, "action": action, "count": len(done), "succeeded": done, "failed": failed, "dry_run": DRY_RUN}
+    logger.info(json.dumps(result))
+    # 일부라도 실패하면 Lambda를 실패로 끝냄 (Lambda Errors 지표·재시도에 잡히게). 성공한 것은 이미 처리됨
+    if failed:
+        raise RuntimeError(f"{TARGET} {action} 실패 {len(failed)}건 (성공 {len(done)}건): {json.dumps(failed, ensure_ascii=False)}")
+    return result

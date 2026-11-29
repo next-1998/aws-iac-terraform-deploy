@@ -164,6 +164,15 @@ def grow(alarm_name, description):
         logger.info("%s: 변경 진행 중 (%s) - 다음 확인 때 처리", where, m["ModificationState"])
         return "in_progress"
     if m and datetime.datetime.now(datetime.timezone.utc) - m["StartTime"] < COOLDOWN:
+        # 볼륨은 이미 늘었는데 알람이 남아 있으면 지난번 파일시스템 확장이 실패했을 수 있음 → 확장만 다시 시도 (여러 번 해도 안전)
+        if m["ModificationState"] in ("optimizing", "completed") and m.get("TargetSize") == size:
+            status, output = _grow_filesystem(t["instance"], t["path"])
+            if status == "Success":
+                cw.set_alarm_state(AlarmName=alarm_name, StateValue="OK", StateReason=f"filesystem grown (retry) at {size} GiB")
+                _notify(f"[EBS 자동 증설] 파일시스템 확장 재시도 성공 {alarm_name}", f"{where}: {size} GiB\n\n{output[-2000:]}")
+                return "fs_retried"
+            logger.warning("%s: 파일시스템 확장 재시도 실패 (%s)", where, status)
+            return "fs_retry_failed"
         logger.info("%s: 6시간 대기 중 (마지막 변경 %s) - 다음 확인 때 처리", where, m["StartTime"])
         return "cooldown"
 
@@ -175,6 +184,15 @@ def grow(alarm_name, description):
     ec2.modify_volume(VolumeId=t["volume"], Size=new_size)
     _wait_modification(t["volume"])
     status, output = _grow_filesystem(t["instance"], t["path"])
+
+    if status != "Success":
+        # 볼륨은 늘었지만 파일시스템 확장 실패 (Failed, TimedOut, Timeout 등): 알람을 ALARM으로 남겨 다음 retry에서
+        # 파일시스템 확장만 다시 시도 (위 cooldown 분기). 볼륨을 또 늘리지는 않음
+        _notify(
+            f"[EBS 자동 증설] 파일시스템 확장 실패 {alarm_name}",
+            f"{where}: 볼륨 {size} → {new_size} GiB는 됐지만 파일시스템 확장 결과가 {status}입니다. 다음 확인 때 확장만 다시 시도합니다.\n\n{output[-2000:]}",
+        )
+        return "fs_failed"
 
     # OK로 되돌려 두면 사용률이 여전히 높을 때 다시 ALARM → 다음 증설 (6시간 뒤 retry)
     cw.set_alarm_state(AlarmName=alarm_name, StateValue="OK", StateReason=f"EBS grown {size} -> {new_size} GiB")
