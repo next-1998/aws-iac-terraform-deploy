@@ -41,9 +41,11 @@ run "central_logs_without_local_log_bucket" {
     create_log_bucket = false
     # 중앙 로그 계정을 쓰므로 CloudWatch 로그도 중앙 destination으로
     cloudwatch_logs_destination_arn = "arn:aws:logs:ap-northeast-2:333333333333:destination:central-cwlogs"
+    # 로그를 중앙화하면 CloudTrail도 중앙 로그 버킷으로
+    cloudtrail = { bucket_name = "central-logs-bucket" }
   }
   assert {
-    condition     = length(module.log_bucket) == 0
+    condition     = length(module.log_bucket) == 0 && output.cloudtrail_check.bucket == "central-logs-bucket" && length(local.cloudtrail_bucket_statements) == 0
     error_message = "logs=${length(module.log_bucket)}"
   }
 }
@@ -137,6 +139,7 @@ run "cloudwatch_logs_export_explicitly_off" {
   command = plan
   variables {
     create_log_bucket     = false
+    cloudtrail            = { bucket_name = "central-logs-bucket" } # 로그 버킷이 없으면 CloudTrail은 중앙 버킷으로
     cloudwatch_logs_to_s3 = false
   }
   assert {
@@ -151,6 +154,7 @@ run "reject_cloudwatch_export_without_destination" {
   variables {
     # 켜져 있는데(기본값) 보낼 곳이 없음 → 조용히 꺼지지 않고 plan에서 막힘
     create_log_bucket = false
+    cloudtrail        = { bucket_name = "central-logs-bucket" } # 로그 버킷이 없으면 CloudTrail은 중앙 버킷으로
   }
   expect_failures = [var.cloudwatch_logs_to_s3]
 }
@@ -330,4 +334,38 @@ run "reject_hyphen_in_vpc_name" {
     naming = { company = "hw", service = "iac", env = "dev", vpc = "ia-test" }
   }
   expect_failures = [var.naming]
+}
+
+run "cloudtrail_to_local_log_bucket" {
+  # 기본: 이 계정 로그 버킷 <VPC>/cloudtrail/<추적 이름>/ 으로. 버킷 정책에 이 추적만 허용하는 문장 2개
+  command = plan
+  assert {
+    condition = (
+      output.cloudtrail_check.prefix == "${local.vpc_name}/cloudtrail/${local.name_prefix}-ct-main-01" &&
+      length(module.cloudtrail) == 1 &&
+      jsonencode([for s in local.cloudtrail_bucket_statements : s.Sid]) == jsonencode(["CloudTrailAclCheck", "CloudTrailWrite"])
+    )
+    error_message = "CloudTrail: ${jsonencode(output.cloudtrail_check)}"
+  }
+}
+
+run "cloudtrail_off_for_org_trail" {
+  # 조직 추적이 이 계정을 기록하면 끔
+  command = plan
+  variables {
+    cloudtrail = { enabled = false }
+  }
+  assert {
+    condition     = length(module.cloudtrail) == 0 && length(local.cloudtrail_bucket_statements) == 0
+    error_message = "CloudTrail 끔"
+  }
+}
+
+run "reject_cloudtrail_without_bucket" {
+  command = plan
+  variables {
+    create_log_bucket               = false
+    cloudwatch_logs_destination_arn = "arn:aws:logs:ap-northeast-2:333333333333:destination:central-cwlogs"
+  }
+  expect_failures = [output.cloudtrail_check]
 }

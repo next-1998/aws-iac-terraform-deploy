@@ -11,6 +11,7 @@ output "contract" {
     # 접근자 목록 (01-network access_lists) → SG 기본 규칙. 운영 모드면 operation = false 목록은 뺌
     access_lists   = { for n, a in try(var.network.routing.access_lists, {}) : n => { id = a.id, max_entries = a.max_entries, project = !a.operation } if a.operation || !var.operation } # project = 수행자 목록 (리소스의 project_access가 true일 때만 붙임)
     kms_key_source = local.local_rds_key ? "local" : "central"
+    log_bucket     = var.log_bucket # NLB 접근 로그 (rds-core·aurora-core 개별 NLB도 씀)
     # 백업·유지 관리 시간, 기본 경보 (사이트 공통)
     windows = var.windows
     alarms  = var.alarms

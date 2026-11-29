@@ -19,7 +19,7 @@
 #     서비스 도메인 이름     고객 DNS 담당        alb_record_name
 #     WAF                    고객 보안팀          외부용 LB에 붙일 Web ACL (필요 시 main.tf에서 ec2-<용도>의 waf_acl_arn으로 넘김)
 #     주말 중지 대상·시간    고객 운영팀          ec2_weekend_stop, was/webide.weekend_stop_enable
-#     접근 로그              고객 보안팀          enable_alb_access_logs, central_log_bucket_arn
+#     접근 로그              고객 보안팀          ALB 접근·연결 로그는 항상 저장 (00-bootstrap 로그 버킷, 중앙화하면 central_log_bucket_arn)
 #     로그 최종 보관 기간    고객 보안팀          00-bootstrap log_retention_days (S3, 기본 365일. CloudWatch는 14일)
 #     삭제 보호 (운영 모드)  고객 운영팀          operation_mode, deletion_protection
 ############################################################
@@ -39,8 +39,6 @@ common_tags = {}
 ec2_subnet_access = ["db", "efs"]
 
 # ── 로그 ──────────────────────────────────────────────────────
-# ALB 접근 로그 저장 여부 (기본 true)
-enable_alb_access_logs = true
 
 # 중앙 로그 계정 버킷 ARN. null(기본)이면 이 계정의 00-bootstrap 로그 버킷
 central_log_bucket_arn = null

@@ -144,7 +144,7 @@ module "log_policy" {
   bucket     = module.log_bucket[each.key].id
   bucket_arn = module.log_bucket[each.key].arn
 
-  policy_statements = [
+  policy_statements = concat([
     {
       Sid       = "FlowLogsWrite"
       Effect    = "Allow"
@@ -189,7 +189,7 @@ module "log_policy" {
         ArnLike      = { "aws:SourceArn" = "arn:${data.aws_partition.current.partition}:s3:::*" }
       }
     },
-  ]
+  ], local.cloudtrail_bucket_statements) # + CloudTrail (cloudtrail.tf, 이 계정 버킷으로 보낼 때)
 
   depends_on = [module.log_public_access_block]
 }

@@ -26,7 +26,7 @@
 | DB | `rds` DB 인스턴스, `rds-pagrp` 파라미터 그룹, `rds-og` 옵션 그룹, `rds-sng` 서브넷 그룹, `rds-cl` Aurora 클러스터, `rds-cpar` 클러스터 파라미터 그룹 |
 | 캐시 | `cache` ElastiCache 복제 그룹, `cache-pagrp` 파라미터 그룹, `cache-sng` 서브넷 그룹 |
 | 보안·관리 | `kms` KMS 키(별칭), `role` IAM 역할, `ipf` 인스턴스 프로파일, `pol` IAM 정책, `ssa` SSM 연결 |
-| 모니터링·로그 | `alm` CloudWatch 알람, `fh` Firehose, `lpol` 로그 계정 정책 |
+| 모니터링·로그 | `alm` CloudWatch 알람, `fh` Firehose, `lpol` 로그 계정 정책, `ct` CloudTrail 추적 |
 | 기타 | `s3` 버킷, `sns` 토픽, `lbd` Lambda, `sch` EventBridge 스케줄, `evb-rule` EventBridge 규칙, `bku-vault` / `bku-plan` / `bku-sel` 백업 볼트·플랜·대상 선택 |
 
 `ResourceKey` 태그(`<대상>_<약어>`)도 같은 코드를 씁니다.
@@ -79,6 +79,9 @@
 | RDS 확장 모니터링 | `<VPC>/rds/RDSOSMetrics/YYYY/MM/DD/` |
 | VPC Flow Logs | `<VPC>/vpc/<VPC>/flow-logs/AWSLogs/<계정>/vpcflowlogs/<리전>/YYYY/MM/DD/HH/` |
 | ALB 접근 로그 | `<VPC>/elb/<ALB 이름>/access-logs/AWSLogs/<계정>/elasticloadbalancing/<리전>/YYYY/MM/DD/` |
+| ALB 연결 로그 | `<VPC>/elb/<ALB 이름>/connection-logs/AWSLogs/<계정>/elasticloadbalancing/<리전>/YYYY/MM/DD/` (항상 구성, 상호 TLS 등에서 기록) |
+| NLB 접근 로그 | `<VPC>/elb/<NLB 이름>/access-logs/AWSLogs/<계정>/elasticloadbalancing/<리전>/YYYY/MM/DD/` (항상 구성. TLS 리스너만 기록되므로 TCP만이면 비어 있음) |
+| CloudTrail | `<VPC>/cloudtrail/<접두어>-ct-main-01/AWSLogs/<계정>/CloudTrail/<리전>/YYYY/MM/DD/` (00-bootstrap. 중앙화하면 중앙 로그 버킷) |
 | Firehose 처리 실패 | `firehose-errors/cwlogs/<오류 유형>/YYYY/MM/DD/` |
 | 로그 그룹 없는 레코드 (구독 연결 확인) | `_control/` |
 

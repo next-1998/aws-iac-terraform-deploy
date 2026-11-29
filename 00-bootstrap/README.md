@@ -6,7 +6,8 @@
 |---|---|---|
 | 이름 규칙 (중앙) | `naming` 입력 | `<회사>-<서비스>-<환경>-<리전 코드>` 접두어를 Parameter Store `/iac/_account/00-bootstrap/naming`에 남김. 모든 이름: `<접두어>-<유형>-<이름>-<순번>[-<AZ>]` |
 | state 버킷 `<접두어>-s3-tfstate-01` | 생성 | 버전 관리, 암호화, 퍼블릭 차단, HTTPS만 허용, **삭제 보호** |
-| 로그 버킷 `<접두어>-s3-logs-01` | 생성 | Flow Logs, ALB 접근 로그, CloudWatch Logs(내보낸 것). SSE-S3, **30일 후 Glacier, 365일 후 삭제** (기본값, 최종 보관일은 고객 협의) |
+| 로그 버킷 `<접두어>-s3-logs-01` | 생성 | Flow Logs, ALB·NLB 로그, S3 접근 로그, CloudTrail, CloudWatch Logs(내보낸 것). SSE-S3, **30일 후 Glacier, 365일 후 삭제** (기본값, 최종 보관일은 고객 협의) |
+| CloudTrail 추적 `<접두어>-ct-main-01` | 생성 | 모든 리전, 전역 서비스 이벤트, 로그 파일 무결성 검증. 로그 버킷 `<VPC>/cloudtrail/<추적 이름>/` (버킷 정책은 이 추적만 허용). 로그를 중앙화하면 `cloudtrail.bucket_name` = 중앙 로그 버킷 (중앙 버킷 정책에 허용 필요), 조직 추적이 이 계정을 기록하면 `cloudtrail.enabled = false` |
 | Parameter Store | 생성 | `/iac/_account/00-bootstrap/state`, `/iac/_account/00-bootstrap/logs` |
 
 ## 실행

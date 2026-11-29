@@ -27,6 +27,12 @@ data "aws_ssm_parameter" "bootstrap_kms" {
   name = "/iac/_account/00-bootstrap/kms"
 }
 
+# 로그 버킷 (NLB 접근 로그). 중앙 로그 버킷(central_log_bucket_arn)이 있으면 그것
+data "aws_ssm_parameter" "bootstrap_logs" {
+  count = var.central_log_bucket_arn == null ? 1 : 0
+  name  = "/iac/_account/00-bootstrap/logs"
+}
+
 locals {
   network = { for k, p in data.aws_ssm_parameter.network : k => jsondecode(p.insecure_value) }
 
@@ -38,6 +44,8 @@ locals {
   az_ok = length(local.network.base.azs) >= 2
 
   logs_kms_key_arn = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms.insecure_value).key_arns.logs, null)
+  # NLB 접근 로그 버킷 이름 (로그는 항상 구성: TCP 리스너라 실제로 쌓이지 않아도 설정)
+  log_bucket = var.central_log_bucket_arn != null ? element(split(":::", var.central_log_bucket_arn), 1) : try(jsondecode(data.aws_ssm_parameter.bootstrap_logs[0].insecure_value).bucket, null)
 
   # 02-shared에 실제로 있는 백업 플랜 (backup_plans 입력 검사용). 백업을 끈 사이트는 빈 목록
   backup_plans_known   = keys(try(jsondecode(data.aws_ssm_parameter.shared.insecure_value).backup_tag_keys, {}))
@@ -64,6 +72,7 @@ module "rds_common" {
   shared_nlb       = try(var.rds_nlb.mode, "") == "shared" && anytrue([for k, v in local.all_dbs : v.nlb != null]) ? { private_ips = var.rds_nlb.private_ips } : null
   protect_nlb      = local.protect.rds
   logs_kms_key_arn = local.logs_kms_key_arn
+  log_bucket       = local.log_bucket
   protect_kms_keys = local.protect.kms_keys
   common_tags      = var.common_tags
 }

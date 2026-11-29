@@ -93,6 +93,13 @@ module "alb" {
     enabled = "true"
   } : {}
 
+  # 연결 로그 (항상 구성. 상호 TLS 등 연결 단위 기록): <VPC>/elb/<ALB 이름>/connection-logs
+  connection_logs = var.access_log_bucket != null ? {
+    bucket  = var.access_log_bucket
+    prefix  = "${local.base.vpc_name}/elb/${local.np}-alb-${local.purpose}-01/connection-logs"
+    enabled = "true"
+  } : {}
+
   common_tags   = var.common_tags
   resource_tags = local.resource_tags
   site          = local.site

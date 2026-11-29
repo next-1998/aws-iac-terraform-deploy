@@ -3,12 +3,6 @@
 ############################################################
 
 # ── 공통 ──────────────────────────────────────────────────────
-variable "enable_alb_access_logs" {
-  description = "ALB 접근 로그 저장 여부 (00-bootstrap 로그 버킷 또는 central_log_bucket_arn)"
-  type        = bool
-  default     = true
-}
-
 # ── ec2-was ───────────────────────────────────────────────────
 variable "was" {
   description = "WAS 서버 설정"

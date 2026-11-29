@@ -30,7 +30,7 @@ data "aws_ssm_parameter" "bootstrap_kms" {
 
 # String 파라미터라 insecure_value로 읽습니다 (value는 항상 sensitive)
 data "aws_ssm_parameter" "bootstrap_logs" {
-  count = var.enable_alb_access_logs && var.central_log_bucket_arn == null ? 1 : 0
+  count = var.central_log_bucket_arn == null ? 1 : 0
   name  = "/iac/_account/00-bootstrap/logs"
 }
 
@@ -47,8 +47,8 @@ locals {
     for p in [var.was, var.webide] : p.enabled && (p.root_auto_grow != null || anytrue([for v in p.ebs_volumes : v.auto_grow != null]))
   ])
 
-  # ALB 접근 로그 버킷 이름
-  access_log_bucket = !var.enable_alb_access_logs ? null : (
+  # ALB 접근·연결 로그 버킷 이름 (로그는 항상 구성: 끄는 옵션 없음)
+  access_log_bucket = (
     var.central_log_bucket_arn != null ? element(split(":::", var.central_log_bucket_arn), 1) :
     jsondecode(data.aws_ssm_parameter.bootstrap_logs[0].insecure_value).bucket
   )

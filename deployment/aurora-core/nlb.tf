@@ -51,6 +51,13 @@ module "nlb" {
   enable_cross_zone_load_balancing = true
   enable_deletion_protection       = var.protect
 
+  # 접근 로그 (항상 구성. NLB는 TLS 리스너만 기록하므로 TCP만이면 쌓이지 않음): <VPC>/elb/<NLB 이름>/access-logs
+  access_logs = try(var.common.log_bucket, null) == null ? {} : {
+    bucket  = var.common.log_bucket
+    prefix  = "${local.base.vpc_name}/elb/${local.np}-nlb-rds${local.db_key}-01/access-logs"
+    enabled = "true"
+  }
+
   common_tags   = var.common_tags
   resource_tags = local.resource_tags
   site          = local.site

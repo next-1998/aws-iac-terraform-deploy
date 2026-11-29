@@ -109,3 +109,9 @@ variable "operation" {
   type        = bool
   default     = false
 }
+
+variable "log_bucket" {
+  description = "NLB 접근 로그를 받을 버킷 이름 (00-bootstrap 로그 버킷 또는 중앙 로그 버킷). 로그는 항상 구성"
+  type        = string
+  default     = null
+}
