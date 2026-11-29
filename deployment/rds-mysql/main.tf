@@ -8,6 +8,7 @@ module "core" {
 
   common           = var.common
   name             = var.name
+  project_access   = var.db.project_access # 수행자 접근자 목록을 붙일지 (03-database 필수 협의값)
   logs_kms_key_arn = var.logs_kms_key_arn
   src_dir          = "${path.module}/src"
   src_label        = "rds-mysql/src"

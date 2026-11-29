@@ -116,3 +116,17 @@ variable "enable_flow_logs" {
   type    = bool
   default = true
 }
+
+variable "access_lists" {
+  description = "접근자 목록 (prefix list, 처음에는 항목 0개). 설명은 deployment/network-base/variables.tf"
+  type = map(object({
+    max_entries = optional(number, 5)
+    operation   = optional(bool, true)
+  }))
+  default = {
+    admin       = { max_entries = 5, operation = true }
+    developer   = { max_entries = 5, operation = true }
+    project_adm = { max_entries = 5, operation = false } # 프로젝트 수행 (운영 때 삭제)
+    project_dev = { max_entries = 5, operation = false } # 프로젝트 개발자 (운영 때 삭제)
+  }
+}

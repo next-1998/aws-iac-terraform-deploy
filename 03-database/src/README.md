@@ -23,6 +23,7 @@ DB마다 한 줄. 자주 정하는 값만 받고 나머지는 tfvars 기본값�
 | `replica` | `true`면 원본과 같은 사양의 읽기 복제본 하나 (Aurora는 클러스터 인스턴스 하나 추가). 나중에 켜도 됨 | `false` |
 | `nlb_allowed_cidrs` | NLB로 접속할 대역, `;`로 여러 개 | NLB 없음 |
 | `nlb_private_ips` | NLB 고정 IP (개별 NLB만): `<AZ 끝 글자>=<IP>`, `;`로 여러 개 (예 `a=10.227.0.200;c=10.227.1.200`). 재배포 때 같은 IP가 필요하면 넣음 | 자동 (NLB를 지울 때까지 유지) |
+| `project_access` | **필수 협의값.** `true`면 프로젝트 수행자 접근자 목록(project_adm, project_dev)을 이 DB 접근자 SG에 붙임 | 비우면 plan에서 막힘 |
 | `memo` | 메모 (Terraform은 쓰지 않음) | |
 
 - 한 DB는 tfvars나 CSV 한 곳에만 적습니다 (같은 키면 plan에서 막힘).

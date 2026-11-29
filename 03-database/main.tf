@@ -49,7 +49,8 @@ module "rds_common" {
   count  = local.any_db ? 1 : 0
 
   network   = local.network
-  placement = var.db_placement # 협의값 (routable | internal). 실제 DB 서브넷 대역이 다르면 plan에서 막음
+  placement = var.db_placement               # 협의값 (routable | internal). 실제 DB 서브넷 대역이 다르면 plan에서 막음
+  operation = var.operation_mode == "enable" # 운영 모드면 operation = false 접근자 목록(project_adm, project_dev)을 SG에서 뺌
   # 백업·유지 관리 시간, 기본 경보 (사이트 공통. 알림 토픽은 02-shared)
   windows                = var.db_windows
   alarms                 = merge(var.db_alarms, { topic_arn = try(jsondecode(data.aws_ssm_parameter.shared.insecure_value).alarm_topic_arn, null) })

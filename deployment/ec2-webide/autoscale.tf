@@ -58,8 +58,8 @@ module "asg_lt" {
   instance_type             = coalesce(var.autoscale.instance_type, var.instance_type)
   iam_instance_profile_name = module.instance_profile.name
   key_name                  = one(data.aws_key_pair.this[*].key_name)
-  vpc_security_group_ids    = [var.common.common_sg_id, module.sg.securitygroup_id]
-  user_data                 = var.user_data == null ? null : base64encode(var.user_data)
+  vpc_security_group_ids    = concat([var.common.common_sg_id, module.sg.securitygroup_id], local.access_sg_ids)
+  user_data                 = local.user_data == null ? null : base64encode(local.user_data)
   instance_name             = "${local.np}-ec2-${local.purpose}-asg"
 
   # 이미지에 들어 있는 EBS 볼륨(루트, 데이터)을 모두 "종료 시 삭제" + 암호화로 덮어씀 (줄일 때 볼륨이 남지 않게)

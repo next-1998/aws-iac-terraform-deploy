@@ -45,3 +45,21 @@ variable "common_tags" {
   type    = map(string)
   default = {}
 }
+
+variable "sg_rules_csv" {
+  description = "SG 규칙 CSV 내용 (테스트용). null이면 src/<name>.sg_rules.csv를 읽음 (없으면 추가 규칙 없음)"
+  type        = string
+  default     = null
+}
+
+variable "sg_rule_limit" {
+  description = "SG 규칙 한도 (AWS 기본 60)"
+  type        = number
+  default     = 60
+}
+
+variable "project_access" {
+  description = "프로젝트 수행자 접근자 목록(project_adm, project_dev)을 이 리소스 접근자 SG에 붙일지 (협의값, 스테이지에서 필수)"
+  type        = bool
+  default     = false
+}

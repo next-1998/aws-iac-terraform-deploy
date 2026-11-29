@@ -20,6 +20,7 @@ variable "was" {
     root_auto_grow   = optional(object({ max_size = number, threshold = optional(number, 80), increase_percent = optional(number, 20), min_increase = optional(number, 10) })) # 루트 볼륨 자동 증설 (null이면 끔)
     backup_plans     = optional(list(string), [])                                                                                                                              # AWS Backup 플랜 목록 (02-shared, 예: ["daily"]). 고정 서버에 태그 Backup-daily = true
     key_pair_name    = optional(string)                                                                                                                                        # 미리 만든 key pair 이름 (null이면 Session Manager로만 접속)
+    project_access   = optional(bool)                                                                                                                                          # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지. 비우면 plan에서 막힘
 
     ebs_volumes         = optional(list(object({ device_name = string, volume_size = number, volume_type = optional(string, "gp3"), mount_point = optional(string), fs_type = optional(string, "xfs"), mount_options = optional(string, "defaults,nofail"), auto_grow = optional(object({ max_size = number, threshold = optional(number, 80), increase_percent = optional(number, 20), min_increase = optional(number, 10) })) })), [])
     weekend_stop_enable = optional(bool, false)
@@ -48,6 +49,7 @@ variable "webide" {
     root_auto_grow   = optional(object({ max_size = number, threshold = optional(number, 80), increase_percent = optional(number, 20), min_increase = optional(number, 10) })) # 루트 볼륨 자동 증설 (null이면 끔)
     backup_plans     = optional(list(string), [])                                                                                                                              # AWS Backup 플랜 목록 (02-shared, 예: ["daily"]). 고정 서버에 태그 Backup-daily = true
     key_pair_name    = optional(string)                                                                                                                                        # 미리 만든 key pair 이름 (null이면 Session Manager로만 접속)
+    project_access   = optional(bool)                                                                                                                                          # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지. 비우면 plan에서 막힘
 
     ebs_volumes         = optional(list(object({ device_name = string, volume_size = number, volume_type = optional(string, "gp3"), mount_point = optional(string), fs_type = optional(string, "xfs"), mount_options = optional(string, "defaults,nofail"), auto_grow = optional(object({ max_size = number, threshold = optional(number, 80), increase_percent = optional(number, 20), min_increase = optional(number, 10) })) })), [])
     weekend_stop_enable = optional(bool, false)
@@ -83,4 +85,19 @@ variable "ec2_subnet_access" {
   description = "EC2 서브넷에서 접근할 종류 (서브넷 태그 Access-<종류> = true → DB·EFS 등이 이 대역을 SG 기본 허용에 넣음)"
   type        = list(string)
   default     = ["db", "efs"]
+}
+
+variable "ssh_port" {
+  description = <<-EOT
+    SSH 포트 (사이트 전체 하나, 고객 협의값). 기본 22
+      서버: 처음 만들 때 user_data로 sshd 포트를 바꿈 (이후 변경은 서버에서 직접. Terraform은 기존 서버를 바꾸지 않음)
+      SG: SG 규칙 CSV의 포트 칸에 ssh라고 쓰면 이 값 (예: common,1,ingress,tcp,ssh,ssh,pl:access_ctl,...)
+  EOT
+  type        = number
+  default     = 22
+
+  validation {
+    condition     = var.ssh_port == 22 || (var.ssh_port >= 1024 && var.ssh_port <= 65535)
+    error_message = "ssh_port는 22 또는 1024~65535여야 합니다 (잘 알려진 포트와 겹치지 않게)."
+  }
 }

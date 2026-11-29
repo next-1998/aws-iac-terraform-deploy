@@ -16,9 +16,15 @@ output "contract" {
     network = var.network
 
     # EC2 공통 네트워크
-    subnet_ids      = local.ec2_subnet_ids                                                          # AZ → ID (태그 Use-ec2 서브넷 또는 자기 서브넷)
-    manual_subnets  = { for k, s in local.manual_subnets : k => module.subnet[k].vpc_subnet[0].id } # 수동 (이름 → ID)
-    subnet_cidrs    = { for k, s in local.all_subnets : k => s.cidr }
+    subnet_ids     = local.ec2_subnet_ids                                                          # AZ → ID (태그 Use-ec2 서브넷 또는 자기 서브넷)
+    manual_subnets = { for k, s in local.manual_subnets : k => module.subnet[k].vpc_subnet[0].id } # 수동 (이름 → ID)
+    subnet_cidrs   = { for k, s in local.all_subnets : k => s.cidr }
+    # SSH 포트와 처음 만들 때 실행할 설정 스크립트 (ec2-<용도>가 user_data 앞에 붙임)
+    ssh_port = var.ssh_port
+    # 접근자 목록 (01-network access_lists) → EC2 용도별 접근자 SG (SSH 포트). 운영 모드면 operation = false 목록은 뺌
+    access_lists = { for n, a in try(var.network.routing.access_lists, {}) : n => { id = a.id, max_entries = a.max_entries, project = !a.operation } if a.operation || !var.operation }
+    # 22(기본)면 스크립트를 넣지 않음 (기존 서버·자동 확장 launch template이 바뀌지 않게). 바꾸면 자동 확장 서버는 순차 교체, 고정 서버는 그대로
+    ssh_user_data   = var.ssh_port == 22 ? null : templatefile("${path.module}/src/ssh_port.sh", { ssh_port = var.ssh_port })
     route_table_ids = { for az in local.rt_azs : az => module.rt[az].vpc_rt.id } # 자기 서브넷의 라우트 테이블 (태그 서브넷이면 01-network 관리)
 
     # 공통 SG (서버 접근용)

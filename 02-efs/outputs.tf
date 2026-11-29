@@ -41,3 +41,13 @@ check "efs_access" {
     error_message = "접근 허용 대역이 없는 EFS가 있습니다 (태그 Access-efs 서브넷이 아직 없음). 03-compute를 배포한 뒤 02-efs를 다시 apply하거나 allowed_cidrs를 넣으세요."
   }
 }
+
+# 수행자 접근 여부 (필수 협의값): 항목마다 project_access를 정하지 않으면 plan에서 막음
+output "project_access_check" {
+  value = { for k, v in var.efs : k => v.project_access }
+
+  precondition {
+    condition     = alltrue([for k, v in var.efs : v.project_access != null])
+    error_message = "project_access를 정하지 않은 EFS가 있습니다: ${join(", ", [for k, v in var.efs : k if v.project_access == null])}. 프로젝트 수행자(project_adm, project_dev)가 이 EFS에 접근하는지 협의해 true 또는 false로 넣으세요."
+  }
+}

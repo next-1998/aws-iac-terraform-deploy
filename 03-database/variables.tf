@@ -35,6 +35,7 @@ variable "rds_postgres" {
     log_retention_days         = optional(number, 14)
     allowed_cidrs              = optional(list(string))
     snapshot_identifier        = optional(string)
+    project_access             = optional(bool) # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 DB에 접근하는지. 비우면 plan에서 막힘
     nlb = optional(object({                     # 이 DB를 NLB에 연결 (기본 없음). 개별/통합은 사이트의 rds_nlb.mode. 쓰기 리스너 = DB port
       allowed_cidrs = list(string)              # NLB로 접속할 고객 접근제어 대역 (필수)
       private_ips   = optional(map(string), {}) # AZ → 고정 IP (개별 NLB일 때만, 비우면 자동)
@@ -84,6 +85,7 @@ variable "rds_mysql" {
     log_retention_days         = optional(number, 14)
     allowed_cidrs              = optional(list(string))
     snapshot_identifier        = optional(string)
+    project_access             = optional(bool) # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 DB에 접근하는지. 비우면 plan에서 막힘
     nlb = optional(object({                     # 이 DB를 NLB에 연결 (기본 없음). 개별/통합은 사이트의 rds_nlb.mode. 쓰기 리스너 = DB port
       allowed_cidrs = list(string)              # NLB로 접속할 고객 접근제어 대역 (필수)
       private_ips   = optional(map(string), {}) # AZ → 고정 IP (개별 NLB일 때만, 비우면 자동)
@@ -133,6 +135,7 @@ variable "rds_mariadb" {
     log_retention_days         = optional(number, 14)
     allowed_cidrs              = optional(list(string))
     snapshot_identifier        = optional(string)
+    project_access             = optional(bool) # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 DB에 접근하는지. 비우면 plan에서 막힘
     nlb = optional(object({                     # 이 DB를 NLB에 연결 (기본 없음). 개별/통합은 사이트의 rds_nlb.mode. 쓰기 리스너 = DB port
       allowed_cidrs = list(string)              # NLB로 접속할 고객 접근제어 대역 (필수)
       private_ips   = optional(map(string), {}) # AZ → 고정 IP (개별 NLB일 때만, 비우면 자동)
@@ -276,6 +279,7 @@ variable "aurora_postgres" {
     log_retention_days         = optional(number, 14)
     allowed_cidrs              = optional(list(string))
     snapshot_identifier        = optional(string) # 클러스터 스냅샷 (처음 한 번만)
+    project_access             = optional(bool)   # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 DB에 접근하는지. 비우면 plan에서 막힘
     nlb = optional(object({                       # NLB 연결 (기본 없음). 쓰기 인스턴스만 (쓰기 주소 DNS 기준)
       allowed_cidrs = list(string)
       private_ips   = optional(map(string), {})
@@ -330,6 +334,7 @@ variable "aurora_mysql" {
     log_retention_days         = optional(number, 14)
     allowed_cidrs              = optional(list(string))
     snapshot_identifier        = optional(string) # 클러스터 스냅샷 (처음 한 번만)
+    project_access             = optional(bool)   # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 DB에 접근하는지. 비우면 plan에서 막힘
     nlb = optional(object({                       # NLB 연결 (기본 없음). 쓰기 인스턴스만 (쓰기 주소 DNS 기준)
       allowed_cidrs = list(string)
       private_ips   = optional(map(string), {})

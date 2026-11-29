@@ -21,7 +21,12 @@ module "prefix_lists_csv" {
 }
 
 locals {
-  prefix_lists = length(var.prefix_lists) > 0 ? var.prefix_lists : module.prefix_lists_csv.prefix_lists
+  user_prefix_lists = length(var.prefix_lists) > 0 ? var.prefix_lists : module.prefix_lists_csv.prefix_lists
+  # 접근자 목록(access_lists)은 항상 만듦: CSV·tfvars에 같은 이름이 있으면 그 항목, 없으면 항목 0개
+  prefix_lists = merge(
+    { for n, a in var.access_lists : n => { max_entries = a.max_entries, entries = {} } },
+    { for n, p in local.user_prefix_lists : n => contains(keys(var.access_lists), n) ? { max_entries = var.access_lists[n].max_entries, entries = p.entries } : p },
+  )
 }
 
 module "prefix_list" {

@@ -134,6 +134,7 @@ module "sg_rules_csv" {
   # sg:<이름>으로 참조할 수 있는 다른 SG: 공통 SG + 같은 단계 다른 용도 SG(<용도>.<sg>, 03-compute가 넘김)
   source_sg_ids   = merge(var.peer_sg_ids, { common = var.common.common_sg_id })
   prefix_list_ids = local.routing.prefix_list_ids
+  port_aliases    = { ssh = try(var.common.ssh_port, 22) } # CSV 포트 칸의 ssh = 03-compute ssh_port
 }
 
 module "sg_ingress" {

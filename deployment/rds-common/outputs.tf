@@ -6,8 +6,10 @@ output "contract" {
     subnet_cidrs      = merge({ for k, s in local.all_subnets : k => s.cidr }, module.subnet_use.subnet_cidrs)
     use_tagged_subnet = local.use_shared # 태그 Use-db = true 서브넷을 쓰는지 (01-network 용도 지정 서브넷 등)
     # 접근 허용 대역: 태그 Access-db = true 서브넷 (EC2 등). rds-core·aurora-core가 기본 허용에 더함
-    access_cidrs   = sort(distinct([for id, s in data.aws_subnet.access_db : s.cidr_block]))
-    kms_key_arn    = local.rds_kms_key_arn
+    access_cidrs = sort(distinct([for id, s in data.aws_subnet.access_db : s.cidr_block]))
+    kms_key_arn  = local.rds_kms_key_arn
+    # 접근자 목록 (01-network access_lists) → SG 기본 규칙. 운영 모드면 operation = false 목록은 뺌
+    access_lists   = { for n, a in try(var.network.routing.access_lists, {}) : n => { id = a.id, max_entries = a.max_entries, project = !a.operation } if a.operation || !var.operation } # project = 수행자 목록 (리소스의 project_access가 true일 때만 붙임)
     kms_key_source = local.local_rds_key ? "local" : "central"
     # 백업·유지 관리 시간, 기본 경보 (사이트 공통)
     windows = var.windows

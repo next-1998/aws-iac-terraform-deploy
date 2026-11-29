@@ -56,6 +56,8 @@ locals {
       prefix_list_ids = module.prefix_list.ids
       # SG 규칙 한도 계산용 (prefix list를 참조하는 규칙 하나가 max_entries만큼 한도를 씀)
       prefix_list_max_entries = { for k, v in local.prefix_lists : k => v.max_entries }
+      # 접근자 목록 (DB·EFS·캐시 SG 기본 규칙): 이름 → { id, max_entries, operation(운영 모드에서도 유지) }
+      access_lists = { for n, a in var.access_lists : n => { id = module.prefix_list.ids[n], max_entries = a.max_entries, operation = a.operation } }
     }
 
     endpoints = {
@@ -115,4 +117,9 @@ output "sizing" {
 output "default_security_group" {
   description = "잠근 기본 SG (규칙 없음)"
   value       = module.default_sg.default_security_group
+}
+
+output "prefix_list_entries" {
+  description = "prefix list 이름 → 항목 (CIDR → 설명). 접근자 목록은 처음에 빈 값 (확인·테스트용)"
+  value       = { for k, v in local.prefix_lists : k => v.entries }
 }

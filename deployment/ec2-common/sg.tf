@@ -36,6 +36,7 @@ module "sg_rules_csv" {
   csv             = local.sg_rules_csv
   sg_ids          = local.sg_ids
   prefix_list_ids = local.routing.prefix_list_ids
+  port_aliases    = { ssh = var.ssh_port }
 
   # 공통 SG는 기본 규칙이 없으므로 한도만 검사
   prefix_list_weights = try(local.routing.prefix_list_max_entries, {})

@@ -111,3 +111,15 @@ variable "tag_lookup" {
   type        = bool
   default     = true
 }
+
+variable "ssh_port" {
+  description = "SSH 포트 (03-compute ssh_port). 처음 만들 때 user_data로 적용, SG CSV 포트 칸의 ssh"
+  type        = number
+  default     = 22
+}
+
+variable "operation" {
+  description = "운영 모드인지 (operation_mode = \"enable\"). 운영 모드면 01-network 접근자 목록 중 operation = false인 목록(project_adm, project_dev)을 EC2 접근자 SG에서 뺌"
+  type        = bool
+  default     = false
+}

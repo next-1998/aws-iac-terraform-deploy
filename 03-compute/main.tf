@@ -65,6 +65,11 @@ module "ec2_common" {
   # EC2 서브넷: 태그 Use-ec2 서브넷 → 없으면 배치 규칙(v1)·내부 대역 고정 칸에 자기 서브넷. 접근할 종류(서브넷 태그 Access-<종류>)는 자기 서브넷에만
   subnet_access = var.ec2_subnet_access
 
+  # SSH 포트 (사이트 전체): 처음 만들 때 user_data로 적용, SG CSV 포트 칸의 ssh
+  ssh_port = var.ssh_port
+  # 운영 모드면 수행자 접근자 목록(project_adm, project_dev)을 EC2 접근자 SG에서 뺌
+  operation = var.operation_mode == "enable"
+
   # 암호화: 로그 그룹은 00-bootstrap의 logs 키(또는 중앙 키). EC2 볼륨은 계정 EBS 기본 키(00-bootstrap ebs)
   logs_kms_key_arn = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms.insecure_value).key_arns.logs, null)
 
@@ -109,6 +114,7 @@ module "ec2_was" {
   root_auto_grow      = var.was.root_auto_grow
   backup_plans        = var.was.backup_plans
   key_pair_name       = var.was.key_pair_name
+  project_access      = coalesce(var.was.project_access, false) # 비우면 루트 검사(project_access_check)가 막음
   ebs_volumes         = var.was.ebs_volumes
   weekend_stop_enable = var.was.weekend_stop_enable
 
@@ -141,6 +147,7 @@ module "ec2_webide" {
   root_auto_grow      = var.webide.root_auto_grow
   backup_plans        = var.webide.backup_plans
   key_pair_name       = var.webide.key_pair_name
+  project_access      = coalesce(var.webide.project_access, false) # 비우면 루트 검사(project_access_check)가 막음
   ebs_volumes         = var.webide.ebs_volumes
   weekend_stop_enable = var.webide.weekend_stop_enable
 

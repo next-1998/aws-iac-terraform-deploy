@@ -77,7 +77,7 @@ module "db" {
 
   parameter_group_name = module.parameter_group.name
   db_subnet_group_name = var.common.subnet_group_name
-  security_group_ids   = [module.sg.securitygroup_id]
+  security_group_ids   = concat([module.sg.securitygroup_id], local.access_sg_ids) # 서비스 SG + 접근자 SG
 
   # 보호(운영): 삭제 보호 + 삭제 시 최종 스냅샷 / 테스트: 바로 삭제
   deletion_protection = var.protect

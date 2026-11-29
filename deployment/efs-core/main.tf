@@ -3,10 +3,12 @@
 #   파일 시스템 <접두어>-efs-<키>-01 (암호화 항상, efs-common 키)
 #   마운트 대상: AZ마다 하나 (efs-common이 정한 서브넷: 용도 태그 Use-efs 서브넷 또는 EFS 자기 서브넷)
 #   SG <접두어>-sg-efs<키>-01: NFS 2049 ← 태그 Access-efs 서브넷 대역 + allowed_cidrs. 아웃바운드 없음
+#     + 설계 때 정한 규칙 src/efs-<키>.sg_rules.csv (sg 열: efs, 형식은 module/_sg_rules_csv/README.md)
 #   백업: backup = true → 태그 Backup-daily = true (02-shared AWS Backup이 태그로 선택. EFS는 시점 복구 없음)
 ############################################################
 locals {
   network = var.common.network
+  routing = var.common.network.routing
   base    = local.network.base
   site    = local.base.site
   np      = local.base.name_prefix
@@ -32,20 +34,6 @@ module "sg" {
   key_target    = local.key
 }
 
-module "sg_ingress" {
-  source = "../../../aws-iac-terraform-module/module/security/aws-securitygroup-workload/ingress-rule"
-  rules = {
-    for c in local.allowed_cidrs : "nfs|${c}" => {
-      security_group_id = module.sg.securitygroup_id
-      ip_protocol       = "tcp"
-      from_port         = 2049
-      to_port           = 2049
-      cidr_ipv4         = c
-      description       = "NFS from ${c}"
-    }
-  }
-}
-
 module "fs" {
   source = "../../../aws-iac-terraform-module/module/storage/aws-efs-workload/file-system"
 
@@ -69,7 +57,7 @@ module "mount_target" {
   mount_targets = {
     for az in local.base.azs : az => {
       subnet_id       = var.common.mount_subnet_ids[az]
-      security_groups = [module.sg.securitygroup_id]
+      security_groups = concat([module.sg.securitygroup_id], local.access_sg_ids) # 서비스 SG + 접근자 SG
     } if contains(keys(var.common.mount_subnet_ids), az)
   }
 }

@@ -363,3 +363,9 @@ variable "key_pair_name" {
   type        = string
   default     = null
 }
+
+variable "project_access" {
+  description = "프로젝트 수행자 접근자 목록(project_adm, project_dev)을 이 서버 접근자 SG에 붙일지 (협의값, 03-compute에서 필수)"
+  type        = bool
+  default     = false
+}

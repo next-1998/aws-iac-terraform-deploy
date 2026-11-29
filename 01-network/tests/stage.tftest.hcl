@@ -52,3 +52,32 @@ run "names_follow_central_prefix" {
     error_message = "VPC 이름: ${module.network_base.contract.base.vpc_name}"
   }
 }
+
+run "access_lists_created_empty" {
+  # 접근자 목록(admin, developer, project_adm, project_dev)은 항상 만들고 처음에는 항목 0개. contract에 id·operation을 남김
+  command = plan
+  variables {
+    prefix_lists = {}
+  }
+  assert {
+    condition = (
+      toset(keys(module.network_base.contract.routing.access_lists)) == toset(["admin", "developer", "project_adm", "project_dev"]) &&
+      module.network_base.contract.routing.access_lists["project_adm"].operation == false && module.network_base.contract.routing.access_lists["project_dev"].operation == false &&
+      module.network_base.contract.routing.access_lists["admin"].operation == true &&
+      length(module.network_base.prefix_list_entries["developer"]) == 0
+    )
+    error_message = "접근자 목록: ${jsonencode(module.network_base.prefix_list_entries)}"
+  }
+}
+
+run "access_list_entries_from_tfvars" {
+  # 같은 이름을 prefix_lists에 넣으면 그 항목이 들어감 (max_entries는 access_lists 값)
+  command = plan
+  variables {
+    prefix_lists = { admin = { max_entries = 3, entries = { "10.185.66.0/24" = "admin-pc" } } }
+  }
+  assert {
+    condition     = jsonencode(module.network_base.prefix_list_entries["admin"]) == jsonencode({ "10.185.66.0/24" = "admin-pc" }) && module.network_base.contract.routing.prefix_list_max_entries["admin"] == 5
+    error_message = "접근자 목록 항목: ${jsonencode(module.network_base.prefix_list_entries)}"
+  }
+}

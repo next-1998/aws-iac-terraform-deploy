@@ -31,7 +31,7 @@ terraform apply
 | 관리자 비밀번호 | **RDS가 Secrets Manager에 만들고 관리** (`manage_master_user_password`). tfvars·state에 비밀번호 없음. 애플리케이션은 `secret_arn`으로 읽음 (폐쇄망이면 01-network에 `secretsmanager` endpoint 필요) |
 | 암호화 | 저장소·비밀·Performance Insights 모두 RDS 키 (`alias/<접두어>-kms-rds-01`, 중앙 키면 `central_kms_key_arns.rds`) |
 | 위치 | `db_placement` (routable / internal, 필수). 실제 DB 서브넷 대역이 다르면 plan에서 원인과 고치는 방법을 보여 주고 막음. DB 서브넷이 없는 AZ가 있어도 막음 |
-| 접근 | DB 포트 ← **태그 `Access-db = true` 서브넷 대역** (03-compute `ec2_subnet_access`, 01-network `purpose_subnets.access`. 03-compute와 병렬이라 SG 대신 대역. 서브넷이 나중에 생기면 03-database를 다시 apply). 추가는 `deployment/rds-<엔진>/src/rds-<DB 키>.sg_rules.csv` (`sg` = `db`) |
+| 접근 | DB 포트 ← **태그 `Access-db = true` 서브넷 대역** (03-compute `ec2_subnet_access`, 01-network `purpose_subnets.access`. 03-compute와 병렬이라 SG 대신 대역. 서브넷이 나중에 생기면 03-database를 다시 apply). 추가는 `deployment/rds-<엔진>/src/rds-<DB 키>.sg_rules.csv` (`sg` = `db`). **접근자 목록**(01-network `access_lists`: admin, developer, project_adm, project_dev)은 따로 만든 접근자 SG `<접두어>-sg-<리소스>acc-01`로 허용해 함께 붙임 (운영 모드면 project_adm·project_dev 제외) |
 | 이중화 | `operation_mode = "enable"`이면 Multi-AZ (DB별 `multi_az`로 바꿀 수 있음) |
 | 백업·유지 관리 시간 | `db_windows` (사이트 공통, UTC). 기본 백업 매일 02:00-02:30 KST, 유지 관리 일요일 03:00-03:30 KST. 비우면 AWS가 DB마다 임의로 정하므로 항상 지정. Aurora는 클러스터 백업 + 인스턴스 유지 관리에 같은 값. 바꾸면 DB를 다시 만들지 않고 적용 |
 | 경보 | `db_alarms` (사이트 공통). 인스턴스마다(원본·복제본·Aurora 인스턴스) CPU 80%, 여유 메모리 100MB, 남은 저장 공간 할당 크기의 10%(RDS만), 연결 수(값을 정할 때만). 5분 x 3번 연속이면 경보. 알림은 02-shared 알림 토픽(`alarm_emails`), 없으면 경보만. 이름 `<접두어>-alm-rds<엔진 코드><DB 키>-<지표>-01` |

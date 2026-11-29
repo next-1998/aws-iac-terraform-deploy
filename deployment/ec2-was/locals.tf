@@ -23,3 +23,12 @@ locals {
   azs         = local.base.azs
   instance_az = coalesce(var.instance_az, local.azs[0])
 }
+
+locals {
+  # user_data: ec2-common의 SSH 포트 설정 스크립트 + 용도별 스크립트(var.user_data, 첫 줄 #!는 뺌). 서버를 처음 만들 때만 실행
+  user_data_parts = compact([
+    try(var.common.ssh_user_data, null),
+    var.user_data == null ? null : join("\n", [for i, l in split("\n", var.user_data) : l if !(i == 0 && startswith(l, "#!"))]),
+  ])
+  user_data = length(local.user_data_parts) == 0 ? null : join("\n", local.user_data_parts)
+}

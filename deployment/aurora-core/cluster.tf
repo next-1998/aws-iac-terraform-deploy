@@ -71,7 +71,7 @@ module "cluster" {
   serverless_v2 = var.serverless_v2
 
   db_subnet_group_name         = var.common.subnet_group_name
-  security_group_ids           = [module.sg.securitygroup_id]
+  security_group_ids           = concat([module.sg.securitygroup_id], local.access_sg_ids) # 서비스 SG + 접근자 SG
   cluster_parameter_group_name = module.cluster_parameter_group.name
 
   # 로그 그룹을 먼저 만든 뒤 내보내기 (값 참조로 순서 보장)

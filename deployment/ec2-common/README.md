@@ -22,6 +22,16 @@
 - SG는 **규칙 없이** 만들고, 규칙은 **`src/sg_rules.csv`**에 넣습니다 (`sg` 열: `common`).
 - 출발지는 IP보다 **prefix list 이름**(`pl:access_ctl`)을 권장합니다. 01-network에서 만든 이름을 씁니다.
 - 형식과 검사 규칙: module repo `module/_sg_rules_csv/README.md`
+- 포트 칸에 `ssh`라고 쓰면 03-compute `ssh_port` 값이 들어갑니다 (EC2 용도별 CSV도 같음)
+
+## SSH 포트
+
+- 03-compute `ssh_port` (사이트 전체 하나, 기본 22). 22가 아니면 `src/ssh_port.sh`를 user_data 앞에 붙여 **처음 만들 때만** sshd 포트를 바꿉니다 (drop-in 또는 sshd_config, SELinux 허용, Ubuntu ssh.socket)
+- 이후 변경은 서버에서 직접 합니다. 고정 서버는 Terraform이 user_data 변경을 적용하지 않고, 자동 확장 서버는 launch template이 바뀌어 순차 교체됩니다
+
+## 접근자 SG
+
+- 접근자 SG `<접두어>-sg-<용도>acc-01`: 01-network 접근자 목록을 SSH 포트로 허용 (용도별 `project_access`가 true면 수행자 목록도). 서버·자동 확장 서버에 공통 SG·개별 SG와 함께 붙음
 - 예제: `src/sg_rules.example.csv` (적용되지 않음. 필요한 행만 `sg_rules.csv`로 옮겨 씀)
 - **가이드: [src/README.md](src/README.md)** (규칙을 붙일 수 있는 SG, CSV 형식, 협의 항목)
 

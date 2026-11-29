@@ -21,9 +21,10 @@
 
 | 영역 | 코드 |
 |---|---|
-| 네트워크 | `vpc` VPC, `sbn` 서브넷, `rtb` 라우트 테이블, `igw` 인터넷 게이트웨이, `natgw` NAT 게이트웨이, `eip` Elastic IP, `vpce` VPC 엔드포인트, `tga` TGW 연결, `eni` 네트워크 인터페이스, `fl` Flow Logs, `pl` prefix list, `rsv` Resolver 규칙 연결, `sg` 보안 그룹 |
+| 네트워크 (prefix list 예: `<접두어>-pl-admin-01`) | `vpc` VPC, `sbn` 서브넷, `rtb` 라우트 테이블, `igw` 인터넷 게이트웨이, `natgw` NAT 게이트웨이, `eip` Elastic IP, `vpce` VPC 엔드포인트, `tga` TGW 연결, `eni` 네트워크 인터페이스, `fl` Flow Logs, `pl` prefix list, `rsv` Resolver 규칙 연결, `sg` 보안 그룹 |
 | 컴퓨팅 | `ec2` 인스턴스, `vol` EBS 볼륨, `kp` key pair(수동 생성 안내), `ami` 이미지, `lt` launch template, `asg` Auto Scaling 그룹, `asg-pol` 스케일링 정책, `asg-sch` 예약 작업, `alb` ALB, `tg` 대상 그룹 |
 | DB | `rds` DB 인스턴스, `rds-pagrp` 파라미터 그룹, `rds-og` 옵션 그룹, `rds-sng` 서브넷 그룹, `rds-cl` Aurora 클러스터, `rds-cpar` 클러스터 파라미터 그룹 |
+| 캐시 | `cache` ElastiCache 복제 그룹, `cache-pagrp` 파라미터 그룹, `cache-sng` 서브넷 그룹 |
 | 보안·관리 | `kms` KMS 키(별칭), `role` IAM 역할, `ipf` 인스턴스 프로파일, `pol` IAM 정책, `ssa` SSM 연결 |
 | 모니터링·로그 | `alm` CloudWatch 알람, `fh` Firehose, `lpol` 로그 계정 정책 |
 | 기타 | `s3` 버킷, `sns` 토픽, `lbd` Lambda, `sch` EventBridge 스케줄, `evb-rule` EventBridge 규칙, `bku-vault` / `bku-plan` / `bku-sel` 백업 볼트·플랜·대상 선택 |
@@ -49,7 +50,9 @@
 |---|---|
 | VPC | `hw-iac-dev-an2-vpc-<naming.vpc>-01` |
 | 서브넷 (EC2, AZ a) | `hw-iac-dev-an2-sbn-ec2-01-a` |
-| 서브넷 (DB / EFS 자기 서브넷, AZ a) | `hw-iac-dev-an2-sbn-db-01-a` / `hw-iac-dev-an2-sbn-efs-01-a` (태그 서브넷이 없을 때 각 단계가 생성) |
+| 접근자 SG (EC2 / DB / EFS / 캐시) | `hw-iac-dev-an2-sg-wasacc-01` / `hw-iac-dev-an2-sg-rdsappacc-01` / `hw-iac-dev-an2-sg-efsappacc-01` / `hw-iac-dev-an2-sg-cachesessionacc-01` (01-network 접근자 목록 허용, 서비스 SG와 함께 붙음) |
+| 서브넷 (DB / EFS / 캐시 자기 서브넷, AZ a) | `hw-iac-dev-an2-sbn-db-01-a` / `hw-iac-dev-an2-sbn-efs-01-a` / `hw-iac-dev-an2-sbn-cache-01-a` (태그 서브넷이 없을 때 각 단계가 생성) |
+| 캐시 / 파라미터 그룹 | `hw-iac-dev-an2-cache-session-01` / `hw-iac-dev-an2-cache-pagrp-vk8-session-01` |
 | 용도 지정 서브넷 (01-network purpose_subnets `data`) | `hw-iac-dev-an2-sbn-data-01-a` (태그 `Use-db`, `Use-efs` …) |
 | EC2 (WAS) | `hw-iac-dev-an2-ec2-was-01-a` |
 | EBS (WAS 루트 / 데이터) | `hw-iac-dev-an2-vol-wasroot-01-a` / `hw-iac-dev-an2-vol-wasxvdb-01-a` |
@@ -71,6 +74,7 @@
 | Lambda | `<VPC>/lambda/<접두어>-lbd-<이름>-01/function/YYYY/MM/DD/` |
 | RDS | `<VPC>/rds/instance/<DB 이름>/<로그>/YYYY/MM/DD/` |
 | Aurora | `<VPC>/rds/cluster/<클러스터 이름>/<로그>/YYYY/MM/DD/` |
+| ElastiCache | `<VPC>/cache/<캐시 이름>/<로그>/YYYY/MM/DD/` (slow-log, engine-log) |
 | RDS 확장 모니터링 | `<VPC>/rds/RDSOSMetrics/YYYY/MM/DD/` |
 | VPC Flow Logs | `<VPC>/vpc/<VPC>/flow-logs/AWSLogs/<계정>/vpcflowlogs/<리전>/YYYY/MM/DD/HH/` |
 | ALB 접근 로그 | `<VPC>/elb/<ALB 이름>/access-logs/AWSLogs/<계정>/elasticloadbalancing/<리전>/YYYY/MM/DD/` |

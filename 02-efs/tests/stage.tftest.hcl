@@ -82,7 +82,7 @@ run "efs_in_tagged_subnet" {
   }
   variables {
     efs_placement = "internal"
-    efs           = { app = {} }
+    efs           = { app = { project_access = false } }
   }
   assert {
     condition = (
@@ -106,7 +106,7 @@ run "efs_internal_auto_subnet" {
   }
   variables {
     efs_placement = "internal"
-    efs           = { app = { ia_days = 0, backup = false, allowed_cidrs = ["10.10.0.0/16"] } }
+    efs           = { app = { project_access = false, ia_days = 0, backup = false, allowed_cidrs = ["10.10.0.0/16"] } }
   }
   assert {
     condition = (
@@ -128,7 +128,7 @@ run "reject_efs_routable_without_tag" {
   }
   variables {
     efs_placement = "routable"
-    efs           = { app = { allowed_cidrs = ["10.10.0.0/16"] } }
+    efs           = { app = { project_access = false, allowed_cidrs = ["10.10.0.0/16"] } }
   }
   expect_failures = [output.efs_placement_check]
 }
@@ -138,7 +138,7 @@ run "reject_efs_without_subnet" {
   command = plan
   variables {
     efs_placement = "internal"
-    efs           = { app = { allowed_cidrs = ["10.10.0.0/16"] } }
+    efs           = { app = { project_access = false, allowed_cidrs = ["10.10.0.0/16"] } }
   }
   expect_failures = [output.efs_subnet_check]
 }
@@ -147,7 +147,17 @@ run "reject_bad_ia_days" {
   command = plan
   variables {
     efs_placement = "internal"
-    efs           = { app = { ia_days = 45 } }
+    efs           = { app = { project_access = false, ia_days = 45 } }
   }
   expect_failures = [var.efs]
+}
+
+run "reject_efs_without_project_access" {
+  # 수행자 접근 여부(project_access)는 필수 협의값
+  command = plan
+  variables {
+    efs_placement = "internal"
+    efs           = { app = { allowed_cidrs = ["10.10.0.0/16"] } }
+  }
+  expect_failures = [output.project_access_check, output.efs_subnet_check]
 }

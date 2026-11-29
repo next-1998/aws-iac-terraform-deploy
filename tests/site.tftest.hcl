@@ -640,7 +640,7 @@ run "sg_rule_limit_counts_prefix_list_entries" {
   module { source = "../deployment/ec2-common" }
   variables {
     network       = run.layout_v1_2az.network_contract
-    sg_rule_limit = 10 # 정확히 10이면 통과
+    sg_rule_limit = 10 # access_ctl 5 + admin 5 (admin은 접근자 목록이라 01-network access_lists의 max_entries). 정확히 10이면 통과
     sg_rules_csv  = "sg,no,direction,protocol,from_port,to_port,source,description,memo\ncommon,1,ingress,tcp,22,22,pl:access_ctl,ssh,\ncommon,2,ingress,tcp,22,22,pl:admin,ssh admin,\n"
   }
   assert {
@@ -652,6 +652,21 @@ run "sg_rule_limit_counts_prefix_list_entries" {
 ############################################################
 # SG CSV 순번(no): 규칙의 키. 내용을 고쳐도 번호가 같으면 같은 규칙 (그 자리에서 수정)
 ############################################################
+run "sg_csv_ssh_port_alias" {
+  # CSV 포트 칸의 ssh = 03-compute ssh_port
+  command = plan
+  module { source = "../deployment/ec2-common" }
+  variables {
+    network      = run.layout_v1_2az.network_contract
+    ssh_port     = 2222
+    sg_rules_csv = "sg,no,direction,protocol,from_port,to_port,source,description,memo\ncommon,1,ingress,tcp,ssh,ssh,pl:access_ctl,ssh,\n"
+  }
+  assert {
+    condition     = output.sg_rules.ingress["common-1"].from_port == 2222 && output.sg_rules.ingress["common-1"].to_port == 2222
+    error_message = "ssh 별칭: ${jsonencode(output.sg_rules.ingress)}"
+  }
+}
+
 run "sg_csv_key_is_no" {
   command = plan
   module { source = "../deployment/ec2-common" }
@@ -854,7 +869,8 @@ run "network_base_reads_prefix_lists_csv" {
     prefix_lists_csv = "list,no,cidr,description,max_entries,memo\ncorp,1,10.0.0.0/8,corp-network,10,사내망\n"
   }
   assert {
-    condition     = jsonencode(keys(local.prefix_lists)) == jsonencode(["corp"]) && local.prefix_lists.corp.max_entries == 10
+    # CSV 목록(corp) + 항상 만드는 접근자 목록(admin, developer, project: 항목 0개)
+    condition     = jsonencode(keys(local.prefix_lists)) == jsonencode(["admin", "corp", "developer", "project_adm", "project_dev"]) && local.prefix_lists.corp.max_entries == 10 && length(local.prefix_lists.admin.entries) == 0
     error_message = "network-base prefix list: ${jsonencode(local.prefix_lists)}"
   }
 }

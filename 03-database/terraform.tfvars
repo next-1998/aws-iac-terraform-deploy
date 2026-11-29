@@ -14,6 +14,7 @@
 #     백업·유지 관리 시간    고객 운영팀          db_windows (UTC. 기본 백업 매일 02:00-02:30 KST, 유지 관리 일요일 03:00-03:30 KST)
 #     DB 경보                고객 운영팀          db_alarms (기본 CPU 80%, 남은 저장 공간 10%, 여유 메모리 100MB. 연결 수는 값을 정할 때만), 알림 받는 곳은 02-shared alarm_emails
 #     접근 허용              고객 보안팀          기본 = 태그 Access-db 서브넷 대역 (03-compute ec2_subnet_access 등), 추가는 allowed_cidrs 또는 deployment/rds-<엔진>/src/rds-<DB 키>.sg_rules.csv
+#     수행자 접근 여부       고객 PM·보안팀       <항목>.project_access (필수, true | false). true면 프로젝트 수행자 접근자 목록(project_adm, project_dev)을 이 리소스 접근자 SG에 붙임. 비우면 plan에서 막힘
 #     DB 로그·보관           고객 보안팀          log_exports, log_retention_days (CloudWatch. S3에는 계정 로그 정책으로 더 오래)
 #     DB 파라미터            고객 (서비스·DBA)    deployment/rds-<엔진>/src/rds-<DB 키>.parameters.csv (엔진 기본값에서 바꿀 값만)
 #     관리자 비밀번호        고객 보안팀          RDS가 Secrets Manager에 만들고 관리 (비밀번호를 tfvars에 넣지 않음)
@@ -55,6 +56,7 @@ rds_postgres = {}
 #     allocated_storage     = 20             # GiB (gp3)
 #     max_allocated_storage = 100            # 저장소 자동 확장 상한 (allocated_storage와 같으면 자동 확장 끔)
 #     db_name               = "app"          # 처음 만들 DB 이름 (null이면 만들지 않음)
+#     project_access        = false          # (필수 협의값) 프로젝트 수행자(project_adm, project_dev)가 이 DB에 접근하는지
 #     username              = "dbadmin"      # 마스터 사용자 (비밀번호는 Secrets Manager)
 #     # port                = 5432           # null이면 엔진 기본 (postgres 5432)
 #     # multi_az            = true           # null이면 operation_mode = "enable"일 때만 켬 (DB별로 true/false 지정 가능)
@@ -92,12 +94,12 @@ rds_postgres = {}
 
 # MySQL (기본 버전 8.0, 포트 3306, 기본 로그 error·slowquery). 항목은 rds_postgres와 같음. CSV: deployment/rds-mysql/src/
 rds_mysql = {
-  # orders = { engine_version = "8.0", db_name = "orders", backup_plans = ["daily", "pitr"] }
+  # orders = { engine_version = "8.0", db_name = "orders", project_access = false, backup_plans = ["daily", "pitr"] }
 }
 
 # MariaDB (기본 버전 10.11, 포트 3306, 기본 로그 error·slowquery, general·audit 선택). 항목은 rds_postgres와 같음. CSV: deployment/rds-mariadb/src/
 rds_mariadb = {
-  # shop = { engine_version = "10.11", db_name = "shop", backup_plans = ["daily", "pitr"] }
+  # shop = { engine_version = "10.11", db_name = "shop", project_access = false, backup_plans = ["daily", "pitr"] }
 }
 
 # ── Aurora (클러스터) ─────────────────────────────────────────

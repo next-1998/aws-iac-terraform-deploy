@@ -72,6 +72,7 @@ variables {
       backup_plans               = ["daily", "pitr"]
       log_retention_days         = 14
       replicas                   = {}
+      project_access             = false
     }
   }
 }
@@ -121,7 +122,7 @@ run "mysql_engine_defaults" {
   command = plan
   variables {
     rds_postgres = {}
-    rds_mysql    = { orders = { engine_version = "8.0" } }
+    rds_mysql    = { orders = { project_access = false, engine_version = "8.0" } }
   }
   assert {
     condition = (
@@ -158,7 +159,7 @@ run "central_rds_key" {
 run "read_replicas" {
   command = plan
   variables {
-    rds_postgres         = { app = { replicas = { r1 = {}, r2 = { instance_class = "db.t4g.small" } } } }
+    rds_postgres         = { app = { project_access = false, replicas = { r1 = {}, r2 = { instance_class = "db.t4g.small" } } } }
     rds_master_passwords = { app = "Test-Passw0rd-123" }
   }
   assert {
@@ -174,7 +175,7 @@ run "read_replicas" {
 run "reject_replicas_without_backup" {
   command = plan
   variables {
-    rds_postgres = { app = { backup_retention_days = 0, replicas = { r1 = {} } } }
+    rds_postgres = { app = { project_access = false, backup_retention_days = 0, replicas = { r1 = {} } } }
   }
   expect_failures = [var.rds_postgres]
 }
@@ -182,7 +183,7 @@ run "reject_replicas_without_backup" {
 run "restore_from_snapshot" {
   command = plan
   variables {
-    rds_postgres = { app = { snapshot_identifier = "app-golden-2026-11" } }
+    rds_postgres = { app = { project_access = false, snapshot_identifier = "app-golden-2026-11" } }
   }
   assert {
     condition     = module.rds_postgres["app"].settings.from_snapshot && module.rds_postgres["app"].settings.manage_master_user_password
@@ -194,7 +195,7 @@ run "reject_postgres_replicas_with_managed_password" {
   # PostgreSQL 복제본은 RDS 비밀번호 관리와 같이 쓸 수 없음 → 비밀번호를 넣어야 함
   command = plan
   variables {
-    rds_postgres = { app = { replicas = { r1 = {} } } }
+    rds_postgres = { app = { project_access = false, replicas = { r1 = {} } } }
   }
   expect_failures = [var.rds_master_passwords]
 }
@@ -202,7 +203,7 @@ run "reject_postgres_replicas_with_managed_password" {
 run "plaintext_password_turns_off_managed" {
   command = plan
   variables {
-    rds_postgres         = { app = {}, etc = {} }
+    rds_postgres         = { app = { project_access = false }, etc = { project_access = false } }
     rds_master_passwords = { app = "Test-Passw0rd-123" }
   }
   assert {
@@ -214,7 +215,7 @@ run "plaintext_password_turns_off_managed" {
 run "reject_password_for_unknown_db" {
   command = plan
   variables {
-    rds_postgres         = { app = {} }
+    rds_postgres         = { app = { project_access = false } }
     rds_master_passwords = { other = "Test-Passw0rd-123" }
   }
   expect_failures = [var.rds_master_passwords]
@@ -224,7 +225,7 @@ run "monitoring_and_minor_upgrade_defaults" {
   # 기본: 향상된 모니터링 60초(역할 생성), 마이너 버전 자동 업그레이드 끔
   command = plan
   variables {
-    rds_postgres = { app = {}, nomon = { monitoring_interval = 0, auto_minor_version_upgrade = true } }
+    rds_postgres = { app = { project_access = false }, nomon = { project_access = false, monitoring_interval = 0, auto_minor_version_upgrade = true } }
   }
   assert {
     condition     = module.rds_postgres["app"].settings.monitoring_interval == 60 && !module.rds_postgres["app"].settings.auto_minor_version_upgrade
@@ -239,7 +240,7 @@ run "monitoring_and_minor_upgrade_defaults" {
 run "no_monitoring_role_when_all_off" {
   command = plan
   variables {
-    rds_postgres = { app = { monitoring_interval = 0 } }
+    rds_postgres = { app = { project_access = false, monitoring_interval = 0 } }
   }
   assert {
     condition     = length(module.rds_common[0].contract.monitoring_role_arn == null ? [] : ["x"]) == 0
@@ -251,7 +252,7 @@ run "backup_tag_from_plan" {
   # backup_plans를 넣은 DB만 플랜마다 태그 Backup-<플랜> = true (02-shared AWS Backup이 태그로 선택)
   command = plan
   variables {
-    rds_postgres = { app = { backup_plans = ["daily", "pitr"] }, etc = {} }
+    rds_postgres = { app = { project_access = false, backup_plans = ["daily", "pitr"] }, etc = { project_access = false } }
   }
   assert {
     condition     = jsonencode(module.rds_postgres["app"].settings.backup_tags) == jsonencode({ Backup-daily = "true", Backup-pitr = "true" }) && length(module.rds_postgres["etc"].settings.backup_tags) == 0
@@ -269,7 +270,7 @@ run "mariadb_engine_defaults" {
   command = plan
   variables {
     rds_postgres         = {}
-    rds_mariadb          = { shop = { engine_version = "10.11", replicas = { r1 = {} } } }
+    rds_mariadb          = { shop = { project_access = false, engine_version = "10.11", replicas = { r1 = {} } } }
     rds_master_passwords = { shop = "Test-Passw0rd-123" }
   }
   assert {
@@ -287,9 +288,9 @@ run "names_follow_rule" {
   # DB <접두어>-rds-<엔진 코드>-<DB 키>-01, 복제본 …-ro-01, 파라미터 그룹 <접두어>-rds-pagrp-<엔진·주버전>-<DB 키>-01
   command = plan
   variables {
-    rds_postgres         = { app = { replicas = { r1 = {}, r2 = {} } } }
-    rds_mysql            = { orders = {} }
-    rds_mariadb          = { shop = {} }
+    rds_postgres         = { app = { project_access = false, replicas = { r1 = {}, r2 = {} } } }
+    rds_mysql            = { orders = { project_access = false } }
+    rds_mariadb          = { shop = { project_access = false } }
     rds_master_passwords = { app = "Test-Passw0rd-123" }
   }
   assert {
@@ -308,8 +309,8 @@ run "names_follow_rule" {
 run "reject_same_db_key_across_engines" {
   command = plan
   variables {
-    rds_postgres = { app = {} }
-    rds_mariadb  = { app = {} }
+    rds_postgres = { app = { project_access = false } }
+    rds_mariadb  = { app = { project_access = false } }
   }
   expect_failures = [var.rds_mariadb]
 }
@@ -319,7 +320,7 @@ run "reject_mariadb_replicas_with_managed_password" {
   command = plan
   variables {
     rds_postgres = {}
-    rds_mariadb  = { shop = { replicas = { r1 = {} } } }
+    rds_mariadb  = { shop = { project_access = false, replicas = { r1 = {} } } }
   }
   expect_failures = [var.rds_master_passwords]
 }
@@ -330,7 +331,7 @@ run "nlb_dedicated" {
   command = plan
   variables {
     rds_nlb              = { mode = "dedicated" }
-    rds_postgres         = { app = { replicas = { r1 = {} }, nlb = { allowed_cidrs = ["10.10.0.0/16"] } }, etc = {} }
+    rds_postgres         = { app = { project_access = false, replicas = { r1 = {} }, nlb = { allowed_cidrs = ["10.10.0.0/16"] } }, etc = { project_access = false } }
     rds_master_passwords = { app = "Test-Passw0rd-123" }
   }
   assert {
@@ -350,7 +351,7 @@ run "nlb_target_sync_lambda_option" {
   command = plan
   variables {
     rds_nlb      = { mode = "dedicated", target_sync = "lambda" }
-    rds_postgres = { app = { nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
+    rds_postgres = { app = { project_access = false, nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
   }
   assert {
     condition     = module.rds_postgres["app"].settings.nlb_target_sync == "lambda" && module.rds_common[0].nlb_sync == "hw-iac-dev-an2-lbd-rdsnlbsync-01"
@@ -362,7 +363,7 @@ run "reject_unknown_target_sync" {
   command = plan
   variables {
     rds_nlb      = { mode = "dedicated", target_sync = "cron" }
-    rds_postgres = { app = { nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
+    rds_postgres = { app = { project_access = false, nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
   }
   expect_failures = [var.rds_nlb]
 }
@@ -373,8 +374,8 @@ run "nlb_shared" {
   variables {
     rds_nlb      = { mode = "shared" }
     rds_postgres = {}
-    rds_mysql    = { orders = { nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
-    rds_mariadb  = { shop = { port = 3307, nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
+    rds_mysql    = { orders = { project_access = false, nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
+    rds_mariadb  = { shop = { project_access = false, port = 3307, nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
   }
   assert {
     condition     = module.rds_mysql["orders"].db.nlb.mode == "shared" && module.rds_mariadb["shop"].db.nlb.port == 3307
@@ -388,8 +389,8 @@ run "reject_shared_nlb_port_overlap" {
   variables {
     rds_nlb      = { mode = "shared" }
     rds_postgres = {}
-    rds_mysql    = { orders = { nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
-    rds_mariadb  = { shop = { nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
+    rds_mysql    = { orders = { project_access = false, nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
+    rds_mariadb  = { shop = { project_access = false, nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
   }
   expect_failures = [var.rds_nlb]
 }
@@ -398,7 +399,7 @@ run "reject_db_nlb_without_site_mode" {
   # DB에 nlb를 적었는데 사이트 방식(rds_nlb)이 없음
   command = plan
   variables {
-    rds_postgres = { app = { nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
+    rds_postgres = { app = { project_access = false, nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
   }
   expect_failures = [var.rds_nlb]
 }
@@ -415,7 +416,7 @@ run "apply_immediately_default_off" {
   # 기본은 유지 관리 시간에 적용, DB별로 바로 적용 가능
   command = plan
   variables {
-    rds_postgres = { app = {}, now = { apply_immediately = true } }
+    rds_postgres = { app = { project_access = false }, now = { project_access = false, apply_immediately = true } }
   }
   assert {
     condition     = !module.rds_postgres["app"].settings.apply_immediately && module.rds_postgres["now"].settings.apply_immediately
@@ -427,7 +428,7 @@ run "reject_unknown_backup_plan" {
   # 02-shared에 없는 플랜 이름 → 태그만 붙고 백업되지 않으므로 plan에서 막음
   command = plan
   variables {
-    rds_postgres = { app = { backup_plans = ["daily", "weekly"] } }
+    rds_postgres = { app = { project_access = false, backup_plans = ["daily", "weekly"] } }
   }
   expect_failures = [output.backup_plan_check]
 }
@@ -437,7 +438,7 @@ run "aurora_postgres_cluster" {
   command = plan
   variables {
     rds_postgres    = {}
-    aurora_postgres = { app2 = { multi_az = true, replicas = { r1 = {} }, backup_plans = ["daily", "pitr"] } }
+    aurora_postgres = { app2 = { project_access = false, multi_az = true, replicas = { r1 = {} }, backup_plans = ["daily", "pitr"] } }
   }
   assert {
     condition = (
@@ -462,7 +463,7 @@ run "aurora_mysql_serverless" {
   command = plan
   variables {
     rds_postgres = {}
-    aurora_mysql = { orders2 = { serverless_v2 = { min_acu = 0.5, max_acu = 4 } } }
+    aurora_mysql = { orders2 = { project_access = false, serverless_v2 = { min_acu = 0.5, max_acu = 4 } } }
   }
   assert {
     condition = (
@@ -481,7 +482,7 @@ run "aurora_nlb_writer_only" {
   variables {
     rds_nlb         = { mode = "dedicated" }
     rds_postgres    = {}
-    aurora_postgres = { app2 = { replicas = { r1 = {} }, nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
+    aurora_postgres = { app2 = { project_access = false, replicas = { r1 = {} }, nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
   }
   assert {
     condition     = module.aurora_postgres["app2"].db.nlb.mode == "dedicated" && module.aurora_postgres["app2"].settings.nlb_target_sync == "apply" && module.rds_common[0].nlb_sync == null
@@ -494,7 +495,7 @@ run "aurora_nlb_lambda_option" {
   variables {
     rds_nlb         = { mode = "dedicated", target_sync = "lambda" }
     rds_postgres    = {}
-    aurora_postgres = { app2 = { nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
+    aurora_postgres = { app2 = { project_access = false, nlb = { allowed_cidrs = ["10.10.0.0/16"] } } }
   }
   assert {
     condition     = module.aurora_postgres["app2"].settings.nlb_target_sync == "lambda" && module.rds_common[0].nlb_sync == "hw-iac-dev-an2-lbd-rdsnlbsync-01"
@@ -505,8 +506,8 @@ run "aurora_nlb_lambda_option" {
 run "reject_same_key_rds_and_aurora" {
   command = plan
   variables {
-    rds_postgres    = { app = {} }
-    aurora_postgres = { app = {} }
+    rds_postgres    = { app = { project_access = false } }
+    aurora_postgres = { app = { project_access = false } }
   }
   expect_failures = [var.aurora_mysql]
 }
@@ -521,7 +522,7 @@ run "csv_creates_dbs" {
     rds_postgres         = {}
     rds_nlb              = { mode = "dedicated" }
     rds_master_passwords = { app = "Test-Passw0rd-123" }
-    databases_csv        = "﻿no,name,engine,engine_version,instance_class,storage,max_storage,multi_az,db_name,port,backup,snapshot_identifier,replica,nlb_allowed_cidrs,nlb_private_ips,memo\r\n1,app,postgres,16,db.t4g.medium,50,200,true,app,,true,,true,,,업무\r\n2,core,aurora_postgres,,serverless:0.5-2,,,,core,,TRUE,,,10.10.0.0/16;10.20.0.0/16,a=10.227.0.200,고정 IP\r\n"
+    databases_csv        = "﻿no,name,engine,engine_version,instance_class,storage,max_storage,multi_az,db_name,port,backup,snapshot_identifier,replica,nlb_allowed_cidrs,nlb_private_ips,project_access,memo\r\n1,app,postgres,16,db.t4g.medium,50,200,true,app,,true,,true,,,false,업무\r\n2,core,aurora_postgres,,serverless:0.5-2,,,,core,,TRUE,,,10.10.0.0/16;10.20.0.0/16,a=10.227.0.200,TRUE,고정 IP\r\n"
   }
   assert {
     condition = (
@@ -541,9 +542,9 @@ run "csv_matches_tfvars_defaults" {
   # CSV 기본값이 tfvars(optional 기본값)와 같아야 함 (빈칸만 있는 행 = tfvars {} )
   command = plan
   variables {
-    rds_postgres    = { t = {} }
-    aurora_postgres = { ta = {} }
-    databases_csv   = "no,name,engine\n1,u,postgres\n2,ua,aurora_postgres\n"
+    rds_postgres    = { t = { project_access = false } }
+    aurora_postgres = { ta = { project_access = false } }
+    databases_csv   = "no,name,engine,project_access\n1,u,postgres,false\n2,ua,aurora_postgres,false\n"
   }
   assert {
     condition     = jsonencode(local.rds_postgres["t"]) == jsonencode(local.rds_postgres["u"])
@@ -559,7 +560,7 @@ run "reject_csv_replica_without_password" {
   command = plan
   variables {
     rds_postgres  = {}
-    databases_csv = "no,name,engine,replica\n1,app,postgres,true\n"
+    databases_csv = "no,name,engine,replica,project_access\n1,app,postgres,true,false\n"
   }
   expect_failures = [output.databases_csv_check]
 }
@@ -568,7 +569,7 @@ run "reject_csv_nlb_without_site_mode" {
   command = plan
   variables {
     rds_postgres  = {}
-    databases_csv = "no,name,engine,nlb_allowed_cidrs\n1,app,postgres,10.10.0.0/16\n"
+    databases_csv = "no,name,engine,nlb_allowed_cidrs,project_access\n1,app,postgres,10.10.0.0/16,false\n"
   }
   expect_failures = [output.databases_csv_check]
 }
@@ -590,7 +591,7 @@ run "csv_bad_rows_listed" {
   module { source = "../../aws-iac-terraform-module/module/_rds_databases_csv" }
   variables {
     region = "ap-northeast-2"
-    csv    = "no,name,engine,storage\n1,a,oracle,\n1,b,aurora_mysql,50\n"
+    csv    = "no,name,engine,storage,project_access\n1,a,oracle,,false\n1,b,aurora_mysql,50,false\n"
   }
   expect_failures = [output.databases]
   assert {
@@ -644,7 +645,7 @@ run "db_uses_tagged_subnet_and_access_tag" {
     values = { cidr_block = "10.40.1.0/25" }
   }
   variables {
-    rds_postgres = { app = {} }
+    rds_postgres = { app = { project_access = false } }
     db_placement = "internal" # 태그 서브넷이 내부 대역(100.64)
   }
   assert {
@@ -665,7 +666,7 @@ run "db_internal_auto_subnet" {
     values = { insecure_value = "{\"ids\":{\"edge\":{\"ap-northeast-2a\":\"subnet-ea\",\"ap-northeast-2b\":\"subnet-eb\"},\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"},\"transit\":{\"ap-northeast-2a\":\"subnet-ta\",\"ap-northeast-2b\":\"subnet-tb\"},\"public\":{}},\"cidrs\":{\"edge\":{\"ap-northeast-2a\":\"10.227.0.0/26\",\"ap-northeast-2b\":\"10.227.1.0/26\"},\"vpce\":{\"ap-northeast-2a\":\"10.227.0.64/27\",\"ap-northeast-2b\":\"10.227.1.64/27\"},\"transit\":{\"ap-northeast-2a\":\"10.227.0.96/28\",\"ap-northeast-2b\":\"10.227.1.96/28\"},\"ec2\":{\"ap-northeast-2a\":\"10.227.0.128/26\",\"ap-northeast-2b\":\"10.227.1.128/26\"},\"public\":{\"ap-northeast-2a\":\"10.227.0.224/27\",\"ap-northeast-2b\":\"10.227.1.224/27\"}},\"eks_placement\":null,\"eks_cidrs\":{},\"manual\":{},\"internal\":{\"db\":{\"ap-northeast-2a\":\"100.64.48.0/26\",\"ap-northeast-2b\":\"100.64.49.0/26\"}}}" }
   }
   variables {
-    rds_postgres = { app = {} }
+    rds_postgres = { app = { project_access = false } }
     db_placement = "internal"
   }
   assert {
@@ -682,7 +683,7 @@ run "reject_db_without_subnet" {
     values = { insecure_value = "{\"ids\":{\"edge\":{\"ap-northeast-2a\":\"subnet-ea\",\"ap-northeast-2b\":\"subnet-eb\"},\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"},\"transit\":{\"ap-northeast-2a\":\"subnet-ta\",\"ap-northeast-2b\":\"subnet-tb\"},\"public\":{}},\"cidrs\":{\"edge\":{\"ap-northeast-2a\":\"10.227.0.0/26\",\"ap-northeast-2b\":\"10.227.1.0/26\"},\"vpce\":{\"ap-northeast-2a\":\"10.227.0.64/27\",\"ap-northeast-2b\":\"10.227.1.64/27\"},\"transit\":{\"ap-northeast-2a\":\"10.227.0.96/28\",\"ap-northeast-2b\":\"10.227.1.96/28\"},\"ec2\":{\"ap-northeast-2a\":\"10.227.0.128/26\",\"ap-northeast-2b\":\"10.227.1.128/26\"},\"public\":{\"ap-northeast-2a\":\"10.227.0.224/27\",\"ap-northeast-2b\":\"10.227.1.224/27\"}},\"eks_placement\":null,\"eks_cidrs\":{},\"manual\":{}}" }
   }
   variables {
-    rds_postgres = { app = {} }
+    rds_postgres = { app = { project_access = false } }
   }
   expect_failures = [output.db_subnet_check]
 }
@@ -762,4 +763,13 @@ run "reject_db_placement_internal_but_routable_subnet" {
     db_placement = "internal"
   }
   expect_failures = [output.db_placement_check]
+}
+
+run "reject_db_without_project_access" {
+  # 수행자 접근 여부(project_access)는 필수 협의값: 비우면 plan에서 막힘
+  command = plan
+  variables {
+    rds_postgres = { app = {} }
+  }
+  expect_failures = [output.project_access_check]
 }

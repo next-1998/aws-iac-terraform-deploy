@@ -22,6 +22,7 @@ workspace/
 | `02-shared` | 사이트 | 여러 유형이 같이 쓰는 것: 사이트 인증서, 알림 토픽 (`shared-common`) | 구현 |
 | `03-compute` | 사이트 | EC2 유형: `ec2-common` + 용도별 (`ec2-was`, `ec2-webide` …) | 구현 |
 | `03-database` | 사이트 | DB 유형: `rds-common` + 엔진 조합(`rds-postgres`·`rds-mysql`·`rds-mariadb` → `rds-core`, DB마다). RDS PostgreSQL·MySQL·MariaDB, 비밀번호는 Secrets Manager 관리 | 구현 (RDS) |
+| `03-cache` | 사이트 | 캐시 유형: `cache-common` + `cache-core` (캐시마다). ElastiCache Valkey·Redis, TLS + 이름 규칙 AUTH 토큰, 자체 스냅샷 백업 | 구현 |
 | `04-eks` | 사이트 | EKS | 예정 (README에 설계) |
 | `05-pod` | 사이트 | 애드온, Helm, 워크로드 | 예정 |
 

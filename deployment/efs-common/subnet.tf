@@ -26,7 +26,7 @@ module "subnet" {
   map_public_ip_on_launch = false
 
   common_tags   = var.common_tags
-  resource_tags = merge(local.resource_tags, { "Use-efs" = "true" })
+  resource_tags = local.resource_tags # Use-efs 태그를 달지 않음 (달면 다음 plan에서 자기 서브넷을 태그 서브넷으로 보고 옮기려 함)
   site          = local.site
   stack         = var.name
   key_target    = each.value.key

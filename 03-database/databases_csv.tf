@@ -42,6 +42,7 @@ locals {
       log_retention_days         = 14
       allowed_cidrs              = null
       snapshot_identifier        = v.snapshot_identifier
+      project_access             = v.project_access
       nlb                        = v.nlb
     }
   }

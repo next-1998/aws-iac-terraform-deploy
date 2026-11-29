@@ -29,6 +29,7 @@ module "efs_common" {
 
   network                = local.network
   placement              = var.efs_placement
+  operation              = var.operation_mode == "enable" # 운영 모드면 operation = false 접근자 목록(project_adm, project_dev)을 SG에서 뺌
   central_kms_key_arns   = var.central_kms_key_arns
   kms_key_administrators = var.kms_key_administrators
   protect_kms_keys       = local.protect.kms_keys
@@ -46,6 +47,7 @@ module "efs" {
   allowed_cidrs    = each.value.allowed_cidrs
   performance_mode = each.value.performance_mode
   throughput_mode  = each.value.throughput_mode
+  project_access   = coalesce(each.value.project_access, false) # 비우면 루트 검사(project_access_check)가 막음
   common_tags      = var.common_tags
 }
 

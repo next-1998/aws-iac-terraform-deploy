@@ -138,7 +138,7 @@ module "ec2_common" {
 
 module "ec2_was" {
   source              = "../deployment/ec2-was"
-  common              = module.ec2_common.contract
+  common              = merge(module.ec2_common.contract, { access_lists = {} }) # 같은 실행에서 VPC·prefix list를 만들어 목록을 plan 때 모름 (접근자 SG는 03-compute 단계 테스트에서 검사)
   ami                 = "ami-0123456789abcdef0"
   enable_alb          = var.was_enable_alb
   alb_internal        = var.was_alb_internal
@@ -153,7 +153,7 @@ module "ec2_was" {
 
 module "ec2_webide" {
   source       = "../deployment/ec2-webide"
-  common       = module.ec2_common.contract
+  common       = merge(module.ec2_common.contract, { access_lists = {} }) # 접근자 SG는 03-compute 단계 테스트에서 검사
   ami          = "ami-0123456789abcdef0"
   sg_rules_csv = "sg,no,direction,protocol,from_port,to_port,source,description,memo\napp,1,ingress,tcp,80,80,pl:access_ctl,web ide,웹 IDE 접속\n"
   peer_sg_ids  = { for k, v in local.purpose_sg_ids : k => v if !startswith(k, "webide.") }

@@ -27,6 +27,7 @@ variable "efs" {
     allowed_cidrs    = optional(list(string)) # 추가 허용 대역 (기본: 태그 Access-efs 서브넷)
     performance_mode = optional(string, "generalPurpose")
     throughput_mode  = optional(string, "elastic")
+    project_access   = optional(bool) # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 EFS에 접근하는지. 비우면 plan에서 막힘
   }))
   default = {}
 

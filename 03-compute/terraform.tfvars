@@ -11,6 +11,8 @@
 #     서버 이미지 (AMI)      고객 보안/플랫폼     was/webide.ami (커스텀 이미지, 공유·암호화 키, 루트 볼륨 크기)
 #     서버 사양              고객 (서비스 담당)   was/webide.instance_type, root_volume_size, ebs_volumes
 #     디스크 자동 증설       고객 운영팀          root_auto_grow, ebs_volumes[].auto_grow (기준 %, 증가량, 상한)
+#     SSH 포트               고객 보안팀          ssh_port (사이트 전체 하나, 기본 22). 서버는 처음 만들 때 user_data로 적용, 이후 변경은 서버에서 직접. SG CSV 포트 칸에 ssh
+#     수행자 접근 여부       고객 PM·보안팀       <항목>.project_access (필수, true | false). true면 프로젝트 수행자 접근자 목록(project_adm, project_dev)을 이 리소스 접근자 SG에 붙임. 비우면 plan에서 막힘
 #     서버 접속 키           고객 보안팀          was/webide.key_pair_name (사용 여부, 담당자가 만든 key pair 이름. pem 전달은 담당자. 기본은 Session Manager만)
 #     서비스 포트·헬스체크   고객 (서비스 담당)   app_port, health_check_path
 #     LB 공개 범위           고객 보안팀          enable_alb, alb_internal (외부용은 01-network enable_public 필요)
@@ -67,6 +69,7 @@ was = {
   enabled          = true                    # false면 WAS 서버와 관련 리소스(SG, ALB 등)를 만들지 않음
   ami              = "ami-05377cf8cfef186c2" # (필수) 이 서버의 AMI ID (커스텀 이미지)
   instance_type    = "t3.micro"              # 기본 t3.micro
+  project_access   = false                   # (필수 협의값) 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지
   root_volume_size = 30                      # 루트 볼륨 GB (기본 30, 이미지 크기 이상)
   # EBS 자동 증설 (선택, 기본 꺼짐). 고정 서버만. 디스크 사용률 > threshold% 이면 크기 + max(increase_percent%, min_increase GiB), max_size까지
   #   Lambda가 볼륨을 늘리고 서버 안 파일시스템까지 확장 (파티션 growpart → xfs_growfs / resize2fs, LVM은 지원 안 함). 결과는 02-shared 알림 토픽
@@ -131,6 +134,7 @@ webide = {
   enabled             = true                    # false면 Web IDE 서버와 관련 리소스를 만들지 않음
   ami                 = "ami-0eff555c11692fc96" # (필수) 이 서버의 AMI ID (커스텀 이미지)
   instance_type       = "t3.medium"             # 기본 t3.medium
+  project_access      = false                   # (필수 협의값) 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지
   root_volume_size    = 30                      # 루트 볼륨 GB (기본 30, 이미지 크기 이상)
   ebs_volumes         = []                      # 추가 데이터 볼륨 (형식은 was와 같음)
   weekend_stop_enable = false                   # 주말 중지 대상
@@ -141,6 +145,12 @@ webide = {
   health_check_path   = "/"                     # ALB 헬스체크 경로 (기본 /)
   autoscale           = { enabled = false }     # 자동 확장 (형식은 was와 같음, 기본 꺼짐)
 }
+
+# ── SSH 포트 (사이트 전체) ─────────────────────────────────────
+# 서버를 처음 만들 때 user_data로 sshd 포트를 바꿈 (SELinux 허용 포함). 이후 변경은 서버에서 직접 (Terraform은 기존 서버를 바꾸지 않음)
+# 22면 아무것도 넣지 않음. 바꾸면 자동 확장 서버는 launch template이 바뀌어 순차 교체됨
+# SG 규칙 CSV의 포트 칸에 ssh라고 쓰면 이 값 (예: common,1,ingress,tcp,ssh,ssh,pl:access_ctl,...)
+ssh_port = 22
 
 # ── EC2 주말 중지 (협의 후 적용) ───────────────────────────────
 # enabled = true      : Lambda와 스케줄 생성 (01-network interface_endpoints에 "ec2" 필요)

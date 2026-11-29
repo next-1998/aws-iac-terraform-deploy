@@ -22,8 +22,10 @@ locals {
 output "contract" {
   description = "efs-core가 받는 값"
   value = {
-    network          = var.network
-    kms_key_arn      = local.efs_kms_key_arn
+    network     = var.network
+    kms_key_arn = local.efs_kms_key_arn
+    # 접근자 목록 (01-network access_lists) → SG 기본 규칙. 운영 모드면 operation = false 목록은 뺌
+    access_lists     = { for n, a in try(var.network.routing.access_lists, {}) : n => { id = a.id, max_entries = a.max_entries, project = !a.operation } if a.operation || !var.operation } # project = 수행자 목록 (리소스의 project_access가 true일 때만 붙임)
     kms_key_source   = local.local_efs_key ? "local" : "central"
     mount_subnet_ids = local.mount_subnet_ids # AZ → 서브넷 ID
     mount_cidrs      = local.mount_cidrs

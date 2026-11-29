@@ -85,7 +85,7 @@ run "central_log_bucket_for_alb" {
 run "reject_placeholder_ami" {
   command = plan
   variables {
-    was = { ami = "__AMI__" }
+    was = { project_access = false, ami = "__AMI__" }
   }
   expect_failures = [var.was]
 }
@@ -96,6 +96,7 @@ run "ebs_auto_grow" {
   variables {
     was = {
       ami            = "ami-0123456789abcdef0"
+      project_access = false
       root_auto_grow = { max_size = 100 }
       ebs_volumes    = [{ device_name = "/dev/sdf", volume_size = 50, mount_point = "/data", auto_grow = { max_size = 200 } }]
     }
@@ -140,7 +141,7 @@ run "key_pair_by_name" {
   # 미리 만든 key pair를 이름으로 지정 (WAS만), webide는 key pair 없음
   command = plan
   variables {
-    was = { ami = "ami-0123456789abcdef0", key_pair_name = "hw-iac-dev-an2-kp-was-01", autoscale = { enabled = true } }
+    was = { project_access = false, ami = "ami-0123456789abcdef0", key_pair_name = "hw-iac-dev-an2-kp-was-01", autoscale = { enabled = true } }
   }
   override_data {
     target = module.ec2_was[0].data.aws_key_pair.this[0]
@@ -155,7 +156,82 @@ run "key_pair_by_name" {
 run "reject_unknown_backup_plan" {
   command = plan
   variables {
-    was = { ami = "ami-0123456789abcdef0", backup_plans = ["dayly"] }
+    was = { project_access = false, ami = "ami-0123456789abcdef0", backup_plans = ["dayly"] }
   }
   expect_failures = [output.backup_plan_check]
+}
+
+run "ssh_port_default_no_user_data" {
+  # 기본 22: SSH 설정 스크립트를 넣지 않음 (기존 서버·자동 확장 launch template이 바뀌지 않게)
+  command = plan
+  variables {
+    was = { project_access = false, ami = "ami-0123456789abcdef0" }
+  }
+  assert {
+    condition     = module.ec2_common.contract.ssh_port == 22 && module.ec2_common.contract.ssh_user_data == null
+    error_message = "기본 SSH: ${jsonencode([module.ec2_common.contract.ssh_port, module.ec2_common.contract.ssh_user_data])}"
+  }
+}
+
+run "ssh_port_custom_user_data" {
+  # 포트를 바꾸면 처음 만들 때 실행할 user_data에 sshd 포트 설정이 들어감
+  command = plan
+  variables {
+    ssh_port = 2222
+    was      = { project_access = false, ami = "ami-0123456789abcdef0" }
+  }
+  assert {
+    condition     = strcontains(module.ec2_common.contract.ssh_user_data, "PORT=2222") && strcontains(module.ec2_common.contract.ssh_user_data, "semanage port")
+    error_message = "SSH user_data: ${coalesce(module.ec2_common.contract.ssh_user_data, "null")}"
+  }
+}
+
+run "reject_well_known_ssh_port" {
+  command = plan
+  variables {
+    ssh_port = 80
+    was      = { project_access = false, ami = "ami-0123456789abcdef0" }
+  }
+  expect_failures = [var.ssh_port]
+}
+
+
+run "reject_server_without_project_access" {
+  command = plan
+  variables {
+    was = { ami = "ami-0123456789abcdef0" }
+  }
+  expect_failures = [output.project_access_check]
+}
+
+run "access_sg_project_false" {
+  # EC2 용도마다 접근자 SG <접두어>-sg-<용도>acc-01 (SSH 포트). project_access = false → 목록 크기 합 10
+  command = plan
+  override_data {
+    target = data.aws_ssm_parameter.network["routing"]
+    values = { insecure_value = "{\"has_public\":false,\"has_tgw\":true,\"has_private_nat\":false,\"igw_id\":null,\"public_nat_ids\":{},\"private_nat_ids\":{},\"nat_public_ips\":[],\"tgw_id\":\"tgw-1\",\"corp_cidrs\":[\"10.0.0.0/8\"],\"peerings\":{},\"prefix_list_ids\":{\"access_ctl\":\"pl-1\",\"admin\":\"pl-a\",\"developer\":\"pl-d\",\"project_adm\":\"pl-pa\",\"project_dev\":\"pl-pd\"},\"prefix_list_max_entries\":{\"access_ctl\":5,\"admin\":5,\"developer\":5,\"project_adm\":5,\"project_dev\":5},\"access_lists\":{\"admin\":{\"id\":\"pl-a\",\"max_entries\":5,\"operation\":true},\"developer\":{\"id\":\"pl-d\",\"max_entries\":5,\"operation\":true},\"project_adm\":{\"id\":\"pl-pa\",\"max_entries\":5,\"operation\":false},\"project_dev\":{\"id\":\"pl-pd\",\"max_entries\":5,\"operation\":false}}}" }
+  }
+  variables {
+    was = { project_access = false, ami = "ami-0123456789abcdef0" }
+  }
+  assert {
+    condition     = module.ec2_was[0].access_sg_check == 10
+    error_message = "접근자 SG 한도 계산: ${module.ec2_was[0].access_sg_check}"
+  }
+}
+
+run "access_sg_project_true" {
+  # EC2 용도마다 접근자 SG <접두어>-sg-<용도>acc-01 (SSH 포트). project_access = true → 목록 크기 합 20
+  command = plan
+  override_data {
+    target = data.aws_ssm_parameter.network["routing"]
+    values = { insecure_value = "{\"has_public\":false,\"has_tgw\":true,\"has_private_nat\":false,\"igw_id\":null,\"public_nat_ids\":{},\"private_nat_ids\":{},\"nat_public_ips\":[],\"tgw_id\":\"tgw-1\",\"corp_cidrs\":[\"10.0.0.0/8\"],\"peerings\":{},\"prefix_list_ids\":{\"access_ctl\":\"pl-1\",\"admin\":\"pl-a\",\"developer\":\"pl-d\",\"project_adm\":\"pl-pa\",\"project_dev\":\"pl-pd\"},\"prefix_list_max_entries\":{\"access_ctl\":5,\"admin\":5,\"developer\":5,\"project_adm\":5,\"project_dev\":5},\"access_lists\":{\"admin\":{\"id\":\"pl-a\",\"max_entries\":5,\"operation\":true},\"developer\":{\"id\":\"pl-d\",\"max_entries\":5,\"operation\":true},\"project_adm\":{\"id\":\"pl-pa\",\"max_entries\":5,\"operation\":false},\"project_dev\":{\"id\":\"pl-pd\",\"max_entries\":5,\"operation\":false}}}" }
+  }
+  variables {
+    was = { project_access = true, ami = "ami-0123456789abcdef0" }
+  }
+  assert {
+    condition     = module.ec2_was[0].access_sg_check == 20
+    error_message = "접근자 SG 한도 계산: ${module.ec2_was[0].access_sg_check}"
+  }
 }

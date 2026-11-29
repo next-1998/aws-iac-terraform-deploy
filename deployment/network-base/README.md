@@ -63,7 +63,7 @@ VPC 안에서만 쓰는 리소스용입니다. `vpc_cidrs`에 `internal`을 넣�
 | ec2 | `100.64.56.0/22` (1/16) | /24 | `.56.0` / `.57.0` / `.58.0` / `.59.0` | 03-compute |
 | 예비 | `100.64.60.0/22` (1/16) | | | |
 
-data의 AZ별 /24 안: `db` /26 (`.0`, 03-database) · `efs` /26 (`.64`, 02-efs) · `cache` /26 (`.128`) · 예비 /26 (`.192`).
+data의 AZ별 /24 안: `db` /26 (`.0`, 03-database) · `efs` /26 (`.64`, 02-efs) · `cache` /26 (`.128`, 03-cache) · 예비 /26 (`.192`).
 예) AZ a의 DB `100.64.48.0/26`, EFS `100.64.48.64/26` / AZ b의 EC2 `100.64.57.0/24`
 
 
@@ -109,6 +109,24 @@ CIDR만 계산합니다(서브넷은 04-eks).
 - `routable`: AZ 블록 뒤쪽 절반 앞에 `eks_subnet`(기본 /23) 크기. AZ 블록이 /22 이상이어야 함
 - `internal`: 100.64.0.0/16을 AZ별 균등 분배 (AZ 2개 /17). 100.64 대역을 자동으로 VPC에 연결. **내부 대역 고정 칸(DB·EFS·EC2 자동 서브넷)과 겹치므로** 지금은 태그 서브넷과만 함께 쓸 수 있음 (plan에서 막음). 이후 내부 대역 eks 칸으로 옮길 예정
 
+## 접근자 목록 (prefix list)
+
+사람별 접근을 prefix list로 나눠 관리합니다. `access_lists`에 있는 목록은 **항상 만들고 처음에는 IP 0개**입니다.
+
+| 목록 | 대상 | 운영 모드 (`operation_mode = "enable"`) |
+|---|---|---|
+| `admin` | 관리자 | 유지 |
+| `developer` | 개발자 | 유지 |
+| `project_adm` | 프로젝트 수행 인력 | 각 리소스 SG에서 빠짐 (`operation = false`) |
+| `project_dev` | 프로젝트 개발자 | 각 리소스 SG에서 빠짐 (`operation = false`) |
+
+- **모든 리소스**(EC2 용도별, DB 원본·복제본·Aurora, EFS, 캐시)마다 **접근자 SG** `<접두어>-sg-<리소스>acc-01`을 따로 만들어 이 목록들을 그 리소스 포트(EC2는 03-compute `ssh_port`)로 허용하고, 서비스 SG와 함께 붙입니다. 서비스 SG(`Access-*` 대역·CSV 규칙)와 한도(60)를 나눠 쓰므로 수행 인력이 늘어도 여유가 있습니다
+- **수행자 연결은 리소스마다 협의값**: 각 항목의 `project_access`(필수, true/false). `true`면 `project_adm`, `project_dev`까지, `false`면 `admin`, `developer`만 붙입니다. 비우면 plan에서 막힘 (DB CSV는 `project_access` 열)
+- IP는 `src/prefix_lists.csv`에 같은 이름으로 넣습니다. IP를 바꿔도 SG는 다시 apply할 필요가 없습니다
+- 목록마다 `max_entries`(기본 5)만큼 SG 규칙 한도(60)를 씁니다 (IP가 0개여도). 네 목록이면 접근자 SG마다 20. 합이 60을 넘으면 plan에서 막음
+- `project_adm`, `project_dev` 삭제 순서: 운영 모드로 리소스 단계(02-efs, 03-database, 03-cache)를 다시 apply(SG에서 빠짐) → 01-network `access_lists`에서 지우고 apply (참조 중이면 AWS가 삭제를 거부)
+- 이름: `<접두어>-pl-<목록>-01` (예: `hw-iac-dev-an2-pl-admin-01`)
+
 ## 수동 서브넷과 확장
 
 1. `sizing` 출력의 `spare`에 `manual_subnets`로 직접 넣습니다(범위와 겹침을 plan에서 검사).
@@ -120,7 +138,7 @@ CIDR만 계산합니다(서브넷은 04-eks).
 |---|---|
 | `base` | VPC ID, AZ, 대역, `resource_tags` |
 | `subnets` | 공통 서브넷 ID, 모든 용도의 CIDR(`cidrs`), 내부 대역 칸(`internal_groups`, `internal`), 용도 지정 서브넷(`purpose`), EKS CIDR, 수동 서브넷 |
-| `routing` | public/private NAT ID(AZ별), NAT 공인 IP, TGW, 사내망 대역, peering, prefix list ID |
+| `routing` | public/private NAT ID(AZ별), NAT 공인 IP, TGW, 사내망 대역, peering, prefix list ID, 접근자 목록(`access_lists`: id, max_entries, operation) |
 | `endpoints` | endpoint ID(서비스별), gateway endpoint, endpoint SG |
 | `dns` | 존 이름, private/public 존 ID, 상위 존 ID(인증서 검증용) |
 

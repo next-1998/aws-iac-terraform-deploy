@@ -29,8 +29,8 @@ variable "central_kms_key_arns" {
   default     = {}
 
   validation {
-    condition     = alltrue([for k, v in var.central_kms_key_arns : contains(["ebs", "s3", "logs", "sns", "rds", "efs", "tfstate", "secrets", "backup"], k)])
-    error_message = "central_kms_key_arns의 키는 ebs, s3, logs, sns, rds, efs, tfstate, secrets, backup 중 하나여야 합니다."
+    condition     = alltrue([for k, v in var.central_kms_key_arns : contains(["ebs", "s3", "logs", "sns", "rds", "efs", "cache", "tfstate", "secrets", "backup"], k)])
+    error_message = "central_kms_key_arns의 키는 ebs, s3, logs, sns, rds, efs, cache, tfstate, secrets, backup 중 하나여야 합니다."
   }
   validation {
     condition     = alltrue([for k, v in var.central_kms_key_arns : can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]+$", v))])
@@ -201,6 +201,7 @@ variable "deletion_protection" {
     alb         = optional(bool) # ALB 삭제 보호 (03-compute)
     ec2_volumes = optional(bool) # 서버 삭제 후 EBS 볼륨 유지 (03-compute)
     rds         = optional(bool) # RDS 삭제 보호 + 삭제 시 최종 스냅샷 (03-database)
+    cache       = optional(bool) # 캐시 삭제 시 최종 스냅샷 (03-cache)
     backups     = optional(bool) # 백업 볼트 삭제 불가·남은 백업 보존 (02-shared)
   })
   default = {}
@@ -209,7 +210,7 @@ variable "deletion_protection" {
 locals {
   # 항목별 삭제 보호: 항목 값이 있으면 그 값, 없으면 operation_mode = "enable"일 때만 보호 (그 외 값은 모두 기본 = 삭제 가능)
   protect = {
-    for k in ["buckets", "kms_keys", "nat_eip", "alb", "ec2_volumes", "rds", "backups"] :
+    for k in ["buckets", "kms_keys", "nat_eip", "alb", "ec2_volumes", "rds", "cache", "backups"] :
     k => lookup(var.deletion_protection, k, null) != null ? lookup(var.deletion_protection, k, null) : var.operation_mode == "enable"
   }
 }

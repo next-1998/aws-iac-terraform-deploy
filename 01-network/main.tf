@@ -46,6 +46,7 @@ module "network_base" {
   corp_cidrs    = var.corp_cidrs
   peerings      = var.peerings
   prefix_lists  = var.prefix_lists
+  access_lists  = var.access_lists
 
   eks_placement   = var.eks_placement
   eks_subnet      = var.eks_subnet

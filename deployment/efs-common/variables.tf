@@ -38,3 +38,9 @@ variable "common_tags" {
   type    = map(string)
   default = {}
 }
+
+variable "operation" {
+  description = "운영 모드인지 (operation_mode = \"enable\"). 운영 모드면 01-network 접근자 목록 중 operation = false인 목록(project_adm, project_dev 등)을 SG 기본 규칙에서 뺌"
+  type        = bool
+  default     = false
+}

@@ -11,6 +11,7 @@
 #     사내망 연결            중앙 네트워크 계정   tgw_id, corp_cidrs (+ RAM 수락·attachment 승인 사전 요청)
 #     VPC peering            상대 VPC 담당        peerings
 #     접근 허용 대역         고객 보안팀          prefix_lists (서버 접근제어, 관리자 PC 등)
+#     접근자 목록            고객 보안팀·PM       access_lists: admin(관리자), developer(개발자), project_adm(프로젝트 수행), project_dev(프로젝트 개발자) — project_* 는 운영 때 삭제. 처음에는 IP 0개, IP는 prefix_lists.csv에 같은 이름으로
 #   ★ EKS 사용·배치          고객 (서비스 계획)   eks_placement, eks_subnet
 #     사용할 AWS 서비스      고객 (폐쇄망 필수)   interface_endpoints, gateway_endpoints
 #     도메인                 고객 DNS 담당        root_domain, resolver_rule_id (+ Resolver inbound 사전 요청)
@@ -83,6 +84,19 @@ prefix_lists = {
   # corp       = { max_entries = 10, entries = { "10.0.0.0/8" = "corp-network" } }
   # corp_proxy = { max_entries = 2, entries = { "10.185.1.10/32" = "corp-proxy" } }
   # (deployment/ec2-*/src/sg_rules.example.csv 예제가 이 이름들을 씁니다)
+}
+
+# ── 접근자 목록 (prefix list, 사람별 접근) ─────────────────────
+# 항상 만들고 처음에는 IP 0개. DB·EFS·캐시마다 접근자 SG를 따로 만들어 이 목록들을 허용 (IP를 넣어도 SG는 그대로)
+# IP는 deployment/network-base/src/prefix_lists.csv에 같은 이름(admin, developer, project_adm, project_dev)으로 넣음
+# operation = false 목록(project_adm, project_dev)은 운영 모드(operation_mode = "enable")에서 각 리소스 SG가 뺌
+#   → 리소스 단계(02-efs, 03-database, 03-cache)를 다시 apply한 뒤 여기서 지우면 prefix list도 삭제 (참조 중이면 AWS가 거부)
+# max_entries만큼 SG 규칙 한도(60)를 씀 (IP가 0개여도): 네 목록 x 5 = 접근자 SG(리소스마다 따로, <접두어>-sg-<리소스>acc-01)마다 20
+access_lists = {
+  admin       = { max_entries = 5, operation = true }  # 관리자
+  developer   = { max_entries = 5, operation = true }  # 개발자
+  project_adm = { max_entries = 5, operation = false } # 프로젝트 수행 (운영 때 삭제)
+  project_dev = { max_entries = 5, operation = false } # 프로젝트 개발자 (운영 때 삭제)
 }
 
 # ── EKS 배치 (EKS를 쓸 때만) ──────────────────────────────────

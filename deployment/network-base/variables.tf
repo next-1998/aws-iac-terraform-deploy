@@ -335,3 +335,29 @@ variable "purpose_subnets" {
     error_message = "purpose_subnets의 CIDR 형식이 올바르지 않습니다 (네트워크 주소로 시작, /16~/28)."
   }
 }
+
+############################################################
+# 접근자 목록 (prefix list): 사람별 접근을 목록으로 나눠 관리
+#   여기 있는 목록은 항상 만들고(처음에는 항목 0개), DB·EFS·캐시 SG가 기본 규칙으로 허용합니다.
+#   IP는 나중에 src/prefix_lists.csv(또는 prefix_lists)에 같은 이름으로 넣습니다. SG는 바꾸지 않아도 됨
+#   operation = false인 목록은 운영 모드(operation_mode = "enable")에서 각 리소스 SG가 빼고,
+#   리소스 단계를 다시 apply한 뒤에 이 목록에서 지우면 prefix list도 삭제됩니다 (참조 중이면 AWS가 삭제를 거부)
+############################################################
+variable "access_lists" {
+  description = "접근자 목록 이름 → { max_entries(최대 IP 수, SG 한도를 이만큼 씀), operation(운영 모드에서도 유지) }"
+  type = map(object({
+    max_entries = optional(number, 5)
+    operation   = optional(bool, true)
+  }))
+  default = {
+    admin       = { max_entries = 5, operation = true }  # 관리자
+    developer   = { max_entries = 5, operation = true }  # 개발자
+    project_adm = { max_entries = 5, operation = false } # 프로젝트 수행 (운영 때 삭제)
+    project_dev = { max_entries = 5, operation = false } # 프로젝트 개발자 (운영 때 삭제)
+  }
+
+  validation {
+    condition     = alltrue([for k, v in var.access_lists : can(regex("^[a-z0-9_]+$", k)) && v.max_entries >= 1])
+    error_message = "access_lists 이름은 소문자, 숫자, '_'만 쓰고 max_entries는 1 이상이어야 합니다."
+  }
+}

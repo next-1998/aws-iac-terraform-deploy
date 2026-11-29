@@ -8,7 +8,8 @@
 #     파일 시스템 목록·용도  고객 (서비스 담당)   efs (키 → 설정). 서버별·용도별로 나눌지
 #     백업                   고객 운영팀          efs.<키>.backup (AWS Backup daily. EFS는 시점 복구 없음)
 #     비용 (IA 이동)         고객 (비용)          efs.<키>.ia_days (안 쓰는 파일을 저렴한 등급으로. 기본 30일)
-#     접근 허용              고객 보안팀          기본: 03-compute ec2_subnet_access에 efs가 있는 서브넷. 그 밖의 대역은 efs.<키>.allowed_cidrs
+#     접근 허용              고객 보안팀          기본: 03-compute ec2_subnet_access에 efs가 있는 서브넷. 그 밖의 접근은 SG 규칙 CSV deployment/efs-core/src/efs-<키>.sg_rules.csv (또는 efs.<키>.allowed_cidrs)
+#     수행자 접근 여부       고객 PM·보안팀       <항목>.project_access (필수, true | false). true면 프로젝트 수행자 접근자 목록(project_adm, project_dev)을 이 리소스 접근자 SG에 붙임. 비우면 plan에서 막힘
 #     암호화 키 (CMK)        고객 보안팀          central_kms_key_arns.efs (조직 중앙 키를 쓸지)
 #     삭제 보호              고객 운영팀          operation_mode, deletion_protection.kms_keys
 #
@@ -33,6 +34,7 @@ efs = {}
 #   app = {
 #     ia_days = 30   # 이 기간 동안 안 쓴 파일은 IA(저렴한 저장 등급)로 (1, 7, 14, 30, 60, 90, 180, 270, 365). 0이면 끔
 #     backup  = true # AWS Backup daily (태그 Backup-daily = true)
+#     project_access = false # (필수 협의값) 프로젝트 수행자(project_adm, project_dev)가 이 EFS에 접근하는지
 #     # allowed_cidrs    = ["10.10.0.0/16"]  # 추가 허용 대역 (기본: 태그 Access-efs 서브넷)
 #     # performance_mode = "generalPurpose"  # generalPurpose | maxIO
 #     # throughput_mode  = "elastic"         # elastic | bursting | provisioned

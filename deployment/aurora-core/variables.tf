@@ -214,3 +214,9 @@ variable "nlb" {
   type        = any
   default     = null
 }
+
+variable "project_access" {
+  description = "프로젝트 수행자 접근자 목록(project_adm, project_dev)을 이 리소스 접근자 SG에 붙일지 (협의값, 스테이지에서 필수)"
+  type        = bool
+  default     = false
+}
