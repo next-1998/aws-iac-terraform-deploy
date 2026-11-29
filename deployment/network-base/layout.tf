@@ -39,7 +39,7 @@ locals {
     #   .0   /26  edge     network-base  내부용 ALB/NLB (LB는 각 리소스가 생성)
     #   .64  /27  vpce     network-base  인터페이스 endpoint
     #   .96  /28  transit  network-base  TGW attachment, private NAT
-    #   .112 /28  예비      (EFS 등은 manual_subnets 또는 subnet_cidrs 직접 입력으로)
+    #   .112 /28  예비      (EFS·캐시는 태그 Use-<유형> 서브넷 또는 내부 대역 고정 칸)
     #   .128 /26  ec2      ec2-common
     #   .192 /27  db       rds-common 등 (RDS, Aurora, ElastiCache)
     #   .224 /27  public   network-base  외부용 ALB/NLB, public NAT (enable_public일 때만)

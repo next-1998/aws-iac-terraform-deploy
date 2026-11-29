@@ -16,7 +16,56 @@
 | prefix list | `prefix_lists` (필요한 것만) |
 | VPC Flow Logs (S3, Parquet) | `enable_flow_logs` (기본 켬) |
 
-ec2, db, eks 서브넷은 **만들지 않습니다.** CIDR만 계산해서 contract로 넘기고, 각 `<유형>-common`이 만듭니다. ALB/NLB도 여기서 만들지 않습니다.
+ec2, db, efs, eks 등 리소스별 서브넷은 **만들지 않습니다.** CIDR만 계산해서 contract로 넘기고, 각 `<유형>-common`이 만듭니다. ALB/NLB도 여기서 만들지 않습니다.
+여러 종류가 함께 쓰는 **용도 지정 서브넷**(`purpose_subnets`)만 여기서 만들고 태그를 붙입니다 (아래 "서브넷 배치 규칙").
+
+## 서브넷 배치 규칙 (모든 리소스 공통)
+
+리소스(EC2, DB, EFS, 캐시, 이후 EKS)는 plan 때 아래 순서로 서브넷을 정합니다. 예외 없이 이 규칙만 따르므로, 코드나 태그를 바꾸면 다음 apply에서 그대로 반영됩니다.
+
+| 순서 | 조건 | 결과 |
+|---|---|---|
+| 1 | 태그 `Use-<유형> = true` + `Tier = private` 서브넷이 **모든 AZ에 하나씩** 있음 | 그 서브넷을 씀 (자기 서브넷을 만들지 않음) |
+| 2 | 태그 서브넷이 일부 AZ에만 있거나 한 AZ에 여러 개 | **plan 에러** |
+| 3 | 태그 서브넷이 없음 | 자기 서브넷 생성: EC2·DB는 배치 규칙 v1 칸(`subnet_cidrs`를 직접 넣지 않았을 때) → 없으면 **내부 대역 고정 칸**. EFS·캐시는 내부 대역 고정 칸 |
+| 4 | 3의 칸도 없음 (내부 대역 없음) | **plan 에러** (태그 서브넷을 만들거나 `vpc_cidrs`에 internal 추가) |
+
+- 이미 만든 자기 서브넷이 있는데 태그 서브넷이 생기면, 리소스가 태그 서브넷으로 옮겨지고 자기 서브넷은 삭제됩니다. **plan에 경고**가 나오므로 의도한 변경인지 확인하세요.
+- 위치 협의값 `db_placement`, `efs_placement` (`routable` / `internal`)는 필수입니다. 실제 서브넷 대역이 다르면 plan에서 원인과 고치는 방법을 보여 주고 막습니다.
+- 태그는 01-network가 붙입니다. Terraform이 관리하는 서브넷에 콘솔에서 태그를 직접 달면 다음 apply 때 지워집니다.
+
+### 서브넷 태그
+
+| 태그 | 붙이는 곳 | 뜻 |
+|---|---|---|
+| `Tier = public / private` | 모든 서브넷 | 인터넷 경로 유무 |
+| `Use-<유형> = true` | 01-network `purpose_subnets.<이름>.use` (`ec2, db, efs, cache, alb, nlb`) | 그 유형의 리소스가 이 서브넷에 생김 |
+| `Access-<유형> = true` | `purpose_subnets.<이름>.access` (`db, efs, cache`), 03-compute `ec2_subnet_access` | 그 유형의 리소스 SG가 이 서브넷 대역을 허용 (나중에 생기면 그 리소스 단계를 다시 apply) |
+
+## 내부 대역 배치 (100.64.0.0/16)
+
+VPC 안에서만 쓰는 리소스용입니다. `vpc_cidrs`에 `internal`을 넣으면 VPC에 붙고, `cidrsubnet`으로 **위치를 고정**합니다 (비율 = 추가 비트, 위치 = 칸 번호. 정한 값은 바꾸지 않음). 서브넷은 지금처럼 각 리소스 단계가 만듭니다.
+
+| 칸 | 대역 | 쓰임 |
+|---|---|---|
+| 1/4 | `100.64.0.0/18` | AZ 1~4번째 (리전 AZ 이름순) |
+| 2/4 | `100.64.64.0/18` | AZ 5번째부터 (1/4과 같은 배치) |
+| 3/4, 4/4 | `100.64.128.0/17` | 예비 |
+
+1/4 칸 안은 **용도를 먼저 나누고, 용도 안에서 AZ 4칸**으로 나눕니다 (용도 하나 = CIDR 하나라 SG·prefix list에 한 줄로 들어감).
+
+| 용도 | 용도 대역 | AZ당 | AZ a / b / c / d | 만드는 곳 |
+|---|---|---|---|---|
+| eks | `100.64.0.0/19` (1/2) | /21 | `.0.0` / `.8.0` / `.16.0` / `.24.0` | 자리만 (EKS 정리 때) |
+| analytics | `100.64.32.0/20` (1/4) | /22 | `.32.0` / `.36.0` / `.40.0` / `.44.0` | 자리만 (빅데이터 유형) |
+| data | `100.64.48.0/22` (1/16) | /24 | `.48.0` / `.49.0` / `.50.0` / `.51.0` | 아래 /26으로 나눔 |
+| lambda | `100.64.52.0/22` (1/16) | /24 | `.52.0` ~ `.55.0` | 자리만 (기능 Lambda·배치) |
+| ec2 | `100.64.56.0/22` (1/16) | /24 | `.56.0` / `.57.0` / `.58.0` / `.59.0` | 03-compute |
+| 예비 | `100.64.60.0/22` (1/16) | | | |
+
+data의 AZ별 /24 안: `db` /26 (`.0`, 03-database) · `efs` /26 (`.64`, 02-efs) · `cache` /26 (`.128`) · 예비 /26 (`.192`).
+예) AZ a의 DB `100.64.48.0/26`, EFS `100.64.48.64/26` / AZ b의 EC2 `100.64.57.0/24`
+
 
 ## 대역 배치 v1 (`layout.tf`)
 
@@ -50,6 +99,7 @@ ec2, db, eks 서브넷은 **만들지 않습니다.** CIDR만 계산해서 contr
 | edge, transit | 없음 | → TGW | → peering |
 | vpce | 없음 | 없음 | 없음 |
 | ec2, db (각 common) | → 같은 AZ public NAT (public일 때) | → TGW | → peering |
+| 용도 지정 (`purpose_subnets`) | `use`에 ec2가 있으면 → 같은 AZ public NAT (public일 때) | → TGW | → peering |
 
 `enable_public = false`면 VPC 어디에도 인터넷 경로가 없습니다. 필요한 AWS 서비스는 VPC endpoint로 접근하므로 `interface_endpoints`를 빠뜨리지 마세요.
 
@@ -57,7 +107,7 @@ ec2, db, eks 서브넷은 **만들지 않습니다.** CIDR만 계산해서 contr
 
 CIDR만 계산합니다(서브넷은 04-eks).
 - `routable`: AZ 블록 뒤쪽 절반 앞에 `eks_subnet`(기본 /23) 크기. AZ 블록이 /22 이상이어야 함
-- `internal`: 100.64.0.0/16을 AZ별 균등 분배 (AZ 2개 /17). 100.64 대역을 자동으로 VPC에 연결
+- `internal`: 100.64.0.0/16을 AZ별 균등 분배 (AZ 2개 /17). 100.64 대역을 자동으로 VPC에 연결. **내부 대역 고정 칸(DB·EFS·EC2 자동 서브넷)과 겹치므로** 지금은 태그 서브넷과만 함께 쓸 수 있음 (plan에서 막음). 이후 내부 대역 eks 칸으로 옮길 예정
 
 ## 수동 서브넷과 확장
 
@@ -69,7 +119,7 @@ CIDR만 계산합니다(서브넷은 04-eks).
 | 묶음 | 내용 |
 |---|---|
 | `base` | VPC ID, AZ, 대역, `resource_tags` |
-| `subnets` | 공통 서브넷 ID, 모든 용도의 CIDR, EKS CIDR, 수동 서브넷 |
+| `subnets` | 공통 서브넷 ID, 모든 용도의 CIDR(`cidrs`), 내부 대역 칸(`internal_groups`, `internal`), 용도 지정 서브넷(`purpose`), EKS CIDR, 수동 서브넷 |
 | `routing` | public/private NAT ID(AZ별), NAT 공인 IP, TGW, 사내망 대역, peering, prefix list ID |
 | `endpoints` | endpoint ID(서비스별), gateway endpoint, endpoint SG |
 | `dns` | 존 이름, private/public 존 ID, 상위 존 ID(인증서 검증용) |

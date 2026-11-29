@@ -17,7 +17,8 @@ workspace/
 | 단계 | 범위 | 하는 일 | 상태 |
 |---|---|---|---|
 | `00-bootstrap` | **계정·리전당 1회** | state 버킷(S3 자체 잠금), 로그 버킷, **보안 기본값**(EBS CMK 기본 암호화, S3 계정 퍼블릭 차단, IMDSv2) | 구현 |
-| `01-network` | 사이트 | VPC, 공통 서브넷(edge/vpce/transit/public), NAT, VPC endpoint, DNS, prefix list, Flow Logs, 기존 TGW/peering 연결 | 구현 |
+| `01-network` | 사이트 | VPC, 공통 서브넷(edge/vpce/transit/public), 용도 지정 서브넷(태그 `Use-*`·`Access-*`), 내부 대역(100.64) 배치 계산, NAT, VPC endpoint, DNS, prefix list, Flow Logs, 기존 TGW/peering 연결 | 구현 |
+| `02-efs` | 사이트 | EFS 유형: `efs-common` + `efs-core` (파일 시스템마다). 02-shared와 병렬 | 구현 |
 | `02-shared` | 사이트 | 여러 유형이 같이 쓰는 것: 사이트 인증서, 알림 토픽 (`shared-common`) | 구현 |
 | `03-compute` | 사이트 | EC2 유형: `ec2-common` + 용도별 (`ec2-was`, `ec2-webide` …) | 구현 |
 | `03-database` | 사이트 | DB 유형: `rds-common` + 엔진 조합(`rds-postgres`·`rds-mysql`·`rds-mariadb` → `rds-core`, DB마다). RDS PostgreSQL·MySQL·MariaDB, 비밀번호는 Secrets Manager 관리 | 구현 (RDS) |
@@ -26,7 +27,7 @@ workspace/
 
 - 단계마다 state가 따로 있고(`<site>/<단계>/terraform.tfstate`), 값은 **Parameter Store**로 넘깁니다.
 - **번호 규칙: 같은 번호는 서로 의존하지 않아 병렬로 apply해도 되는 단계**입니다. 앞 번호 단계의 값을 읽는 단계는 번호를 하나 올립니다.
-  - `02-shared`는 01-network를 읽고, 03 단계들이 02-shared를 읽으므로 단독 번호입니다.
+  - `02-shared`와 `02-efs`는 01-network만 읽어 서로 병렬입니다. 03 단계들이 02 단계를 읽습니다.
   - 03 단계는 **유형별로 나눕니다** (`03-compute`, `03-database` …). 유형마다 state가 하나이고, 유형끼리는 서로 영향을 주지 않습니다.
   - `04-eks`는 03-compute의 EC2 SG를 읽고, `05-pod`는 04-eks를 읽습니다.
 - 조합 코드는 `deployment/`에 있고 단계 폴더가 호출합니다.

@@ -10,4 +10,5 @@ EC2 유형 전체를 하나의 state로 만듭니다. 사이트마다 구성이 
 - 입력: `/iac/<site>/01-network/*`, `/iac/<site>/02-shared/shared` (인증서)
 - 출력: `/iac/<site>/03-compute/ec2` (공통 SG, 용도별 SG — 04-eks가 EKS API 접근 허용에 사용)
 - 순서: 01-network → 02-shared → **03-compute**
+- 서브넷: 태그 `Use-ec2` 서브넷 → 없으면 자기 서브넷(v1 ec2 칸 또는 내부 대역 고정 칸) → 둘 다 없으면 plan 에러. `ec2_subnet_access`(예: `["db", "efs"]`)로 서브넷에 `Access-<유형>` 태그를 붙이면 DB·EFS SG가 이 대역을 허용 (그 단계를 다시 apply)
 - 용도를 추가할 때는 `deployment/ec2-<용도>`를 비슷한 것에서 복사해 만들고 `main.tf`에서 호출합니다.

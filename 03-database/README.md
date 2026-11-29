@@ -4,7 +4,7 @@ DB 유형 전체를 하나의 state로 만듭니다. 03-compute와 같은 번호
 
 | 모듈 | 조합 코드 | 만드는 것 |
 |---|---|---|
-| `rds_common` | `deployment/rds-common` (1차 조합) | DB 서브넷(AZ별, 01-network가 계산한 db CIDR), 라우트(사내망 TGW 응답 경로), DB 서브넷 그룹, RDS 키 |
+| `rds_common` | `deployment/rds-common` (1차 조합) | DB 서브넷(태그 `Use-db` 서브넷이 없을 때만: v1 db 칸 또는 내부 대역 고정 칸. 규칙은 `deployment/network-base/README.md` "서브넷 배치 규칙"), 라우트(사내망 TGW 응답 경로), DB 서브넷 그룹, RDS 키 |
 | `rds_postgres["<DB 키>"]` / `rds_mysql[…]` / `rds_mariadb[…]` | `deployment/rds-postgres`, `rds-mysql`, `rds-mariadb` (엔진 조합: 엔진 고정값·엔진 전용 검사·CSV) | → `deployment/rds-core` (공통 코어): 파라미터 그룹, DB 인스턴스, 복제본, SG, DB 로그 그룹 |
 | `aurora_postgres["<DB 키>"]` / `aurora_mysql[…]` | `deployment/aurora-postgres`, `aurora-mysql` (엔진 조합) | → `deployment/aurora-core`: 클러스터, 인스턴스(쓰기 1 + 읽기 N), 파라미터 그룹 2개(클러스터·인스턴스), SG, 로그 그룹, 백업 태그(클러스터), NLB(쓰기 인스턴스 하나만) |
 
@@ -30,7 +30,8 @@ terraform apply
 | 파라미터 | DBA에게 받은 값만 `deployment/rds-<엔진>/src/rds-<DB 키>.parameters.csv` (`no,name,value,apply_method,memo`). 나머지는 엔진 기본값 |
 | 관리자 비밀번호 | **RDS가 Secrets Manager에 만들고 관리** (`manage_master_user_password`). tfvars·state에 비밀번호 없음. 애플리케이션은 `secret_arn`으로 읽음 (폐쇄망이면 01-network에 `secretsmanager` endpoint 필요) |
 | 암호화 | 저장소·비밀·Performance Insights 모두 RDS 키 (`alias/<접두어>-kms-rds-01`, 중앙 키면 `central_kms_key_arns.rds`) |
-| 접근 | DB 포트 ← **EC2 서브넷 대역** (03-compute와 병렬이라 SG 대신 대역). 추가는 `deployment/rds-<엔진>/src/rds-<DB 키>.sg_rules.csv` (`sg` = `db`) |
+| 위치 | `db_placement` (routable / internal, 필수). 실제 DB 서브넷 대역이 다르면 plan에서 원인과 고치는 방법을 보여 주고 막음. DB 서브넷이 없는 AZ가 있어도 막음 |
+| 접근 | DB 포트 ← **태그 `Access-db = true` 서브넷 대역** (03-compute `ec2_subnet_access`, 01-network `purpose_subnets.access`. 03-compute와 병렬이라 SG 대신 대역. 서브넷이 나중에 생기면 03-database를 다시 apply). 추가는 `deployment/rds-<엔진>/src/rds-<DB 키>.sg_rules.csv` (`sg` = `db`) |
 | 이중화 | `operation_mode = "enable"`이면 Multi-AZ (DB별 `multi_az`로 바꿀 수 있음) |
 | 고정 IP (NLB) | 특수 상황에만 (기본 없음). 사이트에서 `rds_nlb = { mode = "dedicated" }`(개별) 또는 `{ mode = "shared" }`(통합) 하나로 정하고(섞지 않음), 연결할 DB에 `nlb = { allowed_cidrs }`. 리스너 = DB port, 대상은 원본·대기 IP(상태 확인이 활성만 사용). 읽기 복제본은 NLB에 연결하지 않음(용도가 달라 분리, 복제본 SG도 별도). 대상 등록은 `rds_nlb.target_sync`: `"apply"`(기본) = 배포 때 Terraform이 지금 원본(쓰기) IP 하나를 등록, IP가 바뀌면(장애 조치·유지 관리) 다시 apply / `"lambda"`(선택, 고객 요청 시) = rds-common 동기화 Lambda가 1분마다 + 클러스터 장애 조치 때 바로 맞춤(RDS는 원본·대기 IP 모두). 고정 IP는 출력 `nlb.private_ips` |
 | 삭제 보호 | `operation_mode` / `deletion_protection.rds`: 삭제 방지 + 삭제 시 최종 스냅샷. 테스트(기본)는 바로 삭제 |

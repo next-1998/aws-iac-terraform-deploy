@@ -11,7 +11,7 @@
 
 | 파일 | 리소스 |
 |---|---|
-| `subnet.tf` | EC2 서브넷(01-network가 계산한 CIDR, + `purpose = "ec2"` 수동 서브넷), AZ별 라우트 테이블, gateway endpoint(S3 등) 연결 |
+| `subnet.tf` | EC2 서브넷(태그 `Use-ec2` 서브넷이 없을 때만: v1 ec2 칸 또는 내부 대역 고정 칸 `100.64.56.0/22`의 AZ별 /24, + `purpose = "ec2"` 수동 서브넷), AZ별 라우트 테이블, gateway endpoint(S3 등) 연결. 태그 `Access-<유형>`(`subnet_access`)을 붙여 DB·EFS가 이 대역을 허용. 규칙은 `deployment/network-base/README.md` "서브넷 배치 규칙" |
 | `sg.tf` | **공통 SG** (서버 접근용). 규칙은 `src/sg_rules.csv` |
 
 라우팅: 0.0.0.0/0 → 같은 AZ의 public NAT(01-network에서 public을 켰을 때), 사내망 → TGW, peering 대역 → peering
