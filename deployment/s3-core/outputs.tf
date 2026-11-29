@@ -4,6 +4,7 @@ output "bucket" {
     name       = module.bucket.id
     arn        = module.bucket.arn
     cloudfront = var.cloudfront
+    oac_id     = try(module.oac[0].id, null) # CloudFront 배포 origin에 씀
     backup     = var.backup
   }
 }
@@ -17,6 +18,7 @@ output "settings" {
     json_statements = length(local.json_statements)
     log_prefix      = var.access_log && var.log_bucket != null ? "${local.base.vpc_name}/s3/${local.name}/" : null
     object_lock     = var.object_lock
+    oac_name        = var.cloudfront ? "${local.np}-oac-${local.bucket_key}-01" : null
     vpce_only       = var.vpce_only
     exempt_roles    = local.exempt_role_arns
   }

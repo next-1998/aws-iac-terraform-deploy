@@ -21,7 +21,7 @@
 
 | 영역 | 코드 |
 |---|---|
-| 네트워크 (prefix list 예: `<접두어>-pl-admin-01`) | `vpc` VPC, `sbn` 서브넷, `rtb` 라우트 테이블, `igw` 인터넷 게이트웨이, `natgw` NAT 게이트웨이, `eip` Elastic IP, `vpce` VPC 엔드포인트, `tga` TGW 연결, `eni` 네트워크 인터페이스, `fl` Flow Logs, `pl` prefix list, `rsv` Resolver 규칙 연결, `sg` 보안 그룹 |
+| 네트워크 (prefix list 예: `<접두어>-pl-admin-01`) | `oac` CloudFront OAC, `vpc` VPC, `sbn` 서브넷, `rtb` 라우트 테이블, `igw` 인터넷 게이트웨이, `natgw` NAT 게이트웨이, `eip` Elastic IP, `vpce` VPC 엔드포인트, `tga` TGW 연결, `eni` 네트워크 인터페이스, `fl` Flow Logs, `pl` prefix list, `rsv` Resolver 규칙 연결, `sg` 보안 그룹 |
 | 컴퓨팅 | `ec2` 인스턴스, `vol` EBS 볼륨, `kp` key pair(수동 생성 안내), `ami` 이미지, `lt` launch template, `asg` Auto Scaling 그룹, `asg-pol` 스케일링 정책, `asg-sch` 예약 작업, `alb` ALB, `tg` 대상 그룹 |
 | DB | `rds` DB 인스턴스, `rds-pagrp` 파라미터 그룹, `rds-og` 옵션 그룹, `rds-sng` 서브넷 그룹, `rds-cl` Aurora 클러스터, `rds-cpar` 클러스터 파라미터 그룹 |
 | 캐시 | `cache` ElastiCache 복제 그룹, `cache-pagrp` 파라미터 그룹, `cache-sng` 서브넷 그룹 |

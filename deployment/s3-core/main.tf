@@ -4,7 +4,8 @@
 #   보안 기본값 (코드에서 항상): 퍼블릭 접근 4개 차단, ACL 끔(BucketOwnerEnforced), 버전 관리, 기본 암호화(s3 CMK, 버킷 키),
 #     정책: HTTPS만 / TLS 1.2 이상 / 다른 키·암호화 방식으로 올리기 거부
 #   접근 정책: src/<name>.policy.json (버킷마다. 네트워크 제한·역할별 읽기·쓰기 등). 자리표시자는 아래 policy_vars
-#   CloudFront: cloudfront = true → 태그 Use-cloudfront = true. CloudFront 단계가 남긴 배포 ARN이 있으면 읽기 허용 문장 추가
+#   CloudFront: cloudfront = true → 태그 Use-cloudfront = true + OAC <접두어>-oac-<키>-01 (배포는 CloudFront 단계).
+#               CloudFront 단계가 남긴 배포 ARN이 있으면 그 배포만 읽기 허용 문장 추가
 #   백업: backup = true → 태그 Backup-daily, Backup-pitr (02-shared AWS Backup이 선택. 버전 관리 필요)
 #   접근 로그: 00-bootstrap 로그 버킷 <VPC 이름>/s3/<버킷 이름>/
 ############################################################
@@ -91,4 +92,13 @@ module "logging" {
   bucket        = module.bucket.id
   target_bucket = var.log_bucket
   target_prefix = "${local.base.vpc_name}/s3/${local.name}/"
+}
+
+# CloudFront OAC (cloudfront = true일 때): 배포는 CloudFront 단계가 이 OAC ID(02-s3 결과 oac_id)로 만듦
+module "oac" {
+  source = "../../../aws-iac-terraform-module/module/network/aws-cloudfront-workload/origin-access-control"
+  count  = var.cloudfront ? 1 : 0
+
+  name        = "${local.np}-oac-${local.bucket_key}-01"
+  description = "${local.name} (S3 origin)"
 }

@@ -80,6 +80,7 @@ run "backup_and_cloudfront" {
     condition = (
       module.bucket["static"].settings.tags["Backup-daily"] == "true" && module.bucket["static"].settings.tags["Backup-pitr"] == "true" &&
       module.bucket["static"].settings.tags["Use-cloudfront"] == "true" &&
+      module.bucket["static"].settings.oac_name == "hw-iac-dev-an2-oac-static-01" &&
       contains(module.bucket["static"].settings.statement_sids, "AllowCloudFrontRead")
     )
     error_message = "백업·CloudFront: ${jsonencode(module.bucket["static"].settings)}"
@@ -201,7 +202,7 @@ run "vpce_only_off_by_default" {
     buckets = { files = {} }
   }
   assert {
-    condition     = !contains(module.bucket["files"].settings.statement_sids, "DenyOutsideVpcEndpoint") && module.bucket["files"].settings.vpce_only == false
+    condition     = !contains(module.bucket["files"].settings.statement_sids, "DenyOutsideVpcEndpoint") && module.bucket["files"].settings.vpce_only == false && module.bucket["files"].settings.oac_name == null
     error_message = "기본은 차단 끔: ${jsonencode(module.bucket["files"].settings.statement_sids)}"
   }
 }

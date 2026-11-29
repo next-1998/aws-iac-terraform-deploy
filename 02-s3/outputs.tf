@@ -1,5 +1,5 @@
 output "s3" {
-  description = "버킷 정보 (키 → { name, arn, cloudfront, backup })"
+  description = "버킷 정보 (키 → { name, arn, cloudfront, oac_id, backup })"
   value       = local.s3_all
 }
 

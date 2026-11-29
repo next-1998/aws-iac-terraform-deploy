@@ -77,6 +77,24 @@ locals {
       values   = ["arn:${data.aws_partition.current.partition}:logs:${local.region}:${local.account_id}:log-group:*"]
     }]
   }]
+
+  # s3 키: CloudFront(OAC)가 이 키로 암호화된 업무 버킷 객체를 읽도록 허용 (02-s3 cloudfront = true 버킷)
+  #   이 계정의 CloudFront 배포만 (aws:SourceArn). 읽기(Decrypt)만, 업로드는 허용하지 않음
+  #   없으면 OAC로 읽을 때 403 (참고 코드는 CloudFront 버킷만 AES256으로 피했지만, 여기서는 CMK 규칙을 지키고 키 정책으로 허용)
+  s3_key_statements = [{
+    sid     = "CloudFrontOacDecrypt"
+    actions = ["kms:Decrypt"]
+    principals = [{
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }]
+    resources = ["*"]
+    condition = [{
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:${data.aws_partition.current.partition}:cloudfront::${local.account_id}:distribution/*"]
+    }]
+  }]
 }
 
 module "kms_key" {
@@ -92,7 +110,8 @@ module "kms_key" {
   key_administrators = each.value.admins
   # ebs 키: 이 계정 안에서 EC2를 통해 쓰는 경우만 허용 (Auto Scaling 서비스 역할 포함)
   # logs 키: CloudWatch Logs 서비스가 이 계정 로그 그룹을 암호화하도록 허용
-  key_statements = each.key == "ebs" ? local.ebs_key_statements : each.key == "logs" ? local.logs_key_statements : []
+  # s3 키: CloudFront OAC가 이 계정 배포에서 읽을 때 복호화 허용
+  key_statements = each.key == "ebs" ? local.ebs_key_statements : each.key == "logs" ? local.logs_key_statements : each.key == "s3" ? local.s3_key_statements : []
 
   common_tags = var.common_tags
   site        = local.tag.site
