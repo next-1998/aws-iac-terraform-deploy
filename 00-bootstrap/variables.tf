@@ -29,8 +29,8 @@ variable "central_kms_key_arns" {
   default     = {}
 
   validation {
-    condition     = alltrue([for k, v in var.central_kms_key_arns : contains(["ebs", "s3", "logs", "sns", "rds", "tfstate", "secrets", "backup"], k)])
-    error_message = "central_kms_key_arns의 키는 ebs, s3, logs, sns, rds, tfstate, secrets, backup 중 하나여야 합니다."
+    condition     = alltrue([for k, v in var.central_kms_key_arns : contains(["ebs", "s3", "logs", "sns", "rds", "efs", "tfstate", "secrets", "backup"], k)])
+    error_message = "central_kms_key_arns의 키는 ebs, s3, logs, sns, rds, efs, tfstate, secrets, backup 중 하나여야 합니다."
   }
   validation {
     condition     = alltrue([for k, v in var.central_kms_key_arns : can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]+$", v))])

@@ -1,0 +1,55 @@
+############################################################
+# 위치 검사 값 (02-efs 루트가 plan에서 막음) + efs-core가 받는 값
+############################################################
+locals {
+  internal_cidr = try(local.base.internal_cidr, null)
+  is_internal = {
+    for az, c in local.mount_cidrs : az => local.internal_cidr != null && c != null && try(
+      tonumber(split("/", c)[1]) >= tonumber(split("/", local.internal_cidr)[1]) &&
+      cidrsubnet(format("%s/%s", cidrhost(c, 0), split("/", local.internal_cidr)[1]), 0, 0) == local.internal_cidr,
+    false)
+  }
+  placement_wrong = [
+    for az, c in local.mount_cidrs : "${az} ${c} (${lookup(local.mount_names, az, az)})"
+    if c != null && (var.placement == "internal") != local.is_internal[az]
+  ]
+  # 마운트할 서브넷이 AZ마다 있는지 (태그 서브넷도 없고 efs_subnet_cidrs도 없으면 비어 있음)
+  missing_azs = [for az in local.azs : az if !contains(keys(local.mount_subnet_ids), az)]
+}
+
+output "contract" {
+  description = "efs-core가 받는 값"
+  value = {
+    network          = var.network
+    kms_key_arn      = local.efs_kms_key_arn
+    kms_key_source   = local.local_efs_key ? "local" : "central"
+    mount_subnet_ids = local.mount_subnet_ids # AZ → 서브넷 ID
+    mount_cidrs      = local.mount_cidrs
+    use_tagged       = local.use_tagged # 태그 Use-efs 서브넷을 쓰는지
+    # 기본 접근 허용: 태그 Access-efs = true 서브넷 대역 (EC2 등)
+    access_cidrs = sort(distinct([for id, s in data.aws_subnet.access_efs : s.cidr_block]))
+  }
+}
+
+output "missing_azs" {
+  description = "마운트할 서브넷이 없는 AZ (있으면 02-efs가 plan에서 막음)"
+  value       = local.missing_azs
+}
+
+output "placement_issues" {
+  description = "협의값(placement)과 대역이 다른 마운트 서브넷 (없으면 빈 목록)"
+  value       = local.placement_wrong
+}
+
+output "placement_message" {
+  description = "위치가 다를 때 보여 줄 설명 (원인·고치는 방법)"
+  value = join("", [
+    "EFS 위치가 협의값과 다릅니다: efs_placement = \"${var.placement}\"인데 마운트 서브넷이 ",
+    var.placement == "routable" ? "내부 대역(${coalesce(local.internal_cidr, "100.64.0.0/16")})" : "내부 대역 밖(routable)",
+    "입니다 (${join(", ", local.placement_wrong)}",
+    local.use_tagged ? " — 태그 Use-efs = true 서브넷이라 이 위치로 잡힘" : " — 02-efs efs_subnet_cidrs 값",
+    "). 고치는 방법: ",
+    local.use_tagged ? (var.placement == "routable" ? "01-network purpose_subnets(또는 그 서브넷)의 use에서 efs를 빼고 efs_subnet_cidrs를 routable 대역으로 넣거나, " : "내부 대역 서브넷에 Use-efs 태그를 달거나, ") : (var.placement == "routable" ? "efs_subnet_cidrs를 routable 대역으로 바꾸거나, " : "01-network purpose_subnets에 내부 대역 서브넷을 만들고 use에 efs를 넣거나, "),
+    "협의값이 다르면 efs_placement = \"${var.placement == "routable" ? "internal" : "routable"}\"로 바꾸세요.",
+  ])
+}

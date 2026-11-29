@@ -1,0 +1,47 @@
+variable "common" {
+  description = "efs-common contract (network, kms_key_arn, mount_subnet_ids, access_cidrs)"
+  type        = any
+}
+
+variable "name" {
+  description = "stack 이름 efs-<키> (파일 시스템 이름 <접두어>-efs-<키>-01)"
+  type        = string
+}
+
+variable "ia_days" {
+  description = "이 기간 동안 접근하지 않은 파일은 IA(저렴한 저장 등급)로 (1, 7, 14, 30, 60, 90, 180, 270, 365일). 0이면 끔"
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = contains([0, 1, 7, 14, 30, 60, 90, 180, 270, 365], var.ia_days)
+    error_message = "ia_days는 0(끔) 또는 1, 7, 14, 30, 60, 90, 180, 270, 365 중 하나여야 합니다."
+  }
+}
+
+variable "backup" {
+  description = "AWS Backup daily (태그 Backup-daily = true)"
+  type        = bool
+  default     = true
+}
+
+variable "allowed_cidrs" {
+  description = "추가 허용 대역 (NFS 2049). 기본 허용은 태그 Access-efs 서브넷 대역"
+  type        = list(string)
+  default     = null
+}
+
+variable "performance_mode" {
+  type    = string
+  default = "generalPurpose"
+}
+
+variable "throughput_mode" {
+  type    = string
+  default = "elastic"
+}
+
+variable "common_tags" {
+  type    = map(string)
+  default = {}
+}
