@@ -12,7 +12,7 @@ EFS 유형 전체를 만드는 단계입니다 (state 하나). 00-bootstrap, 01-
 | 항목 | 내용 |
 |---|---|
 | 이름 | 파일 시스템 `<접두어>-efs-<키>-01`, SG `<접두어>-sg-efs<키>-01`, 자기 서브넷 `<접두어>-sbn-efs-01-<AZ>`, 키 `<접두어>-kms-efs-01` |
-| 마운트 서브넷 | 1) 이미 만든 EFS 자기 서브넷이 있으면 그것 (위치가 바뀌지 않게) 2) 태그 `Use-efs = true` + `Tier = private` 서브넷이 AZ마다 하나씩 있으면 그것 (01-network `purpose_subnets` 등) 3) 일부 AZ에만 있거나 AZ에 여러 개면 plan에서 막음 4) 없으면 내부 대역 고정 칸(01-network 계산, AZ당 /26)에 자기 서브넷 생성 5) 내부 대역도 없으면 plan에서 막음 |
+| 마운트 서브넷 | 1) 태그 `Use-efs = true` + `Tier = private` 서브넷이 AZ마다 하나씩 있으면 그것 (01-network `purpose_subnets` 등) 2) 일부 AZ에만 있거나 AZ에 여러 개면 plan에서 막음 3) 없으면 내부 대역 고정 칸(01-network 계산, AZ당 /26)에 자기 서브넷 생성 4) 내부 대역도 없으면 plan에서 막음. 자기 서브넷이 있는데 태그 서브넷이 생기면 태그 서브넷으로 옮기고 plan에서 경고 |
 | 위치 협의값 | `efs_placement` (routable / internal). 실제 마운트 서브넷 대역이 다르면 plan에서 원인과 고치는 방법을 보여 주고 막음 |
 | 접근 | NFS 2049만. 기본 허용 = 태그 `Access-efs = true` 서브넷 대역 (03-compute `ec2_subnet_access`). 그 밖은 `allowed_cidrs` |
 | 암호화 | 항상 켬 (`efs` 키, 중앙 키 지정 가능) |

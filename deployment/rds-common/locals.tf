@@ -16,7 +16,7 @@ locals {
   ############################################################
   # DB 서브넷
   #   용도 지정: 이 VPC에서 태그 Use-db = true 서브넷 (plan 때 조회, subnet_use 모듈). 사용 AZ마다 있으면 자기 서브넷을 만들지 않고 그 서브넷을 씀
-  #         이미 자기 DB 서브넷을 만들었으면 계속 그것을 씀 (위치가 나중에 바뀌지 않게)
+  #         자기 DB 서브넷이 있는데 태그 서브넷이 생기면 태그 서브넷으로 옮김 (plan 경고)
   #   자기 서브넷 (태그 서브넷이 없을 때): 01-network 배치 규칙(v1) DB 칸 → 없으면 내부 대역 고정 칸 (01-network subnets.internal.db)
   #   둘 다 없으면 서브넷을 만들지 않고 03-database가 plan에서 막음 (태그 서브넷을 만들거나 01-network vpc_cidrs에 내부 대역 추가)
   #   수동: 01-network manual_subnets 중 purpose = "db" (키 = 이름)
