@@ -50,6 +50,7 @@ module "rds_common" {
 
   network                = local.network
   subnet_cidrs           = var.db_subnet_cidrs # 비우면 01-network 배치 규칙. 01-network 용도 지정 서브넷(use = db)이 있으면 그 서브넷
+  placement              = var.db_placement    # 협의값 (routable | internal). 실제 DB 서브넷 대역이 다르면 plan에서 막음
   central_kms_key_arns   = var.central_kms_key_arns
   kms_key_administrators = var.kms_key_administrators
   # 향상된 모니터링을 쓰는 DB가 있으면 역할 생성
@@ -175,5 +176,16 @@ check "rds_needs_two_azs" {
   assert {
     condition     = !local.any_db || local.az_ok
     error_message = "RDS는 2개 AZ 이상이 필요합니다 (01-network az_count >= 2)."
+  }
+}
+
+# DB 위치 검사 (협의값 db_placement와 실제 DB 서브넷 대역). 다르면 원인과 고치는 방법을 보여 주고 plan에서 막음
+output "db_placement_check" {
+  description = "DB 위치 협의값 (DB가 없으면 null)"
+  value       = local.any_db ? var.db_placement : null
+
+  precondition {
+    condition     = !local.any_db || length(try(module.rds_common[0].placement_issues, [])) == 0
+    error_message = try(module.rds_common[0].placement_message, "")
   }
 }

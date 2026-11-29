@@ -54,6 +54,28 @@ override_data {
 }
 
 
+# terraform.tfvars의 예시 DB는 주석이라, 기존 검사가 쓰던 예시 값(app)을 여기서 넣음. run마다 rds_postgres를 바꾸면 그 값이 우선
+variables {
+  rds_postgres = {
+    app = {
+      engine_version             = "16"
+      instance_class             = "db.t4g.micro"
+      allocated_storage          = 20
+      max_allocated_storage      = 100
+      db_name                    = "app"
+      username                   = "dbadmin"
+      backup_retention_days      = 7
+      performance_insights       = false
+      monitoring_interval        = 60
+      auto_minor_version_upgrade = false
+      apply_immediately          = false
+      backup_plans               = ["daily", "pitr"]
+      log_retention_days         = 14
+      replicas                   = {}
+    }
+  }
+}
+
 run "defaults_postgres" {
   command = plan
   assert {
@@ -645,4 +667,81 @@ run "db_subnet_cidrs_direct" {
     condition     = jsonencode(module.rds_common[0].contract.subnet_cidrs) == jsonencode({ "ap-northeast-2a" = "10.227.0.112/28", "ap-northeast-2b" = "10.227.1.112/28" }) && module.rds_common[0].contract.use_tagged_subnet == false
     error_message = "DB 직접 입력: ${jsonencode(module.rds_common[0].contract.subnet_cidrs)}"
   }
+}
+
+############################################################
+# DB 위치 협의값(db_placement)과 실제 DB 서브넷 대역 검사
+############################################################
+run "reject_db_placement_routable_but_internal_subnet" {
+  # routable로 협의했는데 태그 Use-db 서브넷이 내부 대역(100.64)이라 DB가 내부 대역에 잡힘 → plan에서 막힘
+  command = plan
+  override_data {
+    target = data.aws_ssm_parameter.network["base"]
+    values = { insecure_value = "{\"contract_version\":1,\"site\":\"simple\",\"layout_version\":\"v1\",\"vpc_id\":\"vpc-1\",\"vpc_name\":\"hw-iac-dev-an2-vpc-simple-01\",\"name_prefix\":\"hw-iac-dev-an2\",\"azs\":[\"ap-northeast-2a\",\"ap-northeast-2b\"],\"az_short\":{\"ap-northeast-2a\":\"a\",\"ap-northeast-2b\":\"b\"},\"vpc_cidrs\":[\"10.227.0.0/23\"],\"primary_cidr\":\"10.227.0.0/23\",\"extra_routable\":[],\"internal_cidr\":\"100.64.0.0/16\",\"enable_public\":false,\"resource_tags\":{\"VpcName\":\"simple-vpc\"}}" }
+  }
+  override_data {
+    target = module.rds_common[0].module.subnet_use.data.aws_subnets.use["ap-northeast-2a"]
+    values = { ids = ["subnet-da"] }
+  }
+  override_data {
+    target = module.rds_common[0].module.subnet_use.data.aws_subnets.use["ap-northeast-2b"]
+    values = { ids = ["subnet-db"] }
+  }
+  override_data {
+    target = module.rds_common[0].module.subnet_use.data.aws_subnet.use["ap-northeast-2a"]
+    values = { cidr_block = "100.64.255.0/27", tags = { Name = "hw-iac-dev-an2-sbn-data-01-a" } }
+  }
+  override_data {
+    target = module.rds_common[0].module.subnet_use.data.aws_subnet.use["ap-northeast-2b"]
+    values = { cidr_block = "100.64.255.32/27", tags = { Name = "hw-iac-dev-an2-sbn-data-01-b" } }
+  }
+  variables {
+    db_placement = "routable"
+  }
+  expect_failures = [output.db_placement_check]
+}
+
+run "db_placement_internal_matches" {
+  # 같은 서브넷인데 협의값이 internal이면 통과
+  command = plan
+  override_data {
+    target = data.aws_ssm_parameter.network["base"]
+    values = { insecure_value = "{\"contract_version\":1,\"site\":\"simple\",\"layout_version\":\"v1\",\"vpc_id\":\"vpc-1\",\"vpc_name\":\"hw-iac-dev-an2-vpc-simple-01\",\"name_prefix\":\"hw-iac-dev-an2\",\"azs\":[\"ap-northeast-2a\",\"ap-northeast-2b\"],\"az_short\":{\"ap-northeast-2a\":\"a\",\"ap-northeast-2b\":\"b\"},\"vpc_cidrs\":[\"10.227.0.0/23\"],\"primary_cidr\":\"10.227.0.0/23\",\"extra_routable\":[],\"internal_cidr\":\"100.64.0.0/16\",\"enable_public\":false,\"resource_tags\":{\"VpcName\":\"simple-vpc\"}}" }
+  }
+  override_data {
+    target = module.rds_common[0].module.subnet_use.data.aws_subnets.use["ap-northeast-2a"]
+    values = { ids = ["subnet-da"] }
+  }
+  override_data {
+    target = module.rds_common[0].module.subnet_use.data.aws_subnets.use["ap-northeast-2b"]
+    values = { ids = ["subnet-db"] }
+  }
+  override_data {
+    target = module.rds_common[0].module.subnet_use.data.aws_subnet.use["ap-northeast-2a"]
+    values = { cidr_block = "100.64.255.0/27", tags = { Name = "hw-iac-dev-an2-sbn-data-01-a" } }
+  }
+  override_data {
+    target = module.rds_common[0].module.subnet_use.data.aws_subnet.use["ap-northeast-2b"]
+    values = { cidr_block = "100.64.255.32/27", tags = { Name = "hw-iac-dev-an2-sbn-data-01-b" } }
+  }
+  variables {
+    db_placement = "internal"
+  }
+  assert {
+    condition     = output.db_placement_check == "internal" && length(module.rds_common[0].placement_issues) == 0
+    error_message = "internal 협의 + 내부 대역 서브넷: ${jsonencode(module.rds_common[0].placement_issues)}"
+  }
+}
+
+run "reject_db_placement_internal_but_routable_subnet" {
+  # internal로 협의했는데 DB 서브넷이 routable (배치 규칙 계산값 10.227.x)
+  command = plan
+  override_data {
+    target = data.aws_ssm_parameter.network["base"]
+    values = { insecure_value = "{\"contract_version\":1,\"site\":\"simple\",\"layout_version\":\"v1\",\"vpc_id\":\"vpc-1\",\"vpc_name\":\"hw-iac-dev-an2-vpc-simple-01\",\"name_prefix\":\"hw-iac-dev-an2\",\"azs\":[\"ap-northeast-2a\",\"ap-northeast-2b\"],\"az_short\":{\"ap-northeast-2a\":\"a\",\"ap-northeast-2b\":\"b\"},\"vpc_cidrs\":[\"10.227.0.0/23\"],\"primary_cidr\":\"10.227.0.0/23\",\"extra_routable\":[],\"internal_cidr\":\"100.64.0.0/16\",\"enable_public\":false,\"resource_tags\":{\"VpcName\":\"simple-vpc\"}}" }
+  }
+  variables {
+    db_placement = "internal"
+  }
+  expect_failures = [output.db_placement_check]
 }

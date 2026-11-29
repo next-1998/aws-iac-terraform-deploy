@@ -5,6 +5,7 @@
 #
 # [구축 전 협의 항목]
 #   항목                     협의 대상            값
+#   ★ DB 위치 (대역)         고객 네트워크팀·DBA  db_placement: routable(사내망에서 직접 접속) | internal(내부 대역 100.64, VPC 안만·사내망은 NLB로). 실제 위치가 다르면 plan에서 막힘
 #   ★ DB 서브넷 CIDR         고객 네트워크팀      db_subnet_cidrs (설계서 값. 비우면 01-network 배치 규칙, 01-network 용도 지정 서브넷 use = db가 있으면 그것)
 #     DB 엔진·버전           고객 (서비스 담당)   엔진별 목록 rds_postgres | rds_mysql | rds_mariadb | aurora_postgres | aurora_mysql, engine_version (RDS·Aurora 선택)
 #     사양·저장소            고객 (서비스 담당)   instance_class, allocated_storage, max_allocated_storage
@@ -32,6 +33,8 @@ common_tags = {}
 # null(기본): 01-network 배치 규칙 계산값. 01-network purpose_subnets에 use = ["db", …] 서브넷이 있으면 그 서브넷을 씀
 # 설계서가 있으면 AZ 끝 글자 → CIDR. vpc_cidrs 안, 기존 서브넷과 겹치면 plan에서 막힘
 # DB 접근 기본 허용: 배치 규칙의 EC2 대역 + 태그 Access-db = true 서브넷 (03-compute ec2_subnet_access). 03-compute를 먼저 배포
+# DB 위치 협의값 (필수): routable | internal. 태그 Use-db 서브넷이나 db_subnet_cidrs가 이 값과 다른 대역이면 plan에서 막힘
+db_placement    = "routable"
 db_subnet_cidrs = null
 
 # ── RDS: 엔진별 목록 (DB 키 → 설정) ───────────────────────────
@@ -41,47 +44,49 @@ db_subnet_cidrs = null
 # 이름: DB <접두어>-rds-<엔진 코드>-<DB 키>-01 (엔진 코드 pg | my | mdb), 복제본 …-<DB 키>-ro-01, 파라미터 그룹 <접두어>-rds-pagrp-<엔진·주버전>-<DB 키>-01
 # 비우면({}) 그 엔진 DB를 만들지 않습니다. DB 키는 소문자·숫자 12자 이하, 엔진이 달라도 겹치면 안 됨. 바꾸면 DB가 새로 만들어짐
 # 엔진별 설정 항목은 모두 같습니다 (아래 rds_postgres 예시 참고). 엔진 전용 예제·CSV: deployment/rds-<엔진>/src/
-rds_postgres = {
-  app = {
-    engine_version        = "16"           # 주 버전 (예: 16). 부 버전은 만들 때 기본값, 이후 자동으로 안 바뀜
-    instance_class        = "db.t4g.micro" # 기본 db.t4g.micro
-    allocated_storage     = 20             # GiB (gp3)
-    max_allocated_storage = 100            # 저장소 자동 확장 상한 (allocated_storage와 같으면 자동 확장 끔)
-    db_name               = "app"          # 처음 만들 DB 이름 (null이면 만들지 않음)
-    username              = "dbadmin"      # 마스터 사용자 (비밀번호는 Secrets Manager)
-    # port                = 5432           # null이면 엔진 기본 (postgres 5432)
-    # multi_az            = true           # null이면 operation_mode = "enable"일 때만 켬 (DB별로 true/false 지정 가능)
-    backup_retention_days      = 7                 # 자동 백업 보관 일수
-    performance_insights       = false             # 일부 작은 클래스는 지원 안 함
-    monitoring_interval        = 60                # 향상된 모니터링 간격(초): 0(끔), 1, 5, 10, 15, 30, 60. 복제본도 같음
-    auto_minor_version_upgrade = false             # 마이너 버전 자동 업그레이드 (기본 끔. 올릴 때는 engine_version을 바꿔 apply)
-    apply_immediately          = false             # 변경을 바로 적용. 기본 false: Multi-AZ·인스턴스 클래스·파라미터 그룹 변경은 다음 유지 관리 시간에 적용 (운영 권장)
-    backup_plans               = ["daily", "pitr"] # AWS Backup 플랜 (02-shared backup_plans). 02-shared에 없는 이름이면 plan에서 막힘. 태그 Backup-daily, Backup-pitr = true (일간 스냅샷 + 시점 복구). 빈 목록이면 RDS 자동 백업만
-    # log_exports         = ["postgresql", "upgrade"]  # null이면 엔진 기본 (postgresql, upgrade)
-    log_retention_days = 14 # DB 로그 CloudWatch 보관 일수
-    # allowed_cidrs      = ["10.227.0.128/26"]          # null이면 EC2 서브넷 대역 전체
-
-    # 스냅샷(DB "이미지")으로 만들기: 처음 한 번만 적용 (이후 바꿔도 DB를 다시 만들지 않음, 바꾸려면 -replace)
-    #   엔진·버전·db_name·username은 스냅샷 값을 따르고, 비밀번호는 복원 뒤 Secrets Manager 관리로 바뀜
-    #   다른 키로 암호화된 스냅샷은 RDS 키로 복사한 스냅샷을 지정 (다른 계정이면 스냅샷·키 공유 필요)
-    # snapshot_identifier = "app-golden-2026-11"   # 또는 arn:aws:rds:<리전>:<계정>:snapshot:<이름>
-
-    # 읽기 복제본 (키 → 설정). 이름은 <접두어>-rds-pg-app-ro-01, -02 … (키 이름순), 원본과 같은 SG·파라미터·키. 원본 자동 백업이 켜져 있어야 함
-    #   읽기 복제본은 RDS 비밀번호 관리와 같이 쓸 수 없어 rds_master_passwords가 필요 (엔진 무관, 아래)
-    replicas = {
-      # r1 = {}                                   # 원본과 같은 사양
-      # r2 = { instance_class = "db.t4g.small" }  # 사양만 다르게
-    }
-    # NLB 연결 (선택, 기본 없음): 고객 DB 접근제어가 IP로만 허용할 때 고정 IP 용도. 쓰기 리스너 포트 = DB port
-    #   개별/통합 방식은 아래 rds_nlb.mode (사이트에서 하나). 통합이면 연결한 DB끼리 port가 겹치면 plan에서 막힘
-    #   원본·대기(Multi-AZ)만 연결하고 읽기 복제본은 연결하지 않음
-    #   고정 IP는 출력 rds.<DB 키>.nlb.private_ips (고객 접근제어에 등록). 대상 등록 방법은 아래 rds_nlb.target_sync
-    # nlb = { allowed_cidrs = ["10.10.0.0/16"] } # private_ips = { "ap-northeast-2a" = "…" } (개별 NLB만)
-    # 파라미터 그룹 값: 보통은 CSV로 넣음 → deployment/rds-postgres/src/rds-app.parameters.csv (열: no,name,value,apply_method,memo)
-    #   예제: deployment/rds-postgres/src/parameters.example.csv. 여기(parameters)에 넣어도 되지만 CSV와 둘 다 넣으면 plan에서 막힘
-    # parameters = [{ name = "log_min_duration_statement", value = "1000", apply_method = "immediate" }]
-  }
-}
+# 기본은 빈 값({}): 예시를 그대로 두면 DB가 만들어지므로, 필요한 DB만 주석을 풀어 씁니다
+rds_postgres = {}
+# rds_postgres = {
+#   app = {
+#     engine_version        = "16"           # 주 버전 (예: 16). 부 버전은 만들 때 기본값, 이후 자동으로 안 바뀜
+#     instance_class        = "db.t4g.micro" # 기본 db.t4g.micro
+#     allocated_storage     = 20             # GiB (gp3)
+#     max_allocated_storage = 100            # 저장소 자동 확장 상한 (allocated_storage와 같으면 자동 확장 끔)
+#     db_name               = "app"          # 처음 만들 DB 이름 (null이면 만들지 않음)
+#     username              = "dbadmin"      # 마스터 사용자 (비밀번호는 Secrets Manager)
+#     # port                = 5432           # null이면 엔진 기본 (postgres 5432)
+#     # multi_az            = true           # null이면 operation_mode = "enable"일 때만 켬 (DB별로 true/false 지정 가능)
+#     backup_retention_days      = 7                 # 자동 백업 보관 일수
+#     performance_insights       = false             # 일부 작은 클래스는 지원 안 함
+#     monitoring_interval        = 60                # 향상된 모니터링 간격(초): 0(끔), 1, 5, 10, 15, 30, 60. 복제본도 같음
+#     auto_minor_version_upgrade = false             # 마이너 버전 자동 업그레이드 (기본 끔. 올릴 때는 engine_version을 바꿔 apply)
+#     apply_immediately          = false             # 변경을 바로 적용. 기본 false: Multi-AZ·인스턴스 클래스·파라미터 그룹 변경은 다음 유지 관리 시간에 적용 (운영 권장)
+#     backup_plans               = ["daily", "pitr"] # AWS Backup 플랜 (02-shared backup_plans). 02-shared에 없는 이름이면 plan에서 막힘. 태그 Backup-daily, Backup-pitr = true (일간 스냅샷 + 시점 복구). 빈 목록이면 RDS 자동 백업만
+#     # log_exports         = ["postgresql", "upgrade"]  # null이면 엔진 기본 (postgresql, upgrade)
+#     log_retention_days = 14 # DB 로그 CloudWatch 보관 일수
+#     # allowed_cidrs      = ["10.227.0.128/26"]          # null이면 EC2 서브넷 대역 전체
+#
+#     # 스냅샷(DB "이미지")으로 만들기: 처음 한 번만 적용 (이후 바꿔도 DB를 다시 만들지 않음, 바꾸려면 -replace)
+#     #   엔진·버전·db_name·username은 스냅샷 값을 따르고, 비밀번호는 복원 뒤 Secrets Manager 관리로 바뀜
+#     #   다른 키로 암호화된 스냅샷은 RDS 키로 복사한 스냅샷을 지정 (다른 계정이면 스냅샷·키 공유 필요)
+#     # snapshot_identifier = "app-golden-2026-11"   # 또는 arn:aws:rds:<리전>:<계정>:snapshot:<이름>
+#
+#     # 읽기 복제본 (키 → 설정). 이름은 <접두어>-rds-pg-app-ro-01, -02 … (키 이름순), 원본과 같은 SG·파라미터·키. 원본 자동 백업이 켜져 있어야 함
+#     #   읽기 복제본은 RDS 비밀번호 관리와 같이 쓸 수 없어 rds_master_passwords가 필요 (엔진 무관, 아래)
+#     replicas = {
+#       # r1 = {}                                   # 원본과 같은 사양
+#       # r2 = { instance_class = "db.t4g.small" }  # 사양만 다르게
+#     }
+#     # NLB 연결 (선택, 기본 없음): 고객 DB 접근제어가 IP로만 허용할 때 고정 IP 용도. 쓰기 리스너 포트 = DB port
+#     #   개별/통합 방식은 아래 rds_nlb.mode (사이트에서 하나). 통합이면 연결한 DB끼리 port가 겹치면 plan에서 막힘
+#     #   원본·대기(Multi-AZ)만 연결하고 읽기 복제본은 연결하지 않음
+#     #   고정 IP는 출력 rds.<DB 키>.nlb.private_ips (고객 접근제어에 등록). 대상 등록 방법은 아래 rds_nlb.target_sync
+#     # nlb = { allowed_cidrs = ["10.10.0.0/16"] } # private_ips = { "ap-northeast-2a" = "…" } (개별 NLB만)
+#     # 파라미터 그룹 값: 보통은 CSV로 넣음 → deployment/rds-postgres/src/rds-app.parameters.csv (열: no,name,value,apply_method,memo)
+#     #   예제: deployment/rds-postgres/src/parameters.example.csv. 여기(parameters)에 넣어도 되지만 CSV와 둘 다 넣으면 plan에서 막힘
+#     # parameters = [{ name = "log_min_duration_statement", value = "1000", apply_method = "immediate" }]
+#   }
+# }
 
 # MySQL (기본 버전 8.0, 포트 3306, 기본 로그 error·slowquery). 항목은 rds_postgres와 같음. CSV: deployment/rds-mysql/src/
 rds_mysql = {
@@ -101,7 +106,7 @@ rds_mariadb = {
 #   - multi_az = true → 다른 AZ에 장애 조치용 읽기 인스턴스, replicas → 읽기 인스턴스 추가 (모두 클러스터 안)
 #   - 비밀번호는 RDS가 Secrets Manager로 관리 (읽기 인스턴스가 있어도 rds_master_passwords 불필요)
 #   - 파라미터 CSV 두 개: deployment/aurora-<엔진>/src/rds-<DB 키>.cluster-parameters.csv, rds-<DB 키>.parameters.csv
-#   - nlb = { allowed_cidrs } → 쓰기 인스턴스만 연결 (쓰기 주소 DNS 기준, 장애 조치 뒤 1분 안에 대상 교체)
+#   - nlb = { allowed_cidrs } → 쓰기 인스턴스만 연결 (대상 등록은 아래 rds_nlb.target_sync: apply면 장애 조치 뒤 다시 apply)
 # 이름: 클러스터 <접두어>-rds-cl-<apg|amy>-<DB 키>-01, 인스턴스 …-rds-<apg|amy>-<DB 키>-01, -02 … (순번만. 장애 조치로 쓰기·읽기가 바뀌어 ro를 붙이지 않음)
 # 출력: rds.<DB 키>.address = 쓰기 주소, reader_address = 읽기 주소. DB 키는 RDS·Aurora 전체에서 겹치면 안 됨
 aurora_postgres = {

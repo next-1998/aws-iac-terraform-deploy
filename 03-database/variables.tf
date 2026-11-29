@@ -372,3 +372,18 @@ variable "db_subnet_cidrs" {
   type        = map(string)
   default     = null
 }
+
+variable "db_placement" {
+  description = <<-EOT
+    DB 위치 협의값 (필수): 고객과 정한 DB 대역
+      routable : 사내망에서 DB에 직접 접속 (DBA 도구 등). 회사 대역 사용
+      internal : 내부 대역 100.64.0.0/16 (VPC 안 서버만. 사내망에서는 NLB로). 회사 대역 절약
+    실제 DB 서브넷(태그 Use-db 서브넷 또는 db_subnet_cidrs)이 이 값과 다르면 plan에서 이유와 고치는 방법을 보여 주고 막음
+  EOT
+  type        = string
+
+  validation {
+    condition     = contains(["routable", "internal"], var.db_placement)
+    error_message = "db_placement는 routable(사내망 직접 접속) 또는 internal(내부 대역 100.64.0.0/16)이어야 합니다."
+  }
+}

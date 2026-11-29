@@ -84,3 +84,13 @@ variable "enable_nlb_any" {
   type        = bool
   default     = false
 }
+
+variable "placement" {
+  description = "DB 위치 협의값: routable (사내망에서 직접 접속) | internal (내부 대역 100.64.0.0/16, VPC 안만. 사내망은 NLB로). 실제 DB 서브넷 대역이 다르면 plan에서 막음"
+  type        = string
+
+  validation {
+    condition     = contains(["routable", "internal"], var.placement)
+    error_message = "placement(db_placement)는 routable 또는 internal이어야 합니다."
+  }
+}
