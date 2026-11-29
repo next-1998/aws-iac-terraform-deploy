@@ -75,6 +75,7 @@
 | RDS | `<VPC>/rds/instance/<DB 이름>/<로그>/YYYY/MM/DD/` |
 | Aurora | `<VPC>/rds/cluster/<클러스터 이름>/<로그>/YYYY/MM/DD/` |
 | ElastiCache | `<VPC>/cache/<캐시 이름>/<로그>/YYYY/MM/DD/` (slow-log, engine-log) |
+| S3 서버 접근 로그 | `<VPC>/s3/<버킷 이름>/<계정>/<리전>/<버킷 이름>/YYYY/MM/DD/` (02-s3 업무 버킷) |
 | RDS 확장 모니터링 | `<VPC>/rds/RDSOSMetrics/YYYY/MM/DD/` |
 | VPC Flow Logs | `<VPC>/vpc/<VPC>/flow-logs/AWSLogs/<계정>/vpcflowlogs/<리전>/YYYY/MM/DD/HH/` |
 | ALB 접근 로그 | `<VPC>/elb/<ALB 이름>/access-logs/AWSLogs/<계정>/elasticloadbalancing/<리전>/YYYY/MM/DD/` |

@@ -177,6 +177,18 @@ module "log_policy" {
         ArnLike = { "aws:SourceArn" = "arn:${data.aws_partition.current.partition}:elasticloadbalancing:${local.region}:${local.account_id}:loadbalancer/*" }
       }
     },
+    {
+      # S3 서버 접근 로그 (02-s3 업무 버킷 → <VPC>/s3/<버킷>/). 이 계정 버킷만 쓸 수 있게 출처 조건
+      Sid       = "S3AccessLogsWrite"
+      Effect    = "Allow"
+      Principal = { Service = "logging.s3.amazonaws.com" }
+      Action    = "s3:PutObject"
+      Resource  = "{bucket_arn}/*/s3/*"
+      Condition = {
+        StringEquals = { "aws:SourceAccount" = local.account_id }
+        ArnLike      = { "aws:SourceArn" = "arn:${data.aws_partition.current.partition}:s3:::*" }
+      }
+    },
   ]
 
   depends_on = [module.log_public_access_block]

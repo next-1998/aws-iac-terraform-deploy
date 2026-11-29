@@ -19,6 +19,7 @@ workspace/
 | `00-bootstrap` | **계정·리전당 1회** | state 버킷(S3 자체 잠금), 로그 버킷, **보안 기본값**(EBS CMK 기본 암호화, S3 계정 퍼블릭 차단, IMDSv2) | 구현 |
 | `01-network` | 사이트 | VPC, 공통 서브넷(edge/vpce/transit/public), 용도 지정 서브넷(태그 `Use-*`·`Access-*`), 내부 대역(100.64) 배치 계산, NAT, VPC endpoint, DNS, prefix list, Flow Logs, 기존 TGW/peering 연결 | 구현 |
 | `02-efs` | 사이트 | EFS 유형: `efs-common` + `efs-core` (파일 시스템마다). 02-shared와 병렬 | 구현 |
+| `02-s3` | 사이트 | 업무용 S3 버킷 (`s3-core`, 버킷마다): 보안 기본값(HTTPS·TLS 1.2·암호화 강제), 접근 정책 JSON, 백업·CloudFront 태그. 02-shared·02-efs와 병렬 | 구현 |
 | `02-shared` | 사이트 | 여러 유형이 같이 쓰는 것: 사이트 인증서, 알림 토픽 (`shared-common`) | 구현 |
 | `03-compute` | 사이트 | EC2 유형: `ec2-common` + 용도별 (`ec2-was`, `ec2-webide` …) | 구현 |
 | `03-database` | 사이트 | DB 유형: `rds-common` + 엔진 조합(`rds-postgres`·`rds-mysql`·`rds-mariadb` → `rds-core`, DB마다). RDS PostgreSQL·MySQL·MariaDB, 비밀번호는 Secrets Manager 관리 | 구현 (RDS) |

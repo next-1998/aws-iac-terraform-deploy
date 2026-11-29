@@ -1,0 +1,4 @@
+no,name,backup,noncurrent_days,transition_days,storage_class,expiration_days,object_lock_mode,object_lock_days,cloudfront,access_log,vpce_only,memo
+1,files,true,30,90,STANDARD_IA,,,,false,true,true,업무 파일 (백업 + 90일 뒤 IA)
+2,static,false,7,,,,,,true,true,,정적 파일 (CloudFront 원본)
+3,audit,true,,,,,COMPLIANCE,365,false,true,true,감사 보관 (객체 잠금 1년)

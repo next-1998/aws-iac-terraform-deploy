@@ -1,0 +1,26 @@
+{
+  "Statement": [
+    {
+      "Sid": "AppReadWrite",
+      "Effect": "Allow",
+      "Principal": { "AWS": "arn:{partition}:iam::{account_id}:role/<접두어>-role-was-01" },
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Resource": "{bucket_arn}/*"
+    },
+    {
+      "Sid": "AppList",
+      "Effect": "Allow",
+      "Principal": { "AWS": "arn:{partition}:iam::{account_id}:role/<접두어>-role-was-01" },
+      "Action": "s3:ListBucket",
+      "Resource": "{bucket_arn}"
+    },
+    {
+      "Sid": "DenyDeleteExceptAdmins",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": ["s3:DeleteBucket", "s3:PutBucketPolicy", "s3:DeleteBucketPolicy"],
+      "Resource": "{bucket_arn}",
+      "Condition": { "ArnNotLike": { "aws:PrincipalArn": {exempt_roles} } }
+    }
+  ]
+}
