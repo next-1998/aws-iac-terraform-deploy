@@ -118,3 +118,19 @@ output "policy_check" {
     error_message = "deployment/s3-core/src/${var.name}.policy.json이 올바른 JSON이 아닙니다 (자리표시자를 바꾼 뒤 검사). { \"Statement\": [ ... ] } 또는 [ ... ] 형식으로 쓰세요."
   }
 }
+
+# 경고만 (plan을 막지 않음): 접근 정책 JSON의 Deny 문장에 역할 예외(aws:PrincipalArn)가 없으면
+#   Terraform·AWS Backup·콘솔 관리 역할도 막힐 수 있음 (AWS Backup은 서비스 주체가 아니라 백업 역할로 S3를 호출)
+locals {
+  json_deny_without_exempt = [
+    for s in local.json_statements : try(s.Sid, "(Sid 없음)")
+    if try(s.Effect, "") == "Deny" && !strcontains(jsonencode(try(s.Condition, {})), "aws:PrincipalArn")
+  ]
+}
+
+check "policy_deny_exempt" {
+  assert {
+    condition     = length(local.json_deny_without_exempt) == 0
+    error_message = "${var.name}: 접근 정책 JSON의 Deny 문장에 역할 예외가 없습니다 (${join(", ", local.json_deny_without_exempt)}). 의도한 것이 아니면 Condition에 \"ArnNotLike\": { \"aws:PrincipalArn\": {exempt_roles} }를 넣으세요. 빠지면 Terraform·AWS Backup·콘솔 관리 역할도 막힙니다."
+  }
+}

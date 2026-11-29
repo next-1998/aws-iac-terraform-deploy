@@ -81,7 +81,7 @@ module "alb" {
   load_balancer_type               = "application"
   internal                         = var.alb_internal
   subnet_id_list                   = local.alb_subnet_ids
-  lb_sg_id_list                    = [module.alb_sg[0].securitygroup_id]
+  lb_sg_id_list                    = concat([module.alb_sg[0].securitygroup_id], [for s in module.alb_access_sg : s.securitygroup_id]) # ALB SG + ALB 접근자 SG
   enable_cross_zone_load_balancing = true
   enable_deletion_protection       = var.alb_deletion_protection
   drop_invalid_header_fields       = true

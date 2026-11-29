@@ -216,7 +216,7 @@ run "access_sg_project_false" {
   }
   assert {
     condition     = module.ec2_was[0].access_sg_check == 10
-    error_message = "접근자 SG 한도 계산: ${module.ec2_was[0].access_sg_check}"
+    error_message = "접근자 SG 한도 계산: ${module.ec2_was[0].access_sg_check} / ALB ${module.ec2_was[0].alb_access_sg_check}"
   }
 }
 
@@ -228,10 +228,10 @@ run "access_sg_project_true" {
     values = { insecure_value = "{\"has_public\":false,\"has_tgw\":true,\"has_private_nat\":false,\"igw_id\":null,\"public_nat_ids\":{},\"private_nat_ids\":{},\"nat_public_ips\":[],\"tgw_id\":\"tgw-1\",\"corp_cidrs\":[\"10.0.0.0/8\"],\"peerings\":{},\"prefix_list_ids\":{\"access_ctl\":\"pl-1\",\"admin\":\"pl-a\",\"developer\":\"pl-d\",\"project_adm\":\"pl-pa\",\"project_dev\":\"pl-pd\"},\"prefix_list_max_entries\":{\"access_ctl\":5,\"admin\":5,\"developer\":5,\"project_adm\":5,\"project_dev\":5},\"access_lists\":{\"admin\":{\"id\":\"pl-a\",\"max_entries\":5,\"operation\":true},\"developer\":{\"id\":\"pl-d\",\"max_entries\":5,\"operation\":true},\"project_adm\":{\"id\":\"pl-pa\",\"max_entries\":5,\"operation\":false},\"project_dev\":{\"id\":\"pl-pd\",\"max_entries\":5,\"operation\":false}}}" }
   }
   variables {
-    was = { project_access = true, ami = "ami-0123456789abcdef0" }
+    was = { project_access = true, ami = "ami-0123456789abcdef0", enable_alb = true }
   }
   assert {
-    condition     = module.ec2_was[0].access_sg_check == 20
-    error_message = "접근자 SG 한도 계산: ${module.ec2_was[0].access_sg_check}"
+    condition     = module.ec2_was[0].access_sg_check == 20 && module.ec2_was[0].alb_access_sg_check == 40 # ALB: 인증서 있음(02-shared) → 80, 443 두 포트 x 20
+    error_message = "접근자 SG 한도 계산: ${module.ec2_was[0].access_sg_check} / ALB ${module.ec2_was[0].alb_access_sg_check}"
   }
 }

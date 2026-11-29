@@ -218,3 +218,16 @@ run "reject_vpce_only_without_endpoint" {
   }
   expect_failures = [output.vpce_check]
 }
+
+run "warn_deny_without_exempt" {
+  # JSON Deny 문장에 역할 예외가 없으면 경고 (check). AWS Backup 역할이 막히는 실수를 plan에서 알림
+  command = apply # 버킷 ARN은 만든 뒤에 정해짐 (mock)
+  module { source = "../deployment/s3-core" }
+  variables {
+    network     = { base = { site = "simple", vpc_id = "vpc-1", vpc_name = "v", name_prefix = "hw-iac-dev-an2", resource_tags = {} }, endpoints = { gateway = { s3 = "vpce-s3gw" } } }
+    name        = "s3-files"
+    kms_key_arn = "arn:aws:kms:ap-northeast-2:111111111111:key/s3-mock"
+    policy_json = "[{\"Sid\":\"DenyAll\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":\"s3:DeleteObject\",\"Resource\":\"{bucket_arn}/*\"}]"
+  }
+  expect_failures = [check.policy_deny_exempt]
+}
