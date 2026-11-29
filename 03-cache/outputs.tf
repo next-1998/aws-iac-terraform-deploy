@@ -48,10 +48,10 @@ check "cache_access" {
 
 # 수행자 접근 여부 (필수 협의값): 항목마다 project_access를 정하지 않으면 plan에서 막음
 output "project_access_check" {
-  value = { for k, v in var.cache : k => v.project_access }
+  value = { for k, v in local.all_cache : k => v.project_access }
 
   precondition {
-    condition     = alltrue([for k, v in var.cache : v.project_access != null])
-    error_message = "project_access를 정하지 않은 캐시가 있습니다: ${join(", ", [for k, v in var.cache : k if v.project_access == null])}. 프로젝트 수행자(project_adm, project_dev)가 이 캐시에 접근하는지 협의해 true 또는 false로 넣으세요."
+    condition     = alltrue([for k, v in local.all_cache : v.project_access != null])
+    error_message = "project_access를 정하지 않은 캐시가 있습니다: ${join(", ", [for k, v in local.all_cache : k if v.project_access == null])}. 프로젝트 수행자(project_adm, project_dev)가 이 캐시에 접근하는지 협의해 true 또는 false로 넣으세요."
   }
 }

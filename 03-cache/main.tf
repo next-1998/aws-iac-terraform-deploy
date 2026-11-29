@@ -28,7 +28,7 @@ data "aws_ssm_parameter" "bootstrap_kms" {
 
 locals {
   network          = { for k, p in data.aws_ssm_parameter.network : k => jsondecode(p.insecure_value) }
-  any_cache        = length(var.cache) > 0
+  any_cache        = length(local.all_cache) > 0 # tfvars + src/caches.csv
   logs_kms_key_arn = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms.insecure_value).key_arns.logs, null)
   alarm_topic_arn  = try(jsondecode(data.aws_ssm_parameter.shared.insecure_value).alarm_topic_arn, null)
 }
@@ -50,7 +50,7 @@ module "cache_common" {
 
 module "cache" {
   source   = "../deployment/cache-core"
-  for_each = var.cache
+  for_each = local.all_cache # tfvars + src/caches.csv
 
   common         = module.cache_common[0].contract
   name           = "cache-${each.key}"

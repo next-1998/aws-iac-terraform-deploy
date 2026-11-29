@@ -33,7 +33,7 @@ cache_placement = "internal"
 # 이름 <접두어>-cache-<키>-01, SG <접두어>-sg-cache<키>-01, 파라미터 그룹 <접두어>-cache-pagrp-<엔진·주버전>-<키>-01
 # 암호화 항상 (저장: cache 키, 전송 중: TLS). AUTH 토큰 = 캐시 이름
 # 기본은 빈 값({}): 예시를 그대로 두면 캐시가 만들어지므로, 필요한 것만 주석을 풀어 씁니다
-cache = {}
+cache = {} # 캐시 목록은 src/caches.csv로도 넣을 수 있음 (열: src/README.md, 예제 src/caches.example.csv)
 # cache = {
 #   session = {
 #     engine         = "valkey"          # valkey | redis

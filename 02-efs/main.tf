@@ -20,7 +20,7 @@ data "aws_ssm_parameter" "network" {
 
 locals {
   network = { for k, p in data.aws_ssm_parameter.network : k => jsondecode(p.insecure_value) }
-  any_efs = length(var.efs) > 0
+  any_efs = length(local.all_efs) > 0 # tfvars + src/efs.csv
 }
 
 module "efs_common" {
@@ -38,7 +38,7 @@ module "efs_common" {
 
 module "efs" {
   source   = "../deployment/efs-core"
-  for_each = var.efs
+  for_each = local.all_efs # tfvars + src/efs.csv
 
   common           = module.efs_common[0].contract
   name             = "efs-${each.key}"
@@ -77,7 +77,7 @@ check "backup_plan_daily" {
     name = "/iac/${var.site}/02-shared/shared"
   }
   assert {
-    condition     = !anytrue([for k, v in var.efs : v.backup]) || contains(keys(try(jsondecode(data.aws_ssm_parameter.shared.insecure_value).backup_tag_keys, {})), "daily")
+    condition     = !anytrue([for k, v in local.all_efs : v.backup]) || contains(keys(try(jsondecode(data.aws_ssm_parameter.shared.insecure_value).backup_tag_keys, {})), "daily")
     error_message = "backup = true인 EFS가 있는데 02-shared에 daily 백업 플랜이 없습니다 (또는 02-shared가 아직 없음). 태그만 붙고 백업되지 않을 수 있습니다."
   }
 }

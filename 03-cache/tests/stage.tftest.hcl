@@ -245,3 +245,98 @@ run "reject_cache_without_project_access" {
   }
   expect_failures = [output.project_access_check, output.cache_subnet_check]
 }
+
+run "csv_creates_caches" {
+  # CSV만으로 캐시 생성 (BOM·Windows 줄바꿈 허용). 빈칸은 tfvars 기본값
+  command = plan
+  override_data {
+    target = module.cache_common[0].data.aws_subnets.access_cache
+    values = { ids = ["subnet-ec2a"] }
+  }
+  override_data {
+    target = module.cache_common[0].data.aws_subnet.access_cache
+    values = { cidr_block = "10.227.0.128/26" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network["subnets"]
+    values = { insecure_value = "{\"ids\":{\"edge\":{\"ap-northeast-2a\":\"subnet-ea\",\"ap-northeast-2b\":\"subnet-eb\"},\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"},\"transit\":{\"ap-northeast-2a\":\"subnet-ta\",\"ap-northeast-2b\":\"subnet-tb\"},\"public\":{}},\"cidrs\":{\"edge\":{\"ap-northeast-2a\":\"10.227.0.0/26\",\"ap-northeast-2b\":\"10.227.1.0/26\"},\"vpce\":{\"ap-northeast-2a\":\"10.227.0.64/27\",\"ap-northeast-2b\":\"10.227.1.64/27\"},\"transit\":{\"ap-northeast-2a\":\"10.227.0.96/28\",\"ap-northeast-2b\":\"10.227.1.96/28\"},\"ec2\":{\"ap-northeast-2a\":\"10.227.0.128/26\",\"ap-northeast-2b\":\"10.227.1.128/26\"},\"db\":{\"ap-northeast-2a\":\"10.227.0.192/27\",\"ap-northeast-2b\":\"10.227.1.192/27\"},\"public\":{\"ap-northeast-2a\":\"10.227.0.224/27\",\"ap-northeast-2b\":\"10.227.1.224/27\"}},\"eks_placement\":null,\"eks_cidrs\":{},\"manual\":{},\"internal\":{\"db\":{\"ap-northeast-2a\":\"100.64.48.0/26\",\"ap-northeast-2b\":\"100.64.49.0/26\"},\"efs\":{\"ap-northeast-2a\":\"100.64.48.64/26\",\"ap-northeast-2b\":\"100.64.49.64/26\"},\"cache\":{\"ap-northeast-2a\":\"100.64.48.128/26\",\"ap-northeast-2b\":\"100.64.49.128/26\"}}}" }
+  }
+  variables {
+    cache_placement = "internal"
+    caches_csv      = "﻿no,name,engine,engine_version,node_type,replicas,backup,backup_retention_days,project_access,memo\r\n1,session,,,,,true,,false,세션\r\n2,queue,redis,7.1,cache.t4g.small,1,false,,TRUE,큐\r\n"
+  }
+  assert {
+    condition = (
+      jsonencode(output.caches_csv_check) == jsonencode(["queue", "session"]) &&
+      module.cache["session"].settings.family == "valkey8" && module.cache["session"].settings.snapshot_retention == 7 &&
+      module.cache["queue"].settings.family == "redis7" && length(module.cache["queue"].settings.alarm_names) == 6 &&
+      jsonencode(output.project_access_check) == jsonencode({ queue = true, session = false })
+    )
+    error_message = "CSV 캐시: ${jsonencode(output.caches_csv_check)} ${jsonencode(output.project_access_check)}"
+  }
+}
+
+run "reject_bad_cache_csv_rows" {
+  command = plan
+  variables {
+    cache_placement = "internal"
+    cache           = { dup = { project_access = false } }
+    caches_csv      = "no,name,engine,replicas,backup_retention_days,project_access\n1,a,memcached,,,false\n1,b,valkey,9,,false\n3,c,,,40,\n4,dup,,,,false\n"
+  }
+  expect_failures = [output.caches_csv_check, output.cache_subnet_check, check.cache_access]
+}
+
+run "cache_csv_example_file_valid" {
+  # src/caches.example.csv 예제가 형식에 맞는지 (복사해서 쓰는 예제라 항상 통과해야 함)
+  command = plan
+  override_data {
+    target = module.cache_common[0].data.aws_subnets.access_cache
+    values = { ids = ["subnet-ec2a"] }
+  }
+  override_data {
+    target = module.cache_common[0].data.aws_subnet.access_cache
+    values = { cidr_block = "10.227.0.128/26" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network["subnets"]
+    values = { insecure_value = "{\"ids\":{\"edge\":{\"ap-northeast-2a\":\"subnet-ea\",\"ap-northeast-2b\":\"subnet-eb\"},\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"},\"transit\":{\"ap-northeast-2a\":\"subnet-ta\",\"ap-northeast-2b\":\"subnet-tb\"},\"public\":{}},\"cidrs\":{\"edge\":{\"ap-northeast-2a\":\"10.227.0.0/26\",\"ap-northeast-2b\":\"10.227.1.0/26\"},\"vpce\":{\"ap-northeast-2a\":\"10.227.0.64/27\",\"ap-northeast-2b\":\"10.227.1.64/27\"},\"transit\":{\"ap-northeast-2a\":\"10.227.0.96/28\",\"ap-northeast-2b\":\"10.227.1.96/28\"},\"ec2\":{\"ap-northeast-2a\":\"10.227.0.128/26\",\"ap-northeast-2b\":\"10.227.1.128/26\"},\"db\":{\"ap-northeast-2a\":\"10.227.0.192/27\",\"ap-northeast-2b\":\"10.227.1.192/27\"},\"public\":{\"ap-northeast-2a\":\"10.227.0.224/27\",\"ap-northeast-2b\":\"10.227.1.224/27\"}},\"eks_placement\":null,\"eks_cidrs\":{},\"manual\":{},\"internal\":{\"db\":{\"ap-northeast-2a\":\"100.64.48.0/26\",\"ap-northeast-2b\":\"100.64.49.0/26\"},\"efs\":{\"ap-northeast-2a\":\"100.64.48.64/26\",\"ap-northeast-2b\":\"100.64.49.64/26\"},\"cache\":{\"ap-northeast-2a\":\"100.64.48.128/26\",\"ap-northeast-2b\":\"100.64.49.128/26\"}}}" }
+  }
+  variables {
+    cache_placement = "internal"
+    caches_csv      = file("src/caches.example.csv")
+  }
+  assert {
+    condition     = jsonencode(output.caches_csv_check) == jsonencode(["queue", "session"])
+    error_message = "예제 CSV: ${jsonencode(output.caches_csv_check)}"
+  }
+}
+
+run "csv_cache_matches_tfvars_defaults" {
+  # 빈칸만 있는 CSV 캐시와 기본값만 쓴 tfvars 캐시는 같은 설정 (CSV 기본값이 variables.tf와 어긋나면 실패)
+  command = plan
+  override_data {
+    target = module.cache_common[0].data.aws_subnets.access_cache
+    values = { ids = ["subnet-ec2a"] }
+  }
+  override_data {
+    target = module.cache_common[0].data.aws_subnet.access_cache
+    values = { cidr_block = "10.227.0.128/26" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network["subnets"]
+    values = { insecure_value = "{\"ids\":{\"edge\":{\"ap-northeast-2a\":\"subnet-ea\",\"ap-northeast-2b\":\"subnet-eb\"},\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"},\"transit\":{\"ap-northeast-2a\":\"subnet-ta\",\"ap-northeast-2b\":\"subnet-tb\"},\"public\":{}},\"cidrs\":{\"edge\":{\"ap-northeast-2a\":\"10.227.0.0/26\",\"ap-northeast-2b\":\"10.227.1.0/26\"},\"vpce\":{\"ap-northeast-2a\":\"10.227.0.64/27\",\"ap-northeast-2b\":\"10.227.1.64/27\"},\"transit\":{\"ap-northeast-2a\":\"10.227.0.96/28\",\"ap-northeast-2b\":\"10.227.1.96/28\"},\"ec2\":{\"ap-northeast-2a\":\"10.227.0.128/26\",\"ap-northeast-2b\":\"10.227.1.128/26\"},\"db\":{\"ap-northeast-2a\":\"10.227.0.192/27\",\"ap-northeast-2b\":\"10.227.1.192/27\"},\"public\":{\"ap-northeast-2a\":\"10.227.0.224/27\",\"ap-northeast-2b\":\"10.227.1.224/27\"}},\"eks_placement\":null,\"eks_cidrs\":{},\"manual\":{},\"internal\":{\"db\":{\"ap-northeast-2a\":\"100.64.48.0/26\",\"ap-northeast-2b\":\"100.64.49.0/26\"},\"efs\":{\"ap-northeast-2a\":\"100.64.48.64/26\",\"ap-northeast-2b\":\"100.64.49.64/26\"},\"cache\":{\"ap-northeast-2a\":\"100.64.48.128/26\",\"ap-northeast-2b\":\"100.64.49.128/26\"}}}" }
+  }
+  variables {
+    cache_placement = "internal"
+    cache           = { tfv = { project_access = false } }
+    caches_csv      = "no,name,project_access\n1,csv,false\n"
+  }
+  assert {
+    condition = (
+      jsonencode({ for k, v in module.cache["tfv"].settings : k => v if !contains(["name", "sg_name", "parameter_group_name", "log_groups", "alarm_names", "access_sg_name"], k) }) ==
+      jsonencode({ for k, v in module.cache["csv"].settings : k => v if !contains(["name", "sg_name", "parameter_group_name", "log_groups", "alarm_names", "access_sg_name"], k) }) &&
+      module.cache["tfv"].cache.engine == module.cache["csv"].cache.engine
+    )
+    error_message = "tfvars ${jsonencode(module.cache["tfv"].settings)} / CSV ${jsonencode(module.cache["csv"].settings)}"
+  }
+}

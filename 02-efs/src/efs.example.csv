@@ -1,0 +1,3 @@
+no,name,ia_days,backup,performance_mode,throughput_mode,project_access,memo
+1,app,30,true,,,false,업무 공유 파일 (30일 뒤 IA)
+2,share,0,false,,bursting,true,임시 공유 (IA 끔. 수행자 접근 있음)

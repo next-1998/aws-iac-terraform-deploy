@@ -1,0 +1,3 @@
+no,name,engine,engine_version,node_type,replicas,backup,backup_retention_days,project_access,memo
+1,session,valkey,8.1,cache.t4g.micro,,true,7,false,세션 저장소 (운영 모드면 복제본 1)
+2,queue,redis,7.1,cache.t4g.small,1,false,,true,작업 큐 (수행자 접근 있음)

@@ -161,3 +161,97 @@ run "reject_efs_without_project_access" {
   }
   expect_failures = [output.project_access_check, output.efs_subnet_check]
 }
+
+run "csv_creates_efs" {
+  # CSV만으로 EFS 생성 (BOM·Windows 줄바꿈 허용). 빈칸은 tfvars 기본값
+  command = plan
+  override_data {
+    target = module.efs_common[0].data.aws_subnets.access_efs
+    values = { ids = ["subnet-ec2a"] }
+  }
+  override_data {
+    target = module.efs_common[0].data.aws_subnet.access_efs
+    values = { cidr_block = "10.227.0.128/26" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network["subnets"]
+    values = { insecure_value = "{\"ids\":{\"edge\":{\"ap-northeast-2a\":\"subnet-ea\",\"ap-northeast-2b\":\"subnet-eb\"},\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"},\"transit\":{\"ap-northeast-2a\":\"subnet-ta\",\"ap-northeast-2b\":\"subnet-tb\"},\"public\":{}},\"cidrs\":{\"edge\":{\"ap-northeast-2a\":\"10.227.0.0/26\",\"ap-northeast-2b\":\"10.227.1.0/26\"},\"vpce\":{\"ap-northeast-2a\":\"10.227.0.64/27\",\"ap-northeast-2b\":\"10.227.1.64/27\"},\"transit\":{\"ap-northeast-2a\":\"10.227.0.96/28\",\"ap-northeast-2b\":\"10.227.1.96/28\"},\"ec2\":{\"ap-northeast-2a\":\"10.227.0.128/26\",\"ap-northeast-2b\":\"10.227.1.128/26\"},\"db\":{\"ap-northeast-2a\":\"10.227.0.192/27\",\"ap-northeast-2b\":\"10.227.1.192/27\"},\"public\":{\"ap-northeast-2a\":\"10.227.0.224/27\",\"ap-northeast-2b\":\"10.227.1.224/27\"}},\"eks_placement\":null,\"eks_cidrs\":{},\"manual\":{},\"internal\":{\"db\":{\"ap-northeast-2a\":\"100.64.48.0/26\",\"ap-northeast-2b\":\"100.64.49.0/26\"},\"efs\":{\"ap-northeast-2a\":\"100.64.48.64/26\",\"ap-northeast-2b\":\"100.64.49.64/26\"}}}" }
+  }
+  variables {
+    efs_placement = "internal"
+    efs_csv       = "﻿no,name,ia_days,backup,performance_mode,throughput_mode,project_access,memo\r\n1,app,,,,,false,업무\r\n2,share,0,false,,bursting,TRUE,임시\r\n"
+  }
+  assert {
+    condition = (
+      jsonencode(output.efs_csv_check) == jsonencode(["app", "share"]) &&
+      module.efs["app"].settings.transition_to_ia == "AFTER_30_DAYS" && length(module.efs["app"].settings.backup_tags) == 1 &&
+      module.efs["share"].settings.transition_to_ia == null && length(module.efs["share"].settings.backup_tags) == 0 &&
+      jsonencode(output.project_access_check) == jsonencode({ app = false, share = true })
+    )
+    error_message = "CSV EFS: ${jsonencode(output.efs_csv_check)} ${jsonencode(output.project_access_check)}"
+  }
+}
+
+run "reject_bad_efs_csv_rows" {
+  command = plan
+  variables {
+    efs_placement = "internal"
+    efs           = { dup = { project_access = false } }
+    efs_csv       = "no,name,ia_days,throughput_mode,project_access\n1,a,45,,false\n1,b,,provisioned,false\n3,c,,,\n4,dup,,,false\n"
+  }
+  expect_failures = [output.efs_csv_check, output.efs_subnet_check, check.efs_access]
+}
+
+run "efs_csv_example_file_valid" {
+  # src/efs.example.csv 예제가 형식에 맞는지 (복사해서 쓰는 예제라 항상 통과해야 함)
+  command = plan
+  override_data {
+    target = module.efs_common[0].data.aws_subnets.access_efs
+    values = { ids = ["subnet-ec2a"] }
+  }
+  override_data {
+    target = module.efs_common[0].data.aws_subnet.access_efs
+    values = { cidr_block = "10.227.0.128/26" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network["subnets"]
+    values = { insecure_value = "{\"ids\":{\"edge\":{\"ap-northeast-2a\":\"subnet-ea\",\"ap-northeast-2b\":\"subnet-eb\"},\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"},\"transit\":{\"ap-northeast-2a\":\"subnet-ta\",\"ap-northeast-2b\":\"subnet-tb\"},\"public\":{}},\"cidrs\":{\"edge\":{\"ap-northeast-2a\":\"10.227.0.0/26\",\"ap-northeast-2b\":\"10.227.1.0/26\"},\"vpce\":{\"ap-northeast-2a\":\"10.227.0.64/27\",\"ap-northeast-2b\":\"10.227.1.64/27\"},\"transit\":{\"ap-northeast-2a\":\"10.227.0.96/28\",\"ap-northeast-2b\":\"10.227.1.96/28\"},\"ec2\":{\"ap-northeast-2a\":\"10.227.0.128/26\",\"ap-northeast-2b\":\"10.227.1.128/26\"},\"db\":{\"ap-northeast-2a\":\"10.227.0.192/27\",\"ap-northeast-2b\":\"10.227.1.192/27\"},\"public\":{\"ap-northeast-2a\":\"10.227.0.224/27\",\"ap-northeast-2b\":\"10.227.1.224/27\"}},\"eks_placement\":null,\"eks_cidrs\":{},\"manual\":{},\"internal\":{\"db\":{\"ap-northeast-2a\":\"100.64.48.0/26\",\"ap-northeast-2b\":\"100.64.49.0/26\"},\"efs\":{\"ap-northeast-2a\":\"100.64.48.64/26\",\"ap-northeast-2b\":\"100.64.49.64/26\"}}}" }
+  }
+  variables {
+    efs_placement = "internal"
+    efs_csv       = file("src/efs.example.csv")
+  }
+  assert {
+    condition     = jsonencode(output.efs_csv_check) == jsonencode(["app", "share"])
+    error_message = "예제 CSV: ${jsonencode(output.efs_csv_check)}"
+  }
+}
+
+run "csv_efs_matches_tfvars_defaults" {
+  # 빈칸만 있는 CSV EFS와 기본값만 쓴 tfvars EFS는 같은 설정 (CSV 기본값이 variables.tf와 어긋나면 실패)
+  command = plan
+  override_data {
+    target = module.efs_common[0].data.aws_subnets.access_efs
+    values = { ids = ["subnet-ec2a"] }
+  }
+  override_data {
+    target = module.efs_common[0].data.aws_subnet.access_efs
+    values = { cidr_block = "10.227.0.128/26" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network["subnets"]
+    values = { insecure_value = "{\"ids\":{\"edge\":{\"ap-northeast-2a\":\"subnet-ea\",\"ap-northeast-2b\":\"subnet-eb\"},\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"},\"transit\":{\"ap-northeast-2a\":\"subnet-ta\",\"ap-northeast-2b\":\"subnet-tb\"},\"public\":{}},\"cidrs\":{\"edge\":{\"ap-northeast-2a\":\"10.227.0.0/26\",\"ap-northeast-2b\":\"10.227.1.0/26\"},\"vpce\":{\"ap-northeast-2a\":\"10.227.0.64/27\",\"ap-northeast-2b\":\"10.227.1.64/27\"},\"transit\":{\"ap-northeast-2a\":\"10.227.0.96/28\",\"ap-northeast-2b\":\"10.227.1.96/28\"},\"ec2\":{\"ap-northeast-2a\":\"10.227.0.128/26\",\"ap-northeast-2b\":\"10.227.1.128/26\"},\"db\":{\"ap-northeast-2a\":\"10.227.0.192/27\",\"ap-northeast-2b\":\"10.227.1.192/27\"},\"public\":{\"ap-northeast-2a\":\"10.227.0.224/27\",\"ap-northeast-2b\":\"10.227.1.224/27\"}},\"eks_placement\":null,\"eks_cidrs\":{},\"manual\":{},\"internal\":{\"db\":{\"ap-northeast-2a\":\"100.64.48.0/26\",\"ap-northeast-2b\":\"100.64.49.0/26\"},\"efs\":{\"ap-northeast-2a\":\"100.64.48.64/26\",\"ap-northeast-2b\":\"100.64.49.64/26\"}}}" }
+  }
+  variables {
+    efs_placement = "internal"
+    efs           = { tfv = { project_access = false } }
+    efs_csv       = "no,name,project_access\n1,csv,false\n"
+  }
+  assert {
+    condition = (
+      jsonencode({ for k, v in module.efs["tfv"].settings : k => v if !contains(["name", "sg_name"], k) }) ==
+      jsonencode({ for k, v in module.efs["csv"].settings : k => v if !contains(["name", "sg_name"], k) })
+    )
+    error_message = "tfvars ${jsonencode(module.efs["tfv"].settings)} / CSV ${jsonencode(module.efs["csv"].settings)}"
+  }
+}

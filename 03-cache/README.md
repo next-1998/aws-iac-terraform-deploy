@@ -13,6 +13,7 @@
 |---|---|
 | 이름 | 복제 그룹 `<접두어>-cache-<키>-01`, SG `<접두어>-sg-cache<키>-01`, 파라미터 그룹 `<접두어>-cache-pagrp-<vk8·rd7>-<키>-01`, 서브넷 그룹 `<접두어>-cache-sng-main-01`, 자기 서브넷 `<접두어>-sbn-cache-01-<AZ>`, 키 `<접두어>-kms-cache-01` |
 | 서브넷 | 1) 태그 `Use-cache = true` + `Tier = private` 서브넷이 AZ마다 하나씩 있으면 그것 (01-network `purpose_subnets`) 2) 일부 AZ에만 있거나 AZ에 여러 개면 plan에서 막음 3) 없으면 내부 대역 cache 칸(AZ당 /26, `100.64.48.128/26` …)에 자기 서브넷 생성 4) 내부 대역도 없으면 plan에서 막음. 자기 서브넷이 있는데 태그 서브넷이 생기면 옮기고 plan에서 경고 |
+| 캐시 목록 CSV (선택) | `src/caches.csv`에 캐시마다 한 줄 (열: `src/README.md`, 예제 `src/caches.example.csv`). 자주 정하는 값만(엔진·버전, 노드, 복제본, 백업, `project_access` 필수), 나머지는 tfvars 기본값. tfvars와 같은 키면 plan에서 막힘 |
 | 위치 협의값 | `cache_placement` (routable / internal, 필수). 실제 서브넷 대역이 다르면 plan에서 원인과 고치는 방법을 보여 주고 막음 |
 | 엔진 | `valkey`(기본, Redis 호환) 또는 `redis`. 클러스터 모드 끔 (원본 1 + 복제본) |
 | 이중화 | `replicas` (0~5). 비우면 `operation_mode = "enable"`일 때 1. 복제본이 있으면 자동 장애 조치 + Multi-AZ |
