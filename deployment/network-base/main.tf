@@ -80,12 +80,12 @@ locals {
   # 배치가 맞지 않으면(대역이 작음 등) 서브넷을 만들지 않고 checks.tf의 에러 메시지를 보여 줌
   # use → 태그 Use-<용도> = true: 리소스가 배포할 때 태그(+ Tier)로 서브넷을 찾음 (ALB·NLB는 edge = private, public = 외부용)
   base_subnets = !local.subnets_ready ? {} : merge(
-    { for az in local.layout_azs : "edge_${az}" => { purpose = "edge", az = az, tier = "private", cidr = null, use = ["alb", "nlb"] } }, # 내부용 LB
-    { for az in local.layout_azs : "vpce_${az}" => { purpose = "vpce", az = az, tier = "private", cidr = null, use = [] } },
-    { for az in local.layout_azs : "transit_${az}" => { purpose = "transit", az = az, tier = "private", cidr = null, use = [] } },
-    var.enable_public ? { for az in local.layout_azs : "public_${az}" => { purpose = "public", az = az, tier = "public", cidr = null, use = ["alb", "nlb"] } } : {}, # 외부용 LB (Tier = public)
+    { for az in local.layout_azs : "edge_${az}" => { purpose = "edge", az = az, tier = "private", cidr = null, use = ["alb", "nlb"], access = [] } }, # 내부용 LB
+    { for az in local.layout_azs : "vpce_${az}" => { purpose = "vpce", az = az, tier = "private", cidr = null, use = [], access = [] } },
+    { for az in local.layout_azs : "transit_${az}" => { purpose = "transit", az = az, tier = "private", cidr = null, use = [], access = [] } },
+    var.enable_public ? { for az in local.layout_azs : "public_${az}" => { purpose = "public", az = az, tier = "public", cidr = null, use = ["alb", "nlb"], access = [] } } : {}, # 외부용 LB (Tier = public)
     # 용도 지정 서브넷 (purpose_subnets): 여러 종류의 리소스가 함께 쓰는 서브넷. 태그 Use-<종류> = true
-    { for k, s in local.purpose_map : k => { purpose = s.name, az = s.az, tier = "private", cidr = s.cidr, use = s.use } },
+    { for k, s in local.purpose_map : k => { purpose = s.name, az = s.az, tier = "private", cidr = s.cidr, use = s.use, access = s.access } },
   )
 
   # EKS Load Balancer Controller가 LB 위치를 찾는 태그
@@ -107,7 +107,7 @@ module "subnet" {
   map_public_ip_on_launch = false # EC2는 어디에서도 공인 IP를 받지 않음
 
   common_tags   = var.common_tags
-  resource_tags = merge(local.resource_tags, lookup(local.lb_role_tags, each.value.purpose, {}), { for u in each.value.use : "Use-${u}" => "true" })
+  resource_tags = merge(local.resource_tags, lookup(local.lb_role_tags, each.value.purpose, {}), { for u in each.value.use : "Use-${u}" => "true" }, { for a in each.value.access : "Access-${a}" => "true" })
   site          = var.site
   stack         = local.stack
   key_target    = "${each.value.purpose}_${local.az_short[each.value.az]}"
@@ -335,4 +335,30 @@ module "resolver_rule" {
   name                 = "${var.name_prefix}-rsv-main-01"
   vpc_id               = module.vpc.vpc.id
   vpc_resolver_rule_id = var.resolver_rule_id
+}
+
+############################################################
+# 용도 지정 서브넷 중 use에 ec2가 있는 서브넷: EC2가 쓰므로 인터넷(NAT, enable_public)·S3 게이트웨이 엔드포인트 경로를 붙임
+#   (EC2 자기 서브넷은 03-compute ec2-common이 같은 경로를 붙임)
+############################################################
+locals {
+  purpose_ec2_rts = { for k, s in local.purpose_map : k => s if contains(s.use, "ec2") }
+}
+
+module "route_purpose_internet" {
+  source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
+  for_each = var.enable_public && local.subnets_ready ? local.purpose_ec2_rts : {}
+
+  vpc_rt_id        = module.rt[each.key].vpc_rt.id
+  route_cidr_block = ["0.0.0.0/0"]
+  route_type       = "nat_gateway"
+  route            = { nat_gateway_id = local.public_nat_ids[each.value.az] }
+}
+
+module "rt_purpose_gateway_endpoint" {
+  source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/endpoint-association"
+  for_each = local.subnets_ready ? local.purpose_ec2_rts : {}
+
+  route_table_id = module.rt[each.key].vpc_rt.id
+  endpoint_ids   = { for s in var.gateway_endpoints : s => lookup(local.endpoint_ids, s, null) }
 }

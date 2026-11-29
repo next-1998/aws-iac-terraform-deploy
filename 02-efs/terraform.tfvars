@@ -4,7 +4,7 @@
 # [구축 전 협의 항목]  (★ = 처음에 정하면 이후 변경 어려움)
 #   항목                     협의 대상            값
 #   ★ EFS 위치 (대역)        고객 네트워크팀      efs_placement: routable(사내망에서 직접 마운트) | internal(내부 대역 100.64, VPC 안 서버만). 실제 위치가 다르면 plan에서 막힘
-#   ★ EFS 서브넷             고객 네트워크팀      01-network purpose_subnets의 use에 efs (함께 쓸 서브넷) 또는 efs_subnet_cidrs (EFS 전용 서브넷)
+#   ★ EFS 서브넷             고객 네트워크팀      01-network Use-efs 태그 서브넷(purpose_subnets)이 있으면 그것, 없으면 내부 대역 고정 칸에 자동 생성, 둘 다 없으면 plan에서 막힘
 #     파일 시스템 목록·용도  고객 (서비스 담당)   efs (키 → 설정). 서버별·용도별로 나눌지
 #     백업                   고객 운영팀          efs.<키>.backup (AWS Backup daily. EFS는 시점 복구 없음)
 #     비용 (IA 이동)         고객 (비용)          efs.<키>.ia_days (안 쓰는 파일을 저렴한 등급으로. 기본 30일)
@@ -23,9 +23,7 @@ common_tags = {}
 # 위치 협의값 (필수). 마운트 서브넷이 이 값과 다른 대역이면 plan에서 막힘
 efs_placement = "internal"
 # 마운트 서브넷: 이 VPC에서 태그 Use-efs = true (Tier = private) 서브넷이 AZ마다 있으면 그 서브넷 (01-network purpose_subnets 등)
-# 없으면 EFS 전용 서브넷을 만듦 → AZ 끝 글자 → CIDR. 둘 다 없으면 plan에서 막힘
-efs_subnet_cidrs = null
-# efs_subnet_cidrs = { a = "100.64.254.0/28", c = "100.64.254.16/28" }
+# 없으면 내부 대역 고정 칸(01-network가 계산, AZ당 /26)에 EFS 서브넷을 만듦. 내부 대역도 없으면 plan에서 막힘
 
 # ── 파일 시스템 ───────────────────────────────────────────────
 # 이름 <접두어>-efs-<키>-01, SG <접두어>-sg-efs<키>-01 (NFS 2049만). 암호화 항상 (efs 키)

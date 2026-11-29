@@ -62,8 +62,7 @@ module "ec2_common" {
 
   network = local.network
 
-  # EC2 서브넷: CIDR(비우면 01-network 배치 규칙 계산값), 접근할 종류(서브넷 태그 Access-<종류>)
-  subnet_cidrs  = var.ec2_subnet_cidrs
+  # EC2 서브넷: 태그 Use-ec2 서브넷 → 없으면 배치 규칙(v1)·내부 대역 고정 칸에 자기 서브넷. 접근할 종류(서브넷 태그 Access-<종류>)는 자기 서브넷에만
   subnet_access = var.ec2_subnet_access
 
   # 암호화: 로그 그룹은 00-bootstrap의 logs 키(또는 중앙 키). EC2 볼륨은 계정 EBS 기본 키(00-bootstrap ebs)

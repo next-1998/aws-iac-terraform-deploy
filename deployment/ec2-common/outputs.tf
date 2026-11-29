@@ -4,6 +4,10 @@ output "contract" {
 
   # EC2는 CloudWatch Agent(지표·로그)가 필수입니다. 워크로드는 private 기본이라 logs, monitoring endpoint가 있어야 전송됩니다 (public 사용 여부와 무관).
   precondition {
+    condition     = length(local.missing_azs) == 0
+    error_message = "EC2 서브넷이 없는 AZ가 있습니다 (${join(", ", local.missing_azs)}): 태그 Use-ec2 = true (Tier = private) 서브넷이 없고, VPC에 내부 대역(01-network vpc_cidrs의 100.64.0.0/16 internal)도 없습니다. 01-network에서 Use-ec2 태그 서브넷(purpose_subnets)을 만들거나 내부 대역을 추가하세요."
+  }
+  precondition {
     condition     = length(setsubtract(["logs", "monitoring"], var.network.endpoints.interface)) == 0
     error_message = "EC2 CloudWatch Agent용 VPC endpoint가 없습니다: ${join(", ", setsubtract(["logs", "monitoring"], var.network.endpoints.interface))}. 01-network의 interface_endpoints에 추가하세요."
   }
@@ -12,10 +16,10 @@ output "contract" {
     network = var.network
 
     # EC2 공통 네트워크
-    subnet_ids      = { for az, s in local.standard_subnets : az => module.subnet[az].vpc_subnet[0].id } # 표준 (AZ → ID)
-    manual_subnets  = { for k, s in local.manual_subnets : k => module.subnet[k].vpc_subnet[0].id }      # 수동 (이름 → ID)
+    subnet_ids      = local.ec2_subnet_ids                                                          # AZ → ID (태그 Use-ec2 서브넷 또는 자기 서브넷)
+    manual_subnets  = { for k, s in local.manual_subnets : k => module.subnet[k].vpc_subnet[0].id } # 수동 (이름 → ID)
     subnet_cidrs    = { for k, s in local.all_subnets : k => s.cidr }
-    route_table_ids = { for az in local.azs : az => module.rt[az].vpc_rt.id }
+    route_table_ids = { for az in local.rt_azs : az => module.rt[az].vpc_rt.id } # 자기 서브넷의 라우트 테이블 (태그 서브넷이면 01-network 관리)
 
     # 공통 SG (서버 접근용)
     common_sg_id = module.common_sg.securitygroup_id
@@ -49,7 +53,7 @@ output "subnet_cidrs" {
 }
 
 output "route_table_ids" {
-  value = { for az in local.azs : az => module.rt[az].vpc_rt.id }
+  value = { for az in local.rt_azs : az => module.rt[az].vpc_rt.id }
 }
 
 output "common_sg_id" {

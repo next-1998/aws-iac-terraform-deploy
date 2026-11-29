@@ -9,7 +9,7 @@ variable "efs_placement" {
     EFS 위치 협의값 (필수): 고객과 정한 EFS 대역
       routable : 사내망에서 EFS에 직접 마운트 (회사 대역 사용)
       internal : 내부 대역 100.64.0.0/16 (VPC 안 서버만 마운트. 회사 대역 절약)
-    실제 마운트 서브넷(태그 Use-efs 서브넷 또는 efs_subnet_cidrs)이 이 값과 다르면 plan에서 이유와 고치는 방법을 보여 주고 막음
+    실제 마운트 서브넷(태그 Use-efs 서브넷, 없으면 내부 대역 자동 칸)이 이 값과 다르면 plan에서 이유와 고치는 방법을 보여 주고 막음
   EOT
   type        = string
 
@@ -17,12 +17,6 @@ variable "efs_placement" {
     condition     = contains(["routable", "internal"], var.efs_placement)
     error_message = "efs_placement는 routable(사내망 직접 마운트) 또는 internal(내부 대역 100.64.0.0/16)이어야 합니다."
   }
-}
-
-variable "efs_subnet_cidrs" {
-  description = "EFS 자기 서브넷 CIDR (AZ 끝 글자 → CIDR). 태그 Use-efs 서브넷(01-network purpose_subnets 등)이 AZ마다 있으면 쓰지 않음. 둘 다 없으면 plan에서 막힘"
-  type        = map(string)
-  default     = null
 }
 
 variable "efs" {

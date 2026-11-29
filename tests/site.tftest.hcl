@@ -1087,21 +1087,6 @@ run "reject_purpose_subnet_bad_use" {
   expect_failures = [var.purpose_subnets]
 }
 
-run "ec2_subnet_cidrs_direct" {
-  # 03-compute가 EC2 서브넷 CIDR을 직접 받음 (규칙 계산값 대신). 태그 Access-db·efs
-  command = plan
-  module { source = "../deployment/ec2-common" }
-  variables {
-    network      = run.layout_v1_2az.network_contract
-    name         = "ec2-common"
-    subnet_cidrs = { a = "10.227.0.112/28", b = "10.227.1.112/28" }
-  }
-  assert {
-    condition     = jsonencode(output.subnet_cidrs) == jsonencode({ "ap-northeast-2a" = "10.227.0.112/28", "ap-northeast-2b" = "10.227.1.112/28" })
-    error_message = "EC2 직접 입력: ${jsonencode(output.subnet_cidrs)}"
-  }
-}
-
 run "reject_subnet_cidr_outside_vpc_or_missing_az" {
   # 검사 도우미 직접: AZ b 없음, VPC 대역 밖
   command = plan

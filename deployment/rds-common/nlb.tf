@@ -14,7 +14,7 @@ locals {
   nlb_sync_dns_tag = "RdsNlbSyncDns" # Aurora: 값 = 클러스터 쓰기 주소 (DNS로 쓰기 인스턴스 IP 하나만)
   db_subnet_by_az  = local.db_subnet_ids
   # NLB 서브넷: 태그 Use-nlb = true (Tier = private) 서브넷 (01-network edge 등, 배포 때 조회). 없으면 DB 서브넷
-  nlb_subnet_by_az = { for az in local.azs : az => try(module.nlb_subnet_use[0].found, false) ? module.nlb_subnet_use[0].subnet_ids[az] : local.db_subnet_ids[az] } # 키(AZ)는 plan 전에 정해짐
+  nlb_subnet_by_az = { for az in local.azs : az => try(module.nlb_subnet_use[0].found, false) ? lookup(module.nlb_subnet_use[0].subnet_ids, az, null) : lookup(local.db_subnet_ids, az, null) } # 키(AZ)는 plan 전에 정해짐 (없으면 null → 03-database가 막음)
 
   # Lambda가 쓰는 AWS API는 VPC endpoint로만 (워크로드는 private 기본)
   nlb_sync_endpoints = setsubtract(["ec2", "elasticloadbalancing"], try(var.network.endpoints.interface, []))

@@ -131,6 +131,7 @@ module "shared_common" {
 module "ec2_common" {
   source              = "../deployment/ec2-common"
   network             = module.network_base.contract
+  tag_lookup          = false # 같은 실행에서 VPC를 만들어 plan 때 VPC ID를 모름
   sg_rules_csv        = var.common_sg_rules_csv
   enable_weekend_stop = var.enable_weekend_stop
 }

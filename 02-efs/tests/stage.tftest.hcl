@@ -97,38 +97,44 @@ run "efs_in_tagged_subnet" {
   }
 }
 
-run "efs_own_subnet_routable" {
-  # 태그 서브넷이 없으면 efs_subnet_cidrs로 자기 서브넷 (routable 대역)
+run "efs_internal_auto_subnet" {
+  # 태그 Use-efs 서브넷이 없으면 내부 대역 고정 칸(01-network가 계산)에 EFS 자기 서브넷
   command = plan
+  override_data {
+    target = data.aws_ssm_parameter.network["subnets"]
+    values = { insecure_value = "{\"ids\":{\"edge\":{\"ap-northeast-2a\":\"subnet-ea\",\"ap-northeast-2b\":\"subnet-eb\"},\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"},\"transit\":{\"ap-northeast-2a\":\"subnet-ta\",\"ap-northeast-2b\":\"subnet-tb\"},\"public\":{}},\"cidrs\":{\"edge\":{\"ap-northeast-2a\":\"10.227.0.0/26\",\"ap-northeast-2b\":\"10.227.1.0/26\"},\"vpce\":{\"ap-northeast-2a\":\"10.227.0.64/27\",\"ap-northeast-2b\":\"10.227.1.64/27\"},\"transit\":{\"ap-northeast-2a\":\"10.227.0.96/28\",\"ap-northeast-2b\":\"10.227.1.96/28\"},\"ec2\":{\"ap-northeast-2a\":\"10.227.0.128/26\",\"ap-northeast-2b\":\"10.227.1.128/26\"},\"db\":{\"ap-northeast-2a\":\"10.227.0.192/27\",\"ap-northeast-2b\":\"10.227.1.192/27\"},\"public\":{\"ap-northeast-2a\":\"10.227.0.224/27\",\"ap-northeast-2b\":\"10.227.1.224/27\"}},\"eks_placement\":null,\"eks_cidrs\":{},\"manual\":{},\"internal\":{\"db\":{\"ap-northeast-2a\":\"100.64.48.0/26\",\"ap-northeast-2b\":\"100.64.49.0/26\"},\"efs\":{\"ap-northeast-2a\":\"100.64.48.64/26\",\"ap-northeast-2b\":\"100.64.49.64/26\"}}}" }
+  }
   variables {
-    efs_placement    = "routable"
-    efs_subnet_cidrs = { a = "10.227.0.112/28", b = "10.227.1.112/28" }
-    efs              = { app = { ia_days = 0, backup = false, allowed_cidrs = ["10.10.0.0/16"] } }
+    efs_placement = "internal"
+    efs           = { app = { ia_days = 0, backup = false, allowed_cidrs = ["10.10.0.0/16"] } }
   }
   assert {
     condition = (
       module.efs_common[0].contract.use_tagged == false &&
-      jsonencode(module.efs_common[0].contract.mount_cidrs) == jsonencode({ "ap-northeast-2a" = "10.227.0.112/28", "ap-northeast-2b" = "10.227.1.112/28" }) &&
+      jsonencode(module.efs_common[0].contract.mount_cidrs) == jsonencode({ "ap-northeast-2a" = "100.64.48.64/26", "ap-northeast-2b" = "100.64.49.64/26" }) &&
       module.efs["app"].settings.transition_to_ia == null && length(module.efs["app"].settings.backup_tags) == 0 &&
       contains(module.efs["app"].settings.allowed_cidrs, "10.10.0.0/16")
     )
-    error_message = "자기 서브넷 EFS: ${jsonencode(module.efs_common[0].contract.mount_cidrs)}"
+    error_message = "내부 대역 자동 EFS: ${jsonencode(module.efs_common[0].contract.mount_cidrs)}"
   }
 }
 
-run "reject_efs_placement_mismatch" {
-  # routable로 협의했는데 efs_subnet_cidrs가 내부 대역 → plan에서 막힘
+run "reject_efs_routable_without_tag" {
+  # routable로 협의했는데 Use-efs 태그 서브넷이 없어 내부 대역 자동 칸으로 잡힘 → plan에서 막힘
   command = plan
+  override_data {
+    target = data.aws_ssm_parameter.network["subnets"]
+    values = { insecure_value = "{\"ids\":{\"edge\":{\"ap-northeast-2a\":\"subnet-ea\",\"ap-northeast-2b\":\"subnet-eb\"},\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"},\"transit\":{\"ap-northeast-2a\":\"subnet-ta\",\"ap-northeast-2b\":\"subnet-tb\"},\"public\":{}},\"cidrs\":{\"edge\":{\"ap-northeast-2a\":\"10.227.0.0/26\",\"ap-northeast-2b\":\"10.227.1.0/26\"},\"vpce\":{\"ap-northeast-2a\":\"10.227.0.64/27\",\"ap-northeast-2b\":\"10.227.1.64/27\"},\"transit\":{\"ap-northeast-2a\":\"10.227.0.96/28\",\"ap-northeast-2b\":\"10.227.1.96/28\"},\"ec2\":{\"ap-northeast-2a\":\"10.227.0.128/26\",\"ap-northeast-2b\":\"10.227.1.128/26\"},\"db\":{\"ap-northeast-2a\":\"10.227.0.192/27\",\"ap-northeast-2b\":\"10.227.1.192/27\"},\"public\":{\"ap-northeast-2a\":\"10.227.0.224/27\",\"ap-northeast-2b\":\"10.227.1.224/27\"}},\"eks_placement\":null,\"eks_cidrs\":{},\"manual\":{},\"internal\":{\"db\":{\"ap-northeast-2a\":\"100.64.48.0/26\",\"ap-northeast-2b\":\"100.64.49.0/26\"},\"efs\":{\"ap-northeast-2a\":\"100.64.48.64/26\",\"ap-northeast-2b\":\"100.64.49.64/26\"}}}" }
+  }
   variables {
-    efs_placement    = "routable"
-    efs_subnet_cidrs = { a = "100.64.254.0/28", b = "100.64.254.16/28" }
-    efs              = { app = { allowed_cidrs = ["10.10.0.0/16"] } }
+    efs_placement = "routable"
+    efs           = { app = { allowed_cidrs = ["10.10.0.0/16"] } }
   }
   expect_failures = [output.efs_placement_check]
 }
 
 run "reject_efs_without_subnet" {
-  # 태그 Use-efs 서브넷도 없고 efs_subnet_cidrs도 없음
+  # 태그 Use-efs 서브넷도 없고 내부 대역(01-network internal)도 없음
   command = plan
   variables {
     efs_placement = "internal"

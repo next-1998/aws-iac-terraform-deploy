@@ -71,6 +71,8 @@ module "rt_association" {
 # RDS가 쓸 서브넷 묶음 (2개 AZ 이상 필요)
 module "subnet_group" {
   source = "../../../aws-iac-terraform-module/module/database/aws-rds-workload/subnet-group"
+  # 서브넷이 없으면 만들지 않음 (03-database db_subnet_check가 원인을 보여 주고 막음)
+  count = length(local.db_subnet_ids) > 0 ? 1 : 0
 
   name       = "${local.np}-rds-sng-main-01"
   subnet_ids = concat(values(local.db_subnet_ids), [for k, s in local.manual_subnets : module.subnet[k].vpc_subnet[0].id])
@@ -92,19 +94,6 @@ module "subnet_use" {
   use             = "db"
   tier            = "private" # DB는 private 서브넷에만
   need_cidrs      = true      # DB 서브넷 대역을 contract로 넘김
-  own_name_prefix = "${local.np}-sbn-db-"
-}
-
-# 서브넷 CIDR 검사 (이 단계가 서브넷을 만들고 subnet_cidrs를 직접 넣었을 때만): 모든 AZ, VPC 대역 안, 기존 서브넷과 겹침
-module "subnet_check" {
-  source = "../../../aws-iac-terraform-module/module/_subnet_cidr_check"
-  count  = !local.use_shared && var.subnet_cidrs != null ? 1 : 0
-
-  label           = "DB 서브넷 (03-database db_subnet_cidrs)"
-  vpc_id          = local.base.vpc_id
-  vpc_cidrs       = local.base.vpc_cidrs
-  azs             = local.azs
-  cidrs           = { for az, s in local.standard_subnets : az => s.cidr }
   own_name_prefix = "${local.np}-sbn-db-"
 }
 

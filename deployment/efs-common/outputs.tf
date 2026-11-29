@@ -2,7 +2,7 @@
 # 위치 검사 값 (02-efs 루트가 plan에서 막음) + efs-core가 받는 값
 ############################################################
 locals {
-  internal_cidr = try(local.base.internal_cidr, null)
+  internal_cidr = coalesce(try(local.base.internal_cidr, null), "100.64.0.0/16") # 내부 대역은 항상 100.64.0.0/16
   is_internal = {
     for az, c in local.mount_cidrs : az => local.internal_cidr != null && c != null && try(
       tonumber(split("/", c)[1]) >= tonumber(split("/", local.internal_cidr)[1]) &&
@@ -13,8 +13,10 @@ locals {
     for az, c in local.mount_cidrs : "${az} ${c} (${lookup(local.mount_names, az, az)})"
     if c != null && (var.placement == "internal") != local.is_internal[az]
   ]
-  # 마운트할 서브넷이 AZ마다 있는지 (태그 서브넷도 없고 efs_subnet_cidrs도 없으면 비어 있음)
+  # 마운트할 서브넷이 AZ마다 있는지 (태그 서브넷도 없고 내부 대역도 없으면 비어 있음)
   missing_azs = [for az in local.azs : az if !contains(keys(local.mount_subnet_ids), az)]
+  # 지금의 EKS 내부 배치(eks_placement = internal)는 내부 대역을 AZ별로 통째로 써서 내부 대역 자동 칸과 겹침
+  eks_conflict = !local.use_tagged && length(local.own_subnets) > 0 && try(local.subnets.eks_placement, null) == "internal"
 }
 
 output "contract" {
@@ -47,9 +49,14 @@ output "placement_message" {
     "EFS 위치가 협의값과 다릅니다: efs_placement = \"${var.placement}\"인데 마운트 서브넷이 ",
     var.placement == "routable" ? "내부 대역(${coalesce(local.internal_cidr, "100.64.0.0/16")})" : "내부 대역 밖(routable)",
     "입니다 (${join(", ", local.placement_wrong)}",
-    local.use_tagged ? " — 태그 Use-efs = true 서브넷이라 이 위치로 잡힘" : " — 02-efs efs_subnet_cidrs 값",
+    local.use_tagged ? " — 태그 Use-efs = true 서브넷이라 이 위치로 잡힘" : " — 태그 Use-efs 서브넷이 없어 내부 대역 자동 칸으로 잡힘",
     "). 고치는 방법: ",
-    local.use_tagged ? (var.placement == "routable" ? "01-network purpose_subnets(또는 그 서브넷)의 use에서 efs를 빼고 efs_subnet_cidrs를 routable 대역으로 넣거나, " : "내부 대역 서브넷에 Use-efs 태그를 달거나, ") : (var.placement == "routable" ? "efs_subnet_cidrs를 routable 대역으로 바꾸거나, " : "01-network purpose_subnets에 내부 대역 서브넷을 만들고 use에 efs를 넣거나, "),
+    local.use_tagged ? (var.placement == "routable" ? "01-network에서 routable 대역 서브넷에 Use-efs 태그를 달고 내부 대역 서브넷의 use에서 efs를 빼거나, " : "01-network에서 내부 대역 서브넷에 Use-efs 태그를 달거나 routable 서브넷의 use에서 efs를 빼거나, ") : (var.placement == "routable" ? "01-network에서 routable 대역 서브넷에 Use-efs 태그를 달거나(purpose_subnets), " : "01-network vpc_cidrs에 내부 대역(100.64.0.0/16 internal)을 추가하거나, "),
     "협의값이 다르면 efs_placement = \"${var.placement == "routable" ? "internal" : "routable"}\"로 바꾸세요.",
   ])
+}
+
+output "eks_conflict" {
+  description = "EKS 내부 배치(eks_placement = internal)와 내부 대역 자동 칸이 겹치는지 (겹치면 02-efs가 막음)"
+  value       = local.eks_conflict
 }

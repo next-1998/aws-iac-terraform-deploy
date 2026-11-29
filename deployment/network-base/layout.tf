@@ -222,7 +222,7 @@ locals {
 locals {
   purpose_map = merge([
     for name, s in var.purpose_subnets : {
-      for short, c in s.cidrs : "${name}_${local.az_by_short[short]}" => { name = name, az = local.az_by_short[short], short = short, cidr = c, use = s.use }
+      for short, c in s.cidrs : "${name}_${local.az_by_short[short]}" => { name = name, az = local.az_by_short[short], short = short, cidr = c, use = s.use, access = s.access }
       if contains(keys(local.az_by_short), short)
     }
   ]...)
@@ -238,4 +238,44 @@ locals {
       for az in local.azs : az => [for n in sort(keys(var.purpose_subnets)) : local.purpose_map["${n}_${az}"].cidr if contains(var.purpose_subnets[n].use, u) && contains(keys(local.purpose_map), "${n}_${az}")][0]
     }
   }
+}
+
+############################################################
+# 내부 대역 배치 (100.64.0.0/16, VPC 안에서만 쓰는 리소스)
+#   cidrsubnet(기준, 추가 비트, 칸 번호): 추가 비트 = 비율(1/2^비트), 칸 번호 = 위치. 한 번 정한 값은 바꾸지 않음 (바꾸면 서브넷이 다시 만들어짐)
+#   1/4 칸 (100.64.0.0/18): AZ 1~4번째. 5번째 AZ부터는 2/4 칸 (100.64.64.0/18)에 같은 배치. 3/4·4/4 칸은 예비
+#   그 안에서 용도를 먼저 나누고(용도 하나 = CIDR 하나라 SG·prefix list에 한 줄), 용도 안에서 AZ 4칸 고정 (AZ 순서 = 리전 AZ 이름순)
+#     eks     1/2  (칸 0)   AZ당 /21   (자리만. EKS 정리 때 사용)
+#     analytics 1/4 (칸 2)  AZ당 /22   (자리만. 빅데이터 유형)
+#     data    1/16 (칸 12)  AZ당 /24 → db /26 (0), efs /26 (1), cache /26 (2), 예비 /26 (3)
+#     lambda  1/16 (칸 13)  AZ당 /24   (자리만. 기능 Lambda·배치)
+#     ec2     1/16 (칸 14)  AZ당 /24   (태그 Use-ec2 서브넷이 없을 때 03-compute가 만듦)
+#     예비    1/16 (칸 15)
+############################################################
+locals {
+  internal_groups = {
+    eks       = { bits = 1, netnum = 0 }
+    analytics = { bits = 2, netnum = 2 }
+    data      = { bits = 4, netnum = 12 }
+    lambda    = { bits = 4, netnum = 13 }
+    ec2       = { bits = 4, netnum = 14 } # AZ당 /24 (EC2 자동 서브넷)
+  }
+  internal_data_types = { db = 0, efs = 1, cache = 2 }
+
+  # AZ 순서 i → 4칸 단위 블록 (0~3: 1/4 칸, 4~7: 2/4 칸) + 블록 안 칸 번호
+  internal_block = { for az, i in local.az_index : az => cidrsubnet("100.64.0.0/16", 2, floor(i / 4)) }
+
+  internal_group_cidrs = local.internal_cidr == null ? {} : {
+    for g, p in local.internal_groups : g => {
+      for az, i in local.az_index : az => cidrsubnet(cidrsubnet(local.internal_block[az], p.bits, p.netnum), 2, i % 4)
+    }
+  }
+  internal_subnet_cidrs = local.internal_cidr == null ? {} : merge(
+    {
+      for t, n in local.internal_data_types : t => {
+        for az, c in local.internal_group_cidrs.data : az => cidrsubnet(c, 2, n)
+      }
+    },
+    { ec2 = local.internal_group_cidrs.ec2 }, # AZ당 /24 통째
+  )
 }

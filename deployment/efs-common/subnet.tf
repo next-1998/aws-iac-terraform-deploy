@@ -76,19 +76,6 @@ module "rt_association" {
   subnet_ids     = { (each.key) = module.subnet[each.key].vpc_subnet[0].id }
 }
 
-# 자기 서브넷 CIDR 검사 (모든 AZ, VPC 대역 안, 기존 서브넷과 겹침)
-module "subnet_check" {
-  source = "../../../aws-iac-terraform-module/module/_subnet_cidr_check"
-  count  = !local.use_tagged && var.subnet_cidrs != null ? 1 : 0
-
-  label           = "EFS 서브넷 (02-efs efs_subnet_cidrs)"
-  vpc_id          = local.base.vpc_id
-  vpc_cidrs       = local.base.vpc_cidrs
-  azs             = local.azs
-  cidrs           = { for az, s in local.own_subnets : az => s.cidr }
-  own_name_prefix = "${local.np}-sbn-efs-"
-}
-
 # 접근 허용 대역: 태그 Access-efs = true 서브넷 (03-compute ec2 서브넷 등). plan 때 조회
 #   그 서브넷이 나중에 생기면 02-efs를 다시 apply해야 SG 규칙에 들어감
 data "aws_subnets" "access_efs" {

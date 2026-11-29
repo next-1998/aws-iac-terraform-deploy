@@ -49,8 +49,7 @@ module "rds_common" {
   count  = local.any_db ? 1 : 0
 
   network                = local.network
-  subnet_cidrs           = var.db_subnet_cidrs # 비우면 01-network 배치 규칙. 01-network 용도 지정 서브넷(use = db)이 있으면 그 서브넷
-  placement              = var.db_placement    # 협의값 (routable | internal). 실제 DB 서브넷 대역이 다르면 plan에서 막음
+  placement              = var.db_placement # 협의값 (routable | internal). 실제 DB 서브넷 대역이 다르면 plan에서 막음
   central_kms_key_arns   = var.central_kms_key_arns
   kms_key_administrators = var.kms_key_administrators
   # 향상된 모니터링을 쓰는 DB가 있으면 역할 생성
@@ -187,5 +186,16 @@ output "db_placement_check" {
   precondition {
     condition     = !local.any_db || length(try(module.rds_common[0].placement_issues, [])) == 0
     error_message = try(module.rds_common[0].placement_message, "")
+  }
+}
+
+# DB 서브넷 검사: 태그 Use-db 서브넷 → (v1 배치 규칙 DB 칸) → 내부 대역 고정 칸. 아무것도 없으면 막음
+output "db_subnet_check" {
+  description = "DB가 쓰는 서브넷 대역 (DB가 없으면 null)"
+  value       = local.any_db ? module.rds_common[0].contract.subnet_cidrs : null
+
+  precondition {
+    condition     = !local.any_db || length(try(module.rds_common[0].subnet_issues, [])) == 0
+    error_message = join(" / ", try(module.rds_common[0].subnet_issues, []))
   }
 }

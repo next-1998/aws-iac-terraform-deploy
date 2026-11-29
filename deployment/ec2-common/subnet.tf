@@ -28,7 +28,7 @@ module "subnet" {
 
 module "rt" {
   source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/routetable"
-  for_each = toset(local.azs)
+  for_each = toset(local.rt_azs)
 
   name   = "${local.np}-rtb-ec2-01-${local.base.az_short[each.key]}"
   vpc_id = local.base.vpc_id
@@ -42,7 +42,7 @@ module "rt" {
 
 module "rt_internet" {
   source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
-  for_each = local.routing.has_public ? toset(local.azs) : toset([])
+  for_each = local.routing.has_public ? toset(local.rt_azs) : toset([])
 
   vpc_rt_id        = module.rt[each.key].vpc_rt.id
   route_cidr_block = ["0.0.0.0/0"]
@@ -52,7 +52,7 @@ module "rt_internet" {
 
 module "rt_corp" {
   source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
-  for_each = local.corp_routes ? toset(local.azs) : toset([])
+  for_each = local.corp_routes ? toset(local.rt_azs) : toset([])
 
   vpc_rt_id        = module.rt[each.key].vpc_rt.id
   route_cidr_block = local.routing.corp_cidrs
@@ -63,7 +63,7 @@ module "rt_corp" {
 module "rt_peering" {
   source = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
   for_each = {
-    for pair in setproduct(local.azs, keys(local.routing.peerings)) : "${pair[0]}_${pair[1]}" => { az = pair[0], peering = pair[1] }
+    for pair in setproduct(local.rt_azs, keys(local.routing.peerings)) : "${pair[0]}_${pair[1]}" => { az = pair[0], peering = pair[1] }
   }
 
   vpc_rt_id        = module.rt[each.value.az].vpc_rt.id
@@ -74,7 +74,7 @@ module "rt_peering" {
 
 module "rt_association" {
   source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/association"
-  for_each = toset(local.azs)
+  for_each = toset(local.rt_azs)
 
   route_table_id = module.rt[each.key].vpc_rt.id
   subnet_ids     = { for k, s in local.all_subnets : k => module.subnet[k].vpc_subnet[0].id if s.az == each.key }
@@ -86,21 +86,22 @@ module "rt_association" {
 ############################################################
 module "rt_gateway_endpoint" {
   source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/endpoint-association"
-  for_each = toset(local.azs)
+  for_each = toset(local.rt_azs)
 
   route_table_id = module.rt[each.key].vpc_rt.id
   endpoint_ids   = var.network.endpoints.gateway
 }
 
-# 서브넷 CIDR 검사 (subnet_cidrs를 직접 넣었을 때만. 배치 규칙 계산값은 01-network가 겹치지 않게 계산): 모든 AZ, VPC 대역 안, 기존 서브넷과 겹침 (plan 때)
-module "subnet_check" {
-  source = "../../../aws-iac-terraform-module/module/_subnet_cidr_check"
-  count  = var.subnet_cidrs != null ? 1 : 0
+# EC2를 둘 서브넷 판단: 태그 Use-ec2 = true (Tier = private) 서브넷이 AZ마다 있으면 그것, 없으면 자기 서브넷
+module "subnet_use" {
+  source = "../../../aws-iac-terraform-module/module/_subnet_use_lookup"
 
-  label           = "EC2 서브넷 (03-compute ec2_subnet_cidrs)"
+  label           = "EC2 서브넷"
   vpc_id          = local.base.vpc_id
-  vpc_cidrs       = local.base.vpc_cidrs
   azs             = local.azs
-  cidrs           = { for az, s in local.standard_subnets : az => s.cidr }
+  use             = "ec2"
+  tier            = "private"
   own_name_prefix = "${local.np}-sbn-ec2-"
+  # 같은 실행에서 VPC를 만드는 테스트(tests/)에서는 끔 (VPC ID를 plan 때 몰라 조회 결과로 서브넷 수를 정할 수 없음)
+  count = var.tag_lookup ? 1 : 0
 }

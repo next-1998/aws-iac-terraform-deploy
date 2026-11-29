@@ -12,12 +12,13 @@ locals {
   ############################################################
   # EFS 마운트 서브넷
   #   용도 태그: 이 VPC에서 Use-efs = true + Tier = private 서브넷 (AZ마다 하나, plan 때 조회). 있으면 자기 서브넷을 만들지 않음
-  #   자기 서브넷: subnet_cidrs (02-efs efs_subnet_cidrs). 이미 만들었으면 계속 그것을 씀 (위치가 바뀌지 않게)
+  #   자기 서브넷 (태그 서브넷이 없을 때): 내부 대역 고정 칸 (01-network subnets.internal.efs, AZ당 /26). 이미 만들었으면 계속 그것을 씀
+  #   내부 대역도 없으면 서브넷을 만들지 않고 02-efs가 plan에서 막음
   ############################################################
   use_tagged = module.subnet_use.mode == "tagged"
-  own_subnets = local.use_tagged || var.subnet_cidrs == null ? {} : {
-    for az in local.azs : az => { az = az, cidr = var.subnet_cidrs[local.base.az_short[az]], key = "${local.key}_${local.base.az_short[az]}" }
-    if contains(keys(var.subnet_cidrs), local.base.az_short[az])
+  own_subnets = local.use_tagged ? {} : {
+    for az in local.azs : az => { az = az, cidr = local.subnets.internal.efs[az], key = "${local.key}_${local.base.az_short[az]}" }
+    if try(local.subnets.internal.efs[az], null) != null
   }
   mount_subnet_ids = local.use_tagged ? module.subnet_use.subnet_ids : { for az, s in local.own_subnets : az => module.subnet[az].vpc_subnet[0].id }
   mount_cidrs      = local.use_tagged ? module.subnet_use.subnet_cidrs : { for az, s in local.own_subnets : az => s.cidr }

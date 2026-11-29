@@ -2,7 +2,7 @@ output "contract" {
   description = "rds-<용도>가 받는 값"
   value = {
     network           = var.network
-    subnet_group_name = module.subnet_group.name
+    subnet_group_name = try(module.subnet_group[0].name, null)
     subnet_cidrs      = merge({ for k, s in local.all_subnets : k => s.cidr }, module.subnet_use.subnet_cidrs)
     use_tagged_subnet = local.use_shared # 태그 Use-db = true 서브넷을 쓰는지 (01-network 용도 지정 서브넷 등)
     # 접근 허용 대역: 태그 Access-db = true 서브넷 (EC2 등). rds-core·aurora-core가 기본 허용에 더함

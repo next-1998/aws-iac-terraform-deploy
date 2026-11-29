@@ -10,13 +10,17 @@ output "efs_kms_key" {
   } : null
 }
 
-# 마운트 서브넷이 AZ마다 있는지 (태그 Use-efs 서브넷도 efs_subnet_cidrs도 없으면 막음)
+# 마운트 서브넷이 AZ마다 있는지 (태그 Use-efs 서브넷도 내부 대역도 없으면 막음), EKS 내부 배치와 겹치는지
 output "efs_subnet_check" {
   value = local.any_efs ? module.efs_common[0].contract.mount_cidrs : null
 
   precondition {
     condition     = !local.any_efs || length(try(module.efs_common[0].missing_azs, [])) == 0
-    error_message = "EFS 마운트 서브넷이 없는 AZ가 있습니다: ${join(", ", try(module.efs_common[0].missing_azs, []))}. 01-network purpose_subnets에 use = [\"efs\", …] 서브넷을 만들거나 efs_subnet_cidrs에 AZ마다 CIDR을 넣으세요."
+    error_message = "EFS 마운트 서브넷이 없는 AZ가 있습니다: ${join(", ", try(module.efs_common[0].missing_azs, []))}. 태그 Use-efs = true (Tier = private) 서브넷이 없고, VPC에 내부 대역(01-network vpc_cidrs의 100.64.0.0/16 internal)도 없습니다. 01-network에서 Use-efs 태그 서브넷(purpose_subnets)을 만들거나 내부 대역을 추가하세요."
+  }
+  precondition {
+    condition     = !local.any_efs || !try(module.efs_common[0].eks_conflict, false)
+    error_message = "01-network eks_placement = \"internal\"은 내부 대역 전체를 써서 EFS 자동 서브넷(내부 대역 고정 칸)과 겹칩니다. Use-efs 태그 서브넷을 쓰거나 eks_placement를 바꾸세요 (EKS는 이후 내부 대역 EKS 칸으로 옮길 예정)."
   }
 }
 

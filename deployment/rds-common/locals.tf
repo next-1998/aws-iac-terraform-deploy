@@ -17,7 +17,8 @@ locals {
   # DB 서브넷
   #   용도 지정: 이 VPC에서 태그 Use-db = true 서브넷 (plan 때 조회, subnet_use 모듈). 사용 AZ마다 있으면 자기 서브넷을 만들지 않고 그 서브넷을 씀
   #         이미 자기 DB 서브넷을 만들었으면 계속 그것을 씀 (위치가 나중에 바뀌지 않게)
-  #   표준: subnet_cidrs(03-database tfvars db_subnet_cidrs, AZ 끝 글자 → CIDR). 비우면 01-network 배치 규칙 계산값
+  #   자기 서브넷 (태그 서브넷이 없을 때): 01-network 배치 규칙(v1) DB 칸 → 없으면 내부 대역 고정 칸 (01-network subnets.internal.db)
+  #   둘 다 없으면 서브넷을 만들지 않고 03-database가 plan에서 막음 (태그 서브넷을 만들거나 01-network vpc_cidrs에 내부 대역 추가)
   #   수동: 01-network manual_subnets 중 purpose = "db" (키 = 이름)
   ############################################################
   shared_db  = module.subnet_use.subnet_ids
@@ -26,9 +27,9 @@ locals {
   standard_subnets = local.use_shared ? {} : {
     for az in local.azs : az => {
       az   = az
-      cidr = var.subnet_cidrs != null ? lookup(var.subnet_cidrs, local.base.az_short[az], null) : try(local.subnets.cidrs.db[az], null)
+      cidr = try(local.subnets.cidrs.db[az], try(local.subnets.internal.db[az], null))
       key  = "${local.key}_${local.base.az_short[az]}"
-    } if(var.subnet_cidrs != null ? lookup(var.subnet_cidrs, local.base.az_short[az], null) : try(local.subnets.cidrs.db[az], null)) != null
+    } if try(local.subnets.cidrs.db[az], try(local.subnets.internal.db[az], null)) != null
   }
   manual_subnets = {
     for name, s in local.subnets.manual : name => { az = s.az, cidr = s.cidr, key = "${local.key}_${replace(name, "-", "_")}" }

@@ -31,6 +31,9 @@ locals {
       cidrs         = local.subnet_cidrs
       eks_placement = var.eks_placement
       eks_cidrs     = local.eks_cidrs
+      # 내부 대역 고정 배치 (내부 대역을 쓸 때만): 용도 그룹 → AZ → CIDR, 데이터 종류(db·efs·cache) → AZ → CIDR
+      internal_groups = local.internal_group_cidrs
+      internal        = local.internal_subnet_cidrs
       # 수동 서브넷 (purpose별). 해당 <유형>-common이 생성
       manual = { for s in var.manual_subnets : s.name => s }
       # 용도 지정 서브넷 (purpose_subnets): 이름 → { use, AZ → CIDR·ID }, 종류 → AZ → 서브넷 ID·CIDR (그 종류를 받는 용도 지정 서브넷)

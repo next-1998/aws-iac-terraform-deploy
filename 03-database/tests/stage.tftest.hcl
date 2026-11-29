@@ -645,6 +645,7 @@ run "db_uses_tagged_subnet_and_access_tag" {
   }
   variables {
     rds_postgres = { app = {} }
+    db_placement = "internal" # 태그 서브넷이 내부 대역(100.64)
   }
   assert {
     condition = (
@@ -656,17 +657,34 @@ run "db_uses_tagged_subnet_and_access_tag" {
   }
 }
 
-run "db_subnet_cidrs_direct" {
-  # 03-database가 DB 서브넷 CIDR을 직접 받음 (규칙 계산값 대신)
+run "db_internal_auto_subnet" {
+  # 태그 Use-db 서브넷도, 배치 규칙 DB 칸도 없으면 내부 대역 고정 칸(01-network가 계산)에 DB 자기 서브넷
   command = plan
+  override_data {
+    target = data.aws_ssm_parameter.network["subnets"]
+    values = { insecure_value = "{\"ids\":{\"edge\":{\"ap-northeast-2a\":\"subnet-ea\",\"ap-northeast-2b\":\"subnet-eb\"},\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"},\"transit\":{\"ap-northeast-2a\":\"subnet-ta\",\"ap-northeast-2b\":\"subnet-tb\"},\"public\":{}},\"cidrs\":{\"edge\":{\"ap-northeast-2a\":\"10.227.0.0/26\",\"ap-northeast-2b\":\"10.227.1.0/26\"},\"vpce\":{\"ap-northeast-2a\":\"10.227.0.64/27\",\"ap-northeast-2b\":\"10.227.1.64/27\"},\"transit\":{\"ap-northeast-2a\":\"10.227.0.96/28\",\"ap-northeast-2b\":\"10.227.1.96/28\"},\"ec2\":{\"ap-northeast-2a\":\"10.227.0.128/26\",\"ap-northeast-2b\":\"10.227.1.128/26\"},\"public\":{\"ap-northeast-2a\":\"10.227.0.224/27\",\"ap-northeast-2b\":\"10.227.1.224/27\"}},\"eks_placement\":null,\"eks_cidrs\":{},\"manual\":{},\"internal\":{\"db\":{\"ap-northeast-2a\":\"100.64.48.0/26\",\"ap-northeast-2b\":\"100.64.49.0/26\"}}}" }
+  }
   variables {
-    rds_postgres    = { app = {} }
-    db_subnet_cidrs = { a = "10.227.0.112/28", b = "10.227.1.112/28" }
+    rds_postgres = { app = {} }
+    db_placement = "internal"
   }
   assert {
-    condition     = jsonencode(module.rds_common[0].contract.subnet_cidrs) == jsonencode({ "ap-northeast-2a" = "10.227.0.112/28", "ap-northeast-2b" = "10.227.1.112/28" }) && module.rds_common[0].contract.use_tagged_subnet == false
-    error_message = "DB 직접 입력: ${jsonencode(module.rds_common[0].contract.subnet_cidrs)}"
+    condition     = jsonencode(module.rds_common[0].contract.subnet_cidrs) == jsonencode({ "ap-northeast-2a" = "100.64.48.0/26", "ap-northeast-2b" = "100.64.49.0/26" }) && module.rds_common[0].contract.use_tagged_subnet == false
+    error_message = "내부 대역 자동 DB: ${jsonencode(module.rds_common[0].contract.subnet_cidrs)}"
   }
+}
+
+run "reject_db_without_subnet" {
+  # 태그 Use-db 서브넷도, 배치 규칙 DB 칸도, 내부 대역도 없음
+  command = plan
+  override_data {
+    target = data.aws_ssm_parameter.network["subnets"]
+    values = { insecure_value = "{\"ids\":{\"edge\":{\"ap-northeast-2a\":\"subnet-ea\",\"ap-northeast-2b\":\"subnet-eb\"},\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"},\"transit\":{\"ap-northeast-2a\":\"subnet-ta\",\"ap-northeast-2b\":\"subnet-tb\"},\"public\":{}},\"cidrs\":{\"edge\":{\"ap-northeast-2a\":\"10.227.0.0/26\",\"ap-northeast-2b\":\"10.227.1.0/26\"},\"vpce\":{\"ap-northeast-2a\":\"10.227.0.64/27\",\"ap-northeast-2b\":\"10.227.1.64/27\"},\"transit\":{\"ap-northeast-2a\":\"10.227.0.96/28\",\"ap-northeast-2b\":\"10.227.1.96/28\"},\"ec2\":{\"ap-northeast-2a\":\"10.227.0.128/26\",\"ap-northeast-2b\":\"10.227.1.128/26\"},\"public\":{\"ap-northeast-2a\":\"10.227.0.224/27\",\"ap-northeast-2b\":\"10.227.1.224/27\"}},\"eks_placement\":null,\"eks_cidrs\":{},\"manual\":{}}" }
+  }
+  variables {
+    rds_postgres = { app = {} }
+  }
+  expect_failures = [output.db_subnet_check]
 }
 
 ############################################################

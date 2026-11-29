@@ -308,15 +308,17 @@ variable "purpose_subnets" {
   description = <<-EOT
     용도 지정 서브넷 (선택): 여러 종류의 리소스가 함께 쓰는 서브넷을 01-network에서 미리 만듦
       이름 → { cidrs = { AZ 끝 글자 → CIDR }, use = [이 서브넷에 둘 종류] }
-      use: db, efs, cache, alb, nlb (Tier = private, 내부용). 서브넷 태그 Use-<종류> = true
+      use: ec2, db, efs, cache, alb, nlb (Tier = private). 서브넷 태그 Use-<종류> = true. ec2가 있으면 NAT(enable_public)·S3 게이트웨이 경로도 붙임
+      access: 이 서브넷에서 접근할 종류 (db, efs, cache) → 태그 Access-<종류> = true (DB·EFS가 SG 기본 허용에 넣음)
       그 종류를 받는 용도 지정 서브넷이 없으면 각 단계(03-database 등)가 자기 서브넷을 만듦
       라우팅: 사내망 → TGW, peering 대역 → peering (인터넷 경로 없음)
     예) { data = { cidrs = { a = "10.10.2.0/26", c = "10.10.2.64/26" }, use = ["db", "efs", "cache"] } }
       → <접두어>-sbn-data-01-a, -c
   EOT
   type = map(object({
-    cidrs = map(string)
-    use   = list(string)
+    cidrs  = map(string)
+    use    = list(string)
+    access = optional(list(string), []) # 이 서브넷에서 접근할 종류 → 태그 Access-<종류> = true (EC2 서브넷이면 db, efs 등)
   }))
   default = {}
 
@@ -325,8 +327,8 @@ variable "purpose_subnets" {
     error_message = "purpose_subnets 이름은 소문자로 시작하는 소문자·숫자 12자 이하이고, 용도 이름(edge, vpce, transit, public, ec2, db, efs, cache, eks)은 쓸 수 없습니다 (각 단계 서브넷 이름과 겹침)."
   }
   validation {
-    condition     = alltrue([for n, s in var.purpose_subnets : length(s.use) > 0 && alltrue([for u in s.use : contains(["db", "efs", "cache", "alb", "nlb"], u)])])
-    error_message = "purpose_subnets의 use는 db, efs, cache, alb, nlb 중 하나 이상이어야 합니다 (ec2·eks는 인터넷·엔드포인트 경로가 달라 각자 서브넷)."
+    condition     = alltrue([for n, s in var.purpose_subnets : length(s.use) > 0 && alltrue([for u in s.use : contains(["ec2", "db", "efs", "cache", "alb", "nlb"], u)]) && alltrue([for a in s.access : contains(["db", "efs", "cache"], a)])])
+    error_message = "purpose_subnets의 use는 ec2, db, efs, cache, alb, nlb 중 하나 이상이어야 하고, access는 db, efs, cache 중에서 고릅니다."
   }
   validation {
     condition     = alltrue(flatten([for n, s in var.purpose_subnets : [for k, c in s.cidrs : can(cidrhost(c, 0)) && cidrsubnet(c, 0, 0) == c && tonumber(split("/", c)[1]) >= 16 && tonumber(split("/", c)[1]) <= 28]]))

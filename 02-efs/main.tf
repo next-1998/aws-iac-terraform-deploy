@@ -29,7 +29,6 @@ module "efs_common" {
 
   network                = local.network
   placement              = var.efs_placement
-  subnet_cidrs           = var.efs_subnet_cidrs
   central_kms_key_arns   = var.central_kms_key_arns
   kms_key_administrators = var.kms_key_administrators
   protect_kms_keys       = local.protect.kms_keys
