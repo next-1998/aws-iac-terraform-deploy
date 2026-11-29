@@ -32,7 +32,7 @@ output "eksadm" {
   value = var.eksadm.enabled ? {
     instance_id = module.ec2_eksadm[0].instance_id
     private_ip  = module.ec2_eksadm[0].private_ip
-    tools       = module.ec2_eksadm[0].eks_tools.versions
+    tools       = module.ec2_eksadm[0].tools.versions
   } : null
 }
 

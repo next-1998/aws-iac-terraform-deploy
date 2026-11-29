@@ -8,7 +8,7 @@
 | state 버킷 `<접두어>-s3-tfstate-01` | 생성 | 버전 관리, 암호화, 퍼블릭 차단, HTTPS만 허용, **삭제 보호** |
 | 로그 버킷 `<접두어>-s3-logs-01` | 생성 | Flow Logs, ALB·NLB 로그, S3 접근 로그, CloudTrail, CloudWatch Logs(내보낸 것). SSE-S3, **30일 후 Glacier, 365일 후 삭제** (기본값, 최종 보관일은 고객 협의) |
 | CloudTrail 추적 `<접두어>-ct-main-01` | 생성 | 모든 리전, 전역 서비스 이벤트, 로그 파일 무결성 검증. 로그 버킷 `<VPC>/cloudtrail/<추적 이름>/` (버킷 정책은 이 추적만 허용). 로그를 중앙화하면 `cloudtrail.bucket_name` = 중앙 로그 버킷 (중앙 버킷 정책에 허용 필요), 조직 추적이 이 계정을 기록하면 `cloudtrail.enabled = false` |
-| 도구 버킷 `<접두어>-s3-tools-01` | 생성 (`create_tools_bucket`) | 폐쇄망 서버가 설치할 바이너리 (EKS 관리 서버의 kubectl, helm). 경로 `<도구>/<버전>/<OS>-<아키텍처>/<파일>`, 구축 담당자가 공식 배포처에서 받아 올림. s3 CMK, 버전 관리(이전 버전 90일 뒤 삭제), HTTPS만 허용, 접근 로그 `<VPC>/s3/<버킷>/`. 읽기 권한은 쓰는 서버의 IAM 역할에서 줌 |
+| 도구 버킷 `<접두어>-s3-tools-01` | 생성 (`create_tools_bucket`) | 폐쇄망 서버가 설치할 바이너리 (EKS 관리 서버의 kubectl, helm, k9s, docker, awscli). 경로 `<도구>/<버전>/<OS>-<아키텍처>/<파일>`, 구축 담당자가 받아 반입 후 올림 (`deployment/ec2-eksadm/README.md`). s3 CMK, 버전 관리(이전 버전 90일 뒤 삭제), HTTPS만 허용, 접근 로그 `<VPC>/s3/<버킷>/`. 읽기 권한은 쓰는 서버의 IAM 역할에서 줌 |
 | Parameter Store | 생성 | `/iac/_account/00-bootstrap/state`, `/iac/_account/00-bootstrap/logs`, `/iac/_account/00-bootstrap/tools` |
 
 ## 실행

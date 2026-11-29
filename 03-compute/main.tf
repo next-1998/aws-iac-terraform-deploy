@@ -3,7 +3,7 @@
 #   EC2 유형 전체를 만듭니다 (state 하나).
 #   - ec2-common : EC2 서브넷, 라우트, 공통 SG, 주말 중지 (1차 조합)
 #   - ec2-was, ec2-webide : 서버, 개별 SG, IAM, ALB (2차 조합, 용도별)
-#   - ec2-eksadm          : EKS 관리 서버 (kubectl, helm. ALB·자동 확장 없음, 기본 꺼짐)
+#   - ec2-eksadm          : EKS 관리 서버 (bastion 역할 겸함. kubectl, helm, k9s, docker, awscli, git. ALB·자동 확장 없음, 기본 꺼짐)
 #   읽는 값: /iac/<site>/01-network/*, /iac/<site>/02-shared/shared (인증서)
 #   결과는 /iac/<site>/03-compute/ec2 에 남깁니다 (04-eks가 읽음).
 ############################################################
@@ -175,7 +175,7 @@ module "ec2_webide" {
   common_tags = var.common_tags
 }
 
-# EKS 관리 서버 (ALB·자동 확장 없음). kubectl, helm은 00-bootstrap 도구 버킷에서 설치
+# eksadm (ALB·자동 확장 없음). 운영 도구는 00-bootstrap 도구 버킷에서 설치
 module "ec2_eksadm" {
   source = "../deployment/ec2-eksadm"
   count  = var.eksadm.enabled ? 1 : 0
@@ -196,6 +196,8 @@ module "ec2_eksadm" {
   tools_bucket      = jsondecode(data.aws_ssm_parameter.bootstrap_tools[0].insecure_value).bucket
   tools_kms_key_arn = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms.insecure_value).key_arns.s3, null) # 도구 버킷 키 (00-bootstrap s3 키, 중앙 키 포함)
   tools             = var.eksadm.tools
+  docker_data_root  = var.eksadm.docker_data_root
+  packages          = var.eksadm.packages
 
   peer_sg_ids = { for k, v in local.purpose_sg_ids : k => v if !startswith(k, "eksadm.") }
 

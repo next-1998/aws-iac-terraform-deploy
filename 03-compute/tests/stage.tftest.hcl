@@ -240,7 +240,7 @@ run "eksadm_off_by_default" {
   command = plan
   assert {
     condition     = length(module.ec2_eksadm) == 0 && !contains(keys(local.purpose_sg_ids), "eksadm.app")
-    error_message = "EKS 관리 서버는 기본 꺼짐"
+    error_message = "eksadm은 기본 꺼짐"
   }
 }
 
@@ -248,12 +248,14 @@ run "eksadm_installs_tools" {
   command = plan
   variables {
     eksadm = {
-      enabled        = true
-      ami            = "ami-0123456789abcdef0"
-      project_access = true
+      enabled          = true
+      ami              = "ami-0123456789abcdef0"
+      project_access   = true
+      docker_data_root = "/data/docker"
       tools = {
         kubectl = { version = "1.33.4", sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
-        helm    = { version = "3.18.6", sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+        docker  = { version = "29.1.2", sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+        awscli  = { version = "2.31.5", sha256 = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" }
       }
     }
   }
@@ -261,13 +263,17 @@ run "eksadm_installs_tools" {
     target = data.aws_ssm_parameter.bootstrap_tools[0]
     values = { insecure_value = "{\"bucket\":\"hw-iac-dev-an2-s3-tools-01\",\"bucket_arn\":\"arn:aws:s3:::hw-iac-dev-an2-s3-tools-01\"}" }
   }
-  assert {
-    condition     = keys(module.ec2_eksadm[0].eks_tools.associations) == ["hw-iac-dev-an2-ssa-eksadmtools-01"]
-    error_message = "도구 설치 연결: ${jsonencode(keys(module.ec2_eksadm[0].eks_tools.associations))}"
+  override_data {
+    target = module.ec2_eksadm[0].data.aws_ami.this
+    values = { architecture = "x86_64" }
   }
   assert {
-    condition     = module.ec2_eksadm[0].eks_tools.versions == { helm = "3.18.6", kubectl = "1.33.4" }
-    error_message = "도구 버전: ${jsonencode(module.ec2_eksadm[0].eks_tools.versions)}"
+    condition     = keys(module.ec2_eksadm[0].tools.associations) == ["hw-iac-dev-an2-ssa-eksadmtools-01"] && module.ec2_eksadm[0].tools.document == "hw-iac-dev-an2-ssd-eksadmtools-01"
+    error_message = "도구 설치: ${jsonencode(module.ec2_eksadm[0].tools)}"
+  }
+  assert {
+    condition     = module.ec2_eksadm[0].tools.versions == { awscli = "2.31.5", docker = "29.1.2", kubectl = "1.33.4" } && module.ec2_eksadm[0].tools.arch == "linux-amd64"
+    error_message = "도구: ${jsonencode(module.ec2_eksadm[0].tools)}"
   }
   assert {
     # 같은 단계 SG 이름표에 들어감 (04-eks가 contract로 받음)
@@ -281,10 +287,31 @@ run "eksadm_installs_tools" {
   }
 }
 
-run "reject_eksadm_without_tools" {
+run "eksadm_without_tools" {
+  # 도구 없이 접속 서버만 (문서·연결 없음)
   command = plan
   variables {
     eksadm = { enabled = true, ami = "ami-0123456789abcdef0", project_access = false }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_tools[0]
+    values = { insecure_value = "{\"bucket\":\"hw-iac-dev-an2-s3-tools-01\"}" }
+  }
+  assert {
+    condition     = module.ec2_eksadm[0].tools.document == null && length(module.ec2_eksadm[0].tools.associations) == 0
+    error_message = "도구: ${jsonencode(module.ec2_eksadm[0].tools)}"
+  }
+}
+
+run "reject_unknown_tool" {
+  command = plan
+  variables {
+    eksadm = {
+      enabled        = true
+      ami            = "ami-0123456789abcdef0"
+      project_access = false
+      tools          = { eksctl = { version = "0.200.0", sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } }
+    }
   }
   expect_failures = [var.eksadm]
 }
@@ -292,18 +319,27 @@ run "reject_eksadm_without_tools" {
 run "reject_eksadm_without_project_access" {
   command = plan
   variables {
-    eksadm = {
-      enabled = true
-      ami     = "ami-0123456789abcdef0"
-      tools = {
-        kubectl = { version = "1.33.4", sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
-        helm    = { version = "3.18.6", sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
-      }
-    }
+    eksadm = { enabled = true, ami = "ami-0123456789abcdef0" }
   }
   override_data {
     target = data.aws_ssm_parameter.bootstrap_tools[0]
     values = { insecure_value = "{\"bucket\":\"hw-iac-dev-an2-s3-tools-01\"}" }
   }
   expect_failures = [output.project_access_check]
+}
+
+run "eksadm_packages_only" {
+  # OS 패키지(git)만 넣어도 설치 문서·연결 생성
+  command = plan
+  variables {
+    eksadm = { enabled = true, ami = "ami-0123456789abcdef0", project_access = false, packages = ["git"] }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_tools[0]
+    values = { insecure_value = "{\"bucket\":\"hw-iac-dev-an2-s3-tools-01\"}" }
+  }
+  assert {
+    condition     = module.ec2_eksadm[0].tools.document == "hw-iac-dev-an2-ssd-eksadmtools-01" && length(module.ec2_eksadm[0].tools.associations) == 1
+    error_message = "도구: ${jsonencode(module.ec2_eksadm[0].tools)}"
+  }
 }

@@ -25,11 +25,13 @@ module "role_policy" {
   # 필수 정책은 마지막에 합쳐서 var.policy_arns로 덮어쓰거나 뺄 수 없게 함
   #   ssm              : Session Manager 접속, 패치
   #   cloudwatch_agent : CloudWatch Agent 지표·로그 전송 (필수)
+  #   administrator    : EKS 관리 서버는 가장 높은 권한 (EKS 외 다른 리소스도 이 서버에서 관리. 서버 접근은 접근자 SG로 관리자·프로젝트 수행원만)
   policy_arns = merge(
     var.policy_arns,
     {
       ssm              = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
       cloudwatch_agent = "arn:${data.aws_partition.current.partition}:iam::aws:policy/CloudWatchAgentServerPolicy"
+      administrator    = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AdministratorAccess"
     },
   )
 }
@@ -45,7 +47,7 @@ module "role_policy_logs_guard" {
   }
 }
 
-# EKS 관리 권한: 도구 버킷 읽기(설치할 도구 경로만) + 복호화(S3 경유만) + 클러스터 조회
+# EKS 관리 서버 권한: 도구 버킷 읽기(설치할 도구 경로만, SSM Agent가 받음) + 복호화(S3 경유만) + EKS 클러스터 조회
 #   클러스터 안의 권한(kubectl)은 04-eks가 access entry로 이 역할을 등록해서 줌
 module "role_policy_eksadm" {
   source = "../../../aws-iac-terraform-module/module/security/aws-iam-workload/role-policy"

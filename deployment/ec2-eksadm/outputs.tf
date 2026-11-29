@@ -73,10 +73,12 @@ output "key_pair" {
   value       = one(data.aws_key_pair.this[*].key_name)
 }
 
-output "eks_tools" {
-  description = "EKS 관리 도구 설치 (SSM 연결 이름 → ID, 설치 버전)"
+output "tools" {
+  description = "운영 도구 설치 (SSM 문서·연결 이름, 설치 버전, 버킷 아키텍처)"
   value = {
-    associations = module.eks_tools.association_ids
+    document     = one(module.tools_document[*].name)
+    associations = module.tools_install.association_ids
     versions     = { for k, t in var.tools : k => t.version }
+    arch         = "linux-${local.tool_arch}"
   }
 }

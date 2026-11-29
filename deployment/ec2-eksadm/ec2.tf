@@ -24,6 +24,9 @@ module "ec2" {
 
   user_data = local.user_data # 처음 만들 때만 (SSH 포트 + 용도별 스크립트)
 
+  # IMDS hop limit 1: 서버 안 컨테이너(docker)가 인스턴스 역할(관리자 권한) 자격 증명을 가져가지 못하게 함
+  metadata_hop_limit = 1
+
   common_tags = var.common_tags
   # 리소스 생성 시 태그: 주말 중지 대상 여부, 서비스 그룹(자동 확장 시 Agent 설치 대상·지표 묶음), EBS 자동 증설 허용(루트 볼륨에도 붙음)
   resource_tags = merge(local.resource_tags, {

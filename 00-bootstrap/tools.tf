@@ -1,13 +1,13 @@
 ############################################################
 # 도구 버킷 (계정 공통, 기본 생성)
-#   폐쇄망 서버가 설치할 바이너리를 두는 곳 (예: EKS 관리 서버의 kubectl, helm)
+#   폐쇄망 서버가 설치할 바이너리를 두는 곳 (예: EKS 관리 서버의 kubectl, helm, k9s, docker, awscli)
 #   경로: <도구>/<버전>/<OS>-<아키텍처>/<파일>   예) kubectl/1.33.4/linux-amd64/kubectl
 #   올리는 사람: 구축 담당자 (공식 배포처에서 받아 sha256 확인 후 업로드). 서버는 S3 gateway endpoint로 받음
 #   암호화: s3 CMK. 버전 관리: 덮어써도 이전 파일이 남음 (이전 버전은 90일 뒤 삭제)
 #   읽기 권한: 버킷 정책이 아니라 쓰는 서버의 IAM 역할에서 줌 (예: 03-compute ec2-eksadm)
 ############################################################
 variable "create_tools_bucket" {
-  description = "도구 버킷을 이 계정에 만들지 여부. EKS 관리 서버(03-compute ec2-eksadm)가 kubectl, helm을 여기서 받음"
+  description = "도구 버킷을 이 계정에 만들지 여부. EKS 관리 서버(03-compute ec2-eksadm)가 kubectl, helm, k9s, docker, awscli를 여기서 받음"
   type        = bool
   default     = true
 }

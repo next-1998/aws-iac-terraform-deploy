@@ -19,7 +19,7 @@
 #     서비스 도메인 이름     고객 DNS 담당        alb_record_name
 #     WAF                    고객 보안팀          외부용 LB에 붙일 Web ACL (필요 시 main.tf에서 ec2-<용도>의 waf_acl_arn으로 넘김)
 #     주말 중지 대상·시간    고객 운영팀          ec2_weekend_stop, was/webide.weekend_stop_enable
-#     EKS 관리 서버          고객 EKS 운영 담당   eksadm.enabled (EKS 사이트만), eksadm.tools (kubectl·helm 버전 = 클러스터 버전 ±1 minor, 파일은 00-bootstrap 도구 버킷에 업로드)
+#     EKS 관리 서버·도구     고객 보안팀·운영팀   eksadm.enabled (EKS 사이트는 필수), eksadm.tools (kubectl, helm, k9s, docker, awscli 버전. kubectl = EKS ±1 minor. 파일 반입·업로드는 담당자), eksadm.packages (git)
 #     접근 로그              고객 보안팀          ALB 접근·연결 로그는 항상 저장 (00-bootstrap 로그 버킷, 중앙화하면 central_log_bucket_arn)
 #     로그 최종 보관 기간    고객 보안팀          00-bootstrap log_retention_days (S3, 기본 365일. CloudWatch는 14일)
 #     삭제 보호 (운영 모드)  고객 운영팀          operation_mode, deletion_protection
@@ -145,20 +145,25 @@ webide = {
   autoscale           = { enabled = false }     # 자동 확장 (형식은 was와 같음, 기본 꺼짐)
 }
 
-# ── EKS 관리 서버 (EKS를 쓰는 사이트만) ─────────────────────────
-# kubectl, helm을 00-bootstrap 도구 버킷에서 받아 설치 (sha256 확인, 같은 버전이 이미 있으면 건너뜀)
-#   파일: s3://<접두어>-s3-tools-01/<도구>/<버전>/linux-amd64/<도구>  (helm은 tar.gz를 풀어 helm 파일만)
+# ── eksadm: EKS 관리 서버 (bastion 역할 겸함) ───────────────────
+# 운영 도구를 00-bootstrap 도구 버킷에서 받아 설치 (SSM Agent가 받음, sha256 확인, 같은 버전이 이미 있으면 건너뜀)
+#   파일 올리는 법·경로: deployment/ec2-eksadm/README.md "바이너리 업로드" (사이트는 보통 인터넷이 안 되므로 담당자가 직접 올림)
 #   04-eks가 이 서버 SG에서만 EKS API(443)를 허용하고, 이 서버 역할을 클러스터 관리자로 등록
 eksadm = {
-  enabled          = false                   # EKS 사이트면 true
-  ami              = "ami-0eff555c11692fc96" # (켜면 필수) 커스텀 이미지 AMI ID (AWS CLI v2 포함)
-  instance_type    = "t3.small"              # 기본 t3.small
+  enabled          = false                   # 켜면 생성 (EKS 사이트는 필수)
+  ami              = "ami-0eff555c11692fc96" # (켜면 필수) 커스텀 이미지 AMI ID
+  instance_type    = "t3.small"              # 기본 t3.small (docker 빌드를 하면 더 크게)
   project_access   = false                   # (켜면 필수 협의값) 프로젝트 수행자가 이 서버에 SSH로 접근하는지
   root_volume_size = 30
+  # docker_data_root = "/data/docker"       # docker 이미지 위치 (데이터 볼륨을 붙였을 때. 기본 /var/lib/docker)
+  packages = ["git"] # OS 패키지로 설치 (정적 바이너리가 없는 도구). AL2023은 폐쇄망에서도 됨, 다른 OS는 고객 내부 저장소 필요
   tools = {
-    # version: x.y.z (v 없이), sha256: 올린 파일의 값 (서버 아키텍처용)
-    kubectl = { version = "1.33.4", sha256 = "0000000000000000000000000000000000000000000000000000000000000000" }
+    # 넣은 것만 설치. version: x.y.z (v 없이), sha256: 버킷에 올린 파일의 값 (서버 아키텍처용)
+    kubectl = { version = "1.33.4", sha256 = "0000000000000000000000000000000000000000000000000000000000000000" } # EKS 버전 ±1 minor
     helm    = { version = "3.18.6", sha256 = "0000000000000000000000000000000000000000000000000000000000000000" }
+    k9s     = { version = "0.50.16", sha256 = "0000000000000000000000000000000000000000000000000000000000000000" }
+    docker  = { version = "29.1.2", sha256 = "0000000000000000000000000000000000000000000000000000000000000000" } # docker.tgz
+    awscli  = { version = "2.31.5", sha256 = "0000000000000000000000000000000000000000000000000000000000000000" } # awscli.zip
   }
 }
 

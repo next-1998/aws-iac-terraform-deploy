@@ -1,6 +1,7 @@
 {
   "Version": "2012-10-17",
   "Statement": [
+%{ if length(tools) > 0 ~}
     {
       "Sid": "ReadToolsBucket",
       "Effect": "Allow",
@@ -21,6 +22,7 @@
         "StringEquals": { "kms:ViaService": "s3.${region}.amazonaws.com" }
       }
     },
+%{ endif ~}
 %{ endif ~}
     {
       "Sid": "FindEksClusters",

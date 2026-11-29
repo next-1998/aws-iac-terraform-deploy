@@ -35,8 +35,8 @@ common_tags = {}
 enable_log_subscription = false
 
 # ── 도구 버킷 (tools.tf) ──────────────────────────────────────
-# 폐쇄망 서버가 설치할 바이너리 보관 (EKS 관리 서버의 kubectl, helm 등). 기본 생성 <접두어>-s3-tools-01
-#   파일은 구축 담당자가 공식 배포처에서 받아 sha256 확인 후 업로드: <도구>/<버전>/<OS>-<아키텍처>/<파일>
+# 폐쇄망 서버가 설치할 바이너리 보관 (EKS 관리 서버의 kubectl, helm, k9s, docker, awscli). 기본 생성 <접두어>-s3-tools-01
+#   파일은 구축 담당자가 받아 반입 후 업로드: <도구>/<버전>/<OS>-<아키텍처>/<파일> (deployment/ec2-eksadm/README.md)
 #   예) aws s3 cp kubectl s3://<버킷>/kubectl/1.33.4/linux-amd64/kubectl
 # create_tools_bucket = true
 

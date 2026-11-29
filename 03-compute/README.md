@@ -6,7 +6,7 @@ EC2 유형 전체를 하나의 state로 만듭니다. 사이트마다 구성이 
 |---|---|---|
 | `ec2_common` | `deployment/ec2-common` (서브넷, 라우트, 공통 SG, 주말 중지) | 1차 조합 |
 | `ec2_was`, `ec2_webide` | `deployment/ec2-was`, `deployment/ec2-webide` | 2차 조합 (용도별) |
-| `ec2_eksadm` | `deployment/ec2-eksadm` | EKS 관리 서버 (`eksadm.enabled`, 기본 꺼짐). kubectl·helm을 00-bootstrap 도구 버킷에서 설치. contract `ec2.eksadm`(instance_id, role_arn, sg_id)을 04-eks가 읽음 |
+| `ec2_eksadm` | `deployment/ec2-eksadm` | EKS 관리 서버, bastion 역할 겸함 (`eksadm.enabled`, 기본 꺼짐). kubectl, helm, k9s, docker, awscli, git을 00-bootstrap 도구 버킷에서 설치. contract `ec2.eksadm`(instance_id, role_arn, sg_id)을 04-eks가 읽음 |
 
 - 입력: `/iac/<site>/01-network/*`, `/iac/<site>/02-shared/shared` (인증서)
 - 출력: `/iac/<site>/03-compute/ec2` (공통 SG, 용도별 SG — 04-eks가 EKS API 접근 허용에 사용)

@@ -247,10 +247,13 @@ variable "project_access" {
 }
 
 ############################################################
-# EKS 관리 도구 (tools.tf)
-#   00-bootstrap 도구 버킷에서 받아 sha256을 확인하고 /usr/local/bin에 설치 (SSM 연결, src/eks_tools.sh)
+# 운영 도구 (tools.tf)
+#   00-bootstrap 도구 버킷에서 SSM Agent가 받고(서버에 AWS CLI 불필요) sha256을 확인한 뒤 설치 (src/tools_install.sh)
 #   같은 버전이 이미 있으면(고객 보안 이미지에 포함 등) 건너뜀. 버전을 바꾸면 다시 실행되어 교체
-#   버킷 경로: <도구>/<버전>/linux-<amd64|arm64>/<도구>  (아키텍처는 서버에서 확인)
+#   버킷 경로: <도구>/<버전>/linux-<amd64|arm64>/<파일>  (아키텍처는 AMI에서 확인)
+#     kubectl → kubectl   helm → helm   k9s → k9s   (압축을 푼 실행 파일 하나)
+#     docker  → docker.tgz (download.docker.com 정적 바이너리 tgz 그대로)
+#     awscli  → awscli.zip (AWS CLI v2 설치 zip 그대로)
 ############################################################
 variable "tools_bucket" {
   description = "도구 버킷 이름 (00-bootstrap /iac/_account/00-bootstrap/tools). 03-compute가 넘겨 줌"
@@ -265,22 +268,53 @@ variable "tools_kms_key_arn" {
 
 variable "tools" {
   description = <<-EOT
-    설치할 도구 (이름 → { version, sha256 }). sha256은 서버 아키텍처용 파일의 값 (공식 배포처에서 확인)
-      kubectl : 클러스터 버전과 minor ±1 안이어야 함 (예: 클러스터 1.33 → kubectl 1.32~1.34)
+    설치할 도구 (이름 → { version, sha256 }). 넣은 것만 설치. sha256은 버킷에 올린 파일의 값 (서버 아키텍처용)
+      kubectl : EKS 클러스터 버전과 minor ±1 안 (예: 클러스터 1.33 → 1.32~1.34)
       helm    : 3.x
-    예: { kubectl = { version = "1.33.4", sha256 = "<64자리>" }, helm = { version = "3.18.6", sha256 = "<64자리>" } }
+      k9s     : 0.x
+      docker  : 정적 바이너리 (dockerd, containerd, runc, docker). systemd 서비스 docker로 등록·시작, docker 그룹 생성
+      awscli  : AWS CLI v2 (/usr/local/aws-cli, /usr/local/bin/aws)
+    예: { kubectl = { version = "1.33.4", sha256 = "<64자리>" }, docker = { version = "29.1.2", sha256 = "<64자리>" } }
   EOT
   type = map(object({
     version = string
     sha256  = string
   }))
+  default = {}
 
   validation {
-    condition     = alltrue([for k in keys(var.tools) : contains(["kubectl", "helm"], k)]) && contains(keys(var.tools), "kubectl") && contains(keys(var.tools), "helm")
-    error_message = "tools에는 kubectl, helm 두 개를 넣어야 합니다 (다른 도구는 아직 지원하지 않음)."
+    condition     = alltrue([for k in keys(var.tools) : contains(["kubectl", "helm", "k9s", "docker", "awscli"], k)])
+    error_message = "tools에 쓸 수 있는 도구는 kubectl, helm, k9s, docker, awscli입니다."
   }
   validation {
     condition     = alltrue([for t in values(var.tools) : can(regex("^[0-9]+[.][0-9]+[.][0-9]+$", t.version)) && can(regex("^[0-9a-f]{64}$", t.sha256))])
     error_message = "tools의 version은 x.y.z(앞에 v 없이), sha256은 소문자 16진수 64자리여야 합니다."
+  }
+}
+
+variable "docker_data_root" {
+  description = "docker 데이터 위치 (이미지·컨테이너). null이면 /var/lib/docker (루트 볼륨). 데이터 볼륨을 쓰면 그 아래 경로 (예: /data/docker)"
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.docker_data_root == null || can(regex("^/[A-Za-z0-9._/-]+$", var.docker_data_root))
+    error_message = "docker_data_root는 /로 시작하는 경로(영문, 숫자, . _ - /)여야 합니다."
+  }
+}
+
+variable "packages" {
+  description = <<-EOT
+    OS 패키지로 설치할 도구 (dnf/yum/apt). 정적 바이너리가 없는 도구만: git
+      AL2023은 OS 저장소가 S3에 있어 폐쇄망에서도 S3 gateway endpoint로 설치됨. 다른 OS는 고객 내부 저장소 필요
+      버전은 OS 저장소가 주는 버전 (이미 설치돼 있으면 건너뜀)
+    docker를 tools에 넣으면 필요한 iptables도 같은 방식으로 설치 (이미지에 없을 때만)
+  EOT
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for p in var.packages : contains(["git"], p)])
+    error_message = "packages에 쓸 수 있는 도구는 git입니다."
   }
 }
