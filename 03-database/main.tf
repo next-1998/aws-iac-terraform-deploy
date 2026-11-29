@@ -48,8 +48,11 @@ module "rds_common" {
   source = "../deployment/rds-common"
   count  = local.any_db ? 1 : 0
 
-  network                = local.network
-  placement              = var.db_placement # 협의값 (routable | internal). 실제 DB 서브넷 대역이 다르면 plan에서 막음
+  network   = local.network
+  placement = var.db_placement # 협의값 (routable | internal). 실제 DB 서브넷 대역이 다르면 plan에서 막음
+  # 백업·유지 관리 시간, 기본 경보 (사이트 공통. 알림 토픽은 02-shared)
+  windows                = var.db_windows
+  alarms                 = merge(var.db_alarms, { topic_arn = try(jsondecode(data.aws_ssm_parameter.shared.insecure_value).alarm_topic_arn, null) })
   central_kms_key_arns   = var.central_kms_key_arns
   kms_key_administrators = var.kms_key_administrators
   # 향상된 모니터링을 쓰는 DB가 있으면 역할 생성

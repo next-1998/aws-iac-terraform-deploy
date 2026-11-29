@@ -157,8 +157,9 @@ variable "monitoring_interval" {
 }
 
 variable "auto_minor_version_upgrade" {
-  type    = bool
-  default = false
+  description = "마이너 버전 자동 업그레이드 (기본 끔: 자동으로 올리는 곳이 드묾. 올릴 때는 engine_version을 바꿔 apply)"
+  type        = bool
+  default     = false
 }
 
 variable "apply_immediately" {

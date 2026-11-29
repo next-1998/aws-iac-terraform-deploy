@@ -11,7 +11,9 @@
 #     사양·저장소            고객 (서비스 담당)   instance_class, allocated_storage, max_allocated_storage
 #     이중화 (Multi-AZ)      고객 운영팀          multi_az (기본: operation_mode = "enable"이면 켬. 비용 약 2배)
 #     백업 보관              고객 운영팀          backup_retention_days (기본 7일)
-#     접근 허용              고객 보안팀          allowed_cidrs (기본 EC2 서브넷 대역), 추가는 deployment/rds-<엔진>/src/rds-<DB 키>.sg_rules.csv
+#     백업·유지 관리 시간    고객 운영팀          db_windows (UTC. 기본 백업 매일 02:00-02:30 KST, 유지 관리 일요일 03:00-03:30 KST)
+#     DB 경보                고객 운영팀          db_alarms (기본 CPU 80%, 남은 저장 공간 10%, 여유 메모리 100MB. 연결 수는 값을 정할 때만), 알림 받는 곳은 02-shared alarm_emails
+#     접근 허용              고객 보안팀          기본 = 태그 Access-db 서브넷 대역 (03-compute ec2_subnet_access 등), 추가는 allowed_cidrs 또는 deployment/rds-<엔진>/src/rds-<DB 키>.sg_rules.csv
 #     DB 로그·보관           고객 보안팀          log_exports, log_retention_days (CloudWatch. S3에는 계정 로그 정책으로 더 오래)
 #     DB 파라미터            고객 (서비스·DBA)    deployment/rds-<엔진>/src/rds-<DB 키>.parameters.csv (엔진 기본값에서 바꿀 값만)
 #     관리자 비밀번호        고객 보안팀          RDS가 Secrets Manager에 만들고 관리 (비밀번호를 tfvars에 넣지 않음)
@@ -139,6 +141,21 @@ aurora_mysql = {
 rds_nlb = null
 # rds_nlb = { mode = "dedicated", target_sync = "lambda" }
 # rds_nlb = { mode = "shared", private_ips = { "ap-northeast-2a" = "10.227.0.200", "ap-northeast-2c" = "10.227.1.200" } }
+
+# 백업·유지 관리 시간 (UTC로 적음. KST = UTC + 9. 비우면 아래 기본값). 백업 시간과 유지 관리 시간은 겹치면 안 됨
+db_windows = {
+  backup      = "17:00-17:30"         # 매일 02:00-02:30 KST
+  maintenance = "sat:18:00-sat:18:30" # 일요일 03:00-03:30 KST
+}
+
+# DB 기본 경보 (인스턴스마다. 알림은 02-shared 알림 토픽, alarm_emails가 없으면 경보만)
+db_alarms = {
+  enabled              = true
+  cpu_percent          = 80  # CPU 80% 이상 15분
+  free_storage_percent = 10  # 남은 저장 공간이 할당 크기의 10% 이하 (RDS만)
+  freeable_memory_mb   = 100 # 여유 메모리 100MB 이하 15분
+  # connections        = 400 # 연결 수 (인스턴스 크기마다 최대 연결 수가 달라 정할 때만)
+}
 
 # RDS 키 관리자 (비우면 계정 root 정책으로만 관리)
 kms_key_administrators = []

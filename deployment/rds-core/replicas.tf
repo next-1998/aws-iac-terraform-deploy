@@ -62,6 +62,7 @@ module "replica" {
   deletion_protection     = var.protect
   skip_final_snapshot     = true
   backup_retention_period = 0
+  maintenance_window      = var.common.windows.maintenance # 원본과 같은 유지 관리 시간
 
   common_tags   = var.common_tags
   resource_tags = local.resource_tags

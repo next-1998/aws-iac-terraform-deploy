@@ -33,6 +33,9 @@ terraform apply
 | 위치 | `db_placement` (routable / internal, 필수). 실제 DB 서브넷 대역이 다르면 plan에서 원인과 고치는 방법을 보여 주고 막음. DB 서브넷이 없는 AZ가 있어도 막음 |
 | 접근 | DB 포트 ← **태그 `Access-db = true` 서브넷 대역** (03-compute `ec2_subnet_access`, 01-network `purpose_subnets.access`. 03-compute와 병렬이라 SG 대신 대역. 서브넷이 나중에 생기면 03-database를 다시 apply). 추가는 `deployment/rds-<엔진>/src/rds-<DB 키>.sg_rules.csv` (`sg` = `db`) |
 | 이중화 | `operation_mode = "enable"`이면 Multi-AZ (DB별 `multi_az`로 바꿀 수 있음) |
+| 백업·유지 관리 시간 | `db_windows` (사이트 공통, UTC). 기본 백업 매일 02:00-02:30 KST, 유지 관리 일요일 03:00-03:30 KST. 비우면 AWS가 DB마다 임의로 정하므로 항상 지정. Aurora는 클러스터 백업 + 인스턴스 유지 관리에 같은 값. 바꾸면 DB를 다시 만들지 않고 적용 |
+| 경보 | `db_alarms` (사이트 공통). 인스턴스마다(원본·복제본·Aurora 인스턴스) CPU 80%, 여유 메모리 100MB, 남은 저장 공간 할당 크기의 10%(RDS만), 연결 수(값을 정할 때만). 5분 x 3번 연속이면 경보. 알림은 02-shared 알림 토픽(`alarm_emails`), 없으면 경보만. 이름 `<접두어>-alm-rds<엔진 코드><DB 키>-<지표>-01` |
+| 마이너 버전 | 자동 업그레이드 끔 (기본). 올릴 때는 `engine_version`을 바꿔 apply |
 | 고정 IP (NLB) | 특수 상황에만 (기본 없음). 사이트에서 `rds_nlb = { mode = "dedicated" }`(개별) 또는 `{ mode = "shared" }`(통합) 하나로 정하고(섞지 않음), 연결할 DB에 `nlb = { allowed_cidrs }`. 리스너 = DB port, 대상은 원본·대기 IP(상태 확인이 활성만 사용). 읽기 복제본은 NLB에 연결하지 않음(용도가 달라 분리, 복제본 SG도 별도). 대상 등록은 `rds_nlb.target_sync`: `"apply"`(기본) = 배포 때 Terraform이 지금 원본(쓰기) IP 하나를 등록, IP가 바뀌면(장애 조치·유지 관리) 다시 apply / `"lambda"`(선택, 고객 요청 시) = rds-common 동기화 Lambda가 1분마다 + 클러스터 장애 조치 때 바로 맞춤(RDS는 원본·대기 IP 모두). 고정 IP는 출력 `nlb.private_ips` |
 | 삭제 보호 | `operation_mode` / `deletion_protection.rds`: 삭제 방지 + 삭제 시 최종 스냅샷. 테스트(기본)는 바로 삭제 |
 | 로그 | DB 로그를 CloudWatch로 보냄 (보관 기간·logs 키). **로그 그룹 이름은 AWS가 `/aws/rds/instance/<identifier>/<로그>`로 고정** → "로그 그룹은 `/<VPC 이름>/…`" 규칙의 예외. 미리 만들어 두어 보관 기간·암호화를 Terraform이 정함 |

@@ -85,6 +85,9 @@ module "db" {
   # AWS Backup 대상이면 자동 백업을 남김 (실시간 백업이 걸린 DB는 true면 삭제가 거부됨. 남은 자동 백업은 보관 기간이 지나면 사라짐)
   delete_automated_backups = length(var.backup_plans) == 0
   backup_retention_period  = var.backup_retention_days
+  # 백업·유지 관리 시간 (03-database db_windows, 사이트 공통. 비우면 AWS가 임의로 정하므로 항상 지정)
+  backup_window      = var.common.windows.backup
+  maintenance_window = var.common.windows.maintenance
 
   common_tags = var.common_tags
   # 백업 태그는 DB(원본)에만. 복제본은 원본이 백업되므로 제외

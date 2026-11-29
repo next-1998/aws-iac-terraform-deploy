@@ -381,3 +381,47 @@ variable "db_placement" {
     error_message = "db_placement는 routable(사내망 직접 접속) 또는 internal(내부 대역 100.64.0.0/16)이어야 합니다."
   }
 }
+
+# ── 백업·유지 관리 시간 (고객 협의값, 사이트의 모든 DB 공통) ─────────────
+variable "db_windows" {
+  description = <<-EOT
+    자동 백업 시간·유지 관리 시간 (UTC로 적음. KST = UTC + 9). 비워 두면 기본값, AWS 임의 배정을 막음
+      backup      : 매일 자동 백업 (기본 17:00-17:30 UTC = 02:00-02:30 KST)
+      maintenance : 매주 유지 관리 (기본 sat:18:00-sat:18:30 UTC = 일요일 03:00-03:30 KST). 백업 시간과 겹치면 안 됨
+    Aurora는 클러스터 백업 시간 + 인스턴스 유지 관리 시간에 같은 값을 씀
+  EOT
+  type = object({
+    backup      = optional(string, "17:00-17:30")
+    maintenance = optional(string, "sat:18:00-sat:18:30")
+  })
+  default = {}
+
+  validation {
+    condition     = can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$", var.db_windows.backup))
+    error_message = "db_windows.backup은 hh:mm-hh:mm (UTC) 형식이어야 합니다. 예: 17:00-17:30"
+  }
+  validation {
+    condition     = can(regex("^(mon|tue|wed|thu|fri|sat|sun):([01][0-9]|2[0-3]):[0-5][0-9]-(mon|tue|wed|thu|fri|sat|sun):([01][0-9]|2[0-3]):[0-5][0-9]$", var.db_windows.maintenance))
+    error_message = "db_windows.maintenance는 ddd:hh:mm-ddd:hh:mm (UTC) 형식이어야 합니다. 예: sat:18:00-sat:18:30"
+  }
+}
+
+# ── DB 기본 경보 (사이트의 모든 DB 인스턴스 공통) ─────────────
+variable "db_alarms" {
+  description = <<-EOT
+    DB 인스턴스마다 만드는 기본 CloudWatch 경보. 알림은 02-shared 알림 토픽(alarm_emails가 있을 때)으로 보냄. 토픽이 없으면 경보만 생김
+      enabled              : 경보를 만들지 (기본 true)
+      cpu_percent          : CPU 사용률이 이 값 이상 15분 (5분 x 3) → 경보
+      free_storage_percent : 남은 저장 공간이 할당 크기(allocated_storage)의 이 % 이하 → 경보 (RDS만. Aurora는 저장 공간 자동)
+      freeable_memory_mb   : 여유 메모리가 이 MB 이하 15분 → 경보
+      connections          : 연결 수가 이 값 이상 → 경보. null이면 만들지 않음 (최대 연결 수가 인스턴스 크기마다 달라 사이트에서 정함)
+  EOT
+  type = object({
+    enabled              = optional(bool, true)
+    cpu_percent          = optional(number, 80)
+    free_storage_percent = optional(number, 10)
+    freeable_memory_mb   = optional(number, 100)
+    connections          = optional(number)
+  })
+  default = {}
+}

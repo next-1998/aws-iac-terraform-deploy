@@ -83,3 +83,23 @@ variable "placement" {
     error_message = "placement(db_placement)는 routable 또는 internal이어야 합니다."
   }
 }
+
+variable "windows" {
+  description = "백업·유지 관리 시간 (UTC). 03-database db_windows. rds-core·aurora-core가 contract로 받음"
+  type = object({
+    backup      = string
+    maintenance = string
+  })
+}
+
+variable "alarms" {
+  description = "DB 기본 경보 설정 (03-database db_alarms + topic_arn = 02-shared 알림 토픽, 없으면 null)"
+  type = object({
+    enabled              = bool
+    cpu_percent          = number
+    free_storage_percent = number
+    freeable_memory_mb   = number
+    connections          = optional(number)
+    topic_arn            = optional(string)
+  })
+}

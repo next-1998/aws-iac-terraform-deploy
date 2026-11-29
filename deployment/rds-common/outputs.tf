@@ -9,6 +9,9 @@ output "contract" {
     access_cidrs   = sort(distinct([for id, s in data.aws_subnet.access_db : s.cidr_block]))
     kms_key_arn    = local.rds_kms_key_arn
     kms_key_source = local.local_rds_key ? "local" : "central"
+    # 백업·유지 관리 시간, 기본 경보 (사이트 공통)
+    windows = var.windows
+    alarms  = var.alarms
     # 향상된 모니터링 역할 (켜지 않으면 null). 정책 연결 결과를 거쳐 넘겨 정책이 붙은 뒤에 DB가 씀
     monitoring_role_arn = var.enable_enhanced_monitoring ? (length(module.monitoring_role_policy[0].ids) > 0 ? module.monitoring_role[0].arn : null) : null
 

@@ -78,8 +78,11 @@ module "cluster" {
   enabled_cloudwatch_logs_exports = [for k, lg in module.db_log : k if lg.name != ""]
 
   backup_retention_period = var.backup_retention_days
-  deletion_protection     = var.protect
-  skip_final_snapshot     = !var.protect
+  # 백업·유지 관리 시간 (03-database db_windows, 사이트 공통)
+  backup_window       = var.common.windows.backup
+  maintenance_window  = var.common.windows.maintenance
+  deletion_protection = var.protect
+  skip_final_snapshot = !var.protect
   # AWS Backup 대상이면 자동 백업을 남김 (실시간 백업이 걸린 DB는 true면 삭제가 거부됨. 남은 자동 백업은 보관 기간이 지나면 사라짐)
   delete_automated_backups = length(var.backup_plans) == 0
   apply_immediately        = var.apply_immediately
@@ -115,6 +118,7 @@ module "instance" {
   monitoring_role_arn        = var.common.monitoring_role_arn
   auto_minor_version_upgrade = var.auto_minor_version_upgrade
   apply_immediately          = var.apply_immediately
+  maintenance_window         = var.common.windows.maintenance # 클러스터와 같은 유지 관리 시간
 
   common_tags   = var.common_tags
   resource_tags = local.resource_tags
