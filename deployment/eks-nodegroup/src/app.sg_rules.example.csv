@@ -1,0 +1,3 @@
+sg,no,direction,protocol,from_port,to_port,source,description,memo
+node,1,ingress,tcp,8080,8080,cidr:10.227.0.0/26,app from internal ALB,edge 서브넷 ALB → Pod (LB Controller 대상 유형 ip)
+node,2,egress,tcp,443,443,pl:corp_proxy,to corp proxy,사내 프록시 경유 외부 저장소

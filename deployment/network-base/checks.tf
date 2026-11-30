@@ -114,4 +114,13 @@ output "input_checks" {
     condition     = length(local.sub_size_errors) == 0
     error_message = "subnet_cidrs 크기가 작습니다 (edge는 ALB 때문에 /27 이상, eks는 /23 이상): ${join(", ", local.sub_size_errors)}"
   }
+  precondition {
+    # interface endpoint 하나가 AZ마다 vpce 서브넷 IP 1개를 씀 (/28 = 11개, /27 = 27개)
+    condition     = length(var.interface_endpoints) <= local.vpce_capacity
+    error_message = "interface endpoint ${length(var.interface_endpoints)}개가 vpce 서브넷에 들어가지 않습니다 (서브넷마다 최대 ${local.vpce_capacity}개: ${join(", ", values(try(local.subnet_cidrs["vpce"], {})))}). vpce 서브넷을 키우거나(/27 = 27개) endpoint를 줄이세요."
+  }
+}
+
+locals {
+  vpce_capacity = min(concat([1000], [for az, c in try(local.subnet_cidrs["vpce"], {}) : local.usable[split("/", c)[1]]])...)
 }

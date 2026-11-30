@@ -1,0 +1,23 @@
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="IACBOUNDARY"
+
+--IACBOUNDARY
+Content-Type: application/node.eks.aws
+
+---
+apiVersion: node.eks.aws/v1alpha1
+kind: NodeConfig
+spec:
+  cluster:
+    name: ${cluster_name}
+    apiServerEndpoint: ${endpoint}
+    certificateAuthority: ${ca}
+    cidr: ${service_cidr}
+  kubelet:
+    flags:
+      - "--node-labels=${labels}"
+%{ if taints != "" ~}
+      - "--register-with-taints=${taints}"
+%{ endif ~}
+
+--IACBOUNDARY--

@@ -1,0 +1,290 @@
+# 04-eks 단계 루트 검사 (plan만, mock provider). terraform.tfvars 값을 사용합니다.
+# 앞 단계가 남긴 Parameter Store 값은 아래 override_data로 대신합니다.
+mock_provider "aws" {
+  mock_data "aws_ssm_parameter" {
+    defaults = { insecure_value = "{\"backup_tag_keys\":{\"daily\":\"Backup-daily\",\"pitr\":\"Backup-pitr\"}}" }
+  }
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  mock_data "aws_partition" {
+    defaults = { partition = "aws" }
+  }
+  mock_data "aws_region" {
+    defaults = { region = "ap-northeast-2" }
+  }
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "111111111111", arn = "arn:aws:sts::111111111111:assumed-role/role-terraform-iac/i-0123" }
+  }
+  mock_data "aws_iam_session_context" {
+    defaults = { issuer_arn = "arn:aws:iam::111111111111:role/role-terraform-iac" }
+  }
+  mock_data "aws_subnets" {
+    defaults = { ids = [] }
+  }
+  # t3.large 기준: ENI 3 × ENI당 IP 12 = 노드당 36
+  mock_data "aws_ec2_instance_type" {
+    defaults = { maximum_network_interfaces = 3, maximum_ipv4_addresses_per_interface = 12 }
+  }
+  mock_data "aws_eks_addon_version" {
+    defaults = { version = "v1.0.0-eksbuild.1" }
+  }
+  mock_data "aws_ami" {
+    defaults = { root_device_name = "/dev/xvda", architecture = "x86_64" }
+  }
+  mock_resource "aws_eks_cluster" {
+    defaults = {
+      arn                   = "arn:aws:eks:ap-northeast-2:111111111111:cluster/mock"
+      endpoint              = "https://MOCK.gr7.ap-northeast-2.eks.amazonaws.com"
+      certificate_authority = [{ data = "Q0E=" }]
+      identity              = [{ oidc = [{ issuer = "https://oidc.eks.ap-northeast-2.amazonaws.com/id/MOCK" }] }]
+    }
+  }
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::111111111111:role/mock" }
+  }
+  mock_resource "aws_iam_openid_connect_provider" {
+    defaults = { arn = "arn:aws:iam::111111111111:oidc-provider/oidc.eks.ap-northeast-2.amazonaws.com/id/MOCK" }
+  }
+  mock_resource "aws_cloudwatch_log_group" {
+    defaults = { arn = "arn:aws:logs:ap-northeast-2:111111111111:log-group:mock" }
+  }
+  mock_resource "aws_kms_key" {
+    defaults = { arn = "arn:aws:kms:ap-northeast-2:111111111111:key/mock" }
+  }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.network["base"]
+  values = { insecure_value = "{\"contract_version\":1,\"site\":\"simple\",\"layout_version\":\"v1\",\"vpc_id\":\"vpc-1\",\"vpc_name\":\"hw-iac-dev-an2-vpc-simple-01\",\"name_prefix\":\"hw-iac-dev-an2\",\"azs\":[\"ap-northeast-2a\",\"ap-northeast-2b\"],\"az_short\":{\"ap-northeast-2a\":\"a\",\"ap-northeast-2b\":\"b\"},\"vpc_cidrs\":[\"10.227.0.0/23\",\"100.64.0.0/16\"],\"primary_cidr\":\"10.227.0.0/23\",\"extra_routable\":[],\"internal_cidr\":\"100.64.0.0/16\",\"enable_public\":false,\"resource_tags\":{\"VpcName\":\"simple-vpc\"}}" }
+}
+override_data {
+  target = data.aws_ssm_parameter.network["subnets"]
+  values = { insecure_value = "{\"ids\":{},\"cidrs\":{},\"manual\":{},\"internal_groups\":{\"eks\":{\"ap-northeast-2a\":\"100.64.0.0/21\",\"ap-northeast-2b\":\"100.64.8.0/21\"}},\"internal\":{}}" }
+}
+override_data {
+  target = data.aws_ssm_parameter.network["routing"]
+  values = { insecure_value = "{\"has_public\":false,\"has_tgw\":true,\"has_private_nat\":true,\"igw_id\":null,\"public_nat_ids\":{},\"private_nat_ids\":{\"ap-northeast-2a\":\"nat-pa\",\"ap-northeast-2b\":\"nat-pb\"},\"nat_public_ips\":[],\"tgw_id\":\"tgw-1\",\"corp_cidrs\":[\"10.0.0.0/8\"],\"peerings\":{},\"prefix_list_ids\":{},\"prefix_list_max_entries\":{},\"access_lists\":{}}" }
+}
+override_data {
+  target = data.aws_ssm_parameter.network["endpoints"]
+  values = { insecure_value = "{\"ids\":{},\"gateway\":{\"s3\":\"vpce-s3\"},\"interface\":[\"ssm\",\"ec2\",\"ecr.api\",\"ecr.dkr\",\"sts\",\"logs\",\"monitoring\",\"eks\",\"eks-auth\",\"elasticloadbalancing\"],\"vpce_sg_id\":\"sg-vpce\"}" }
+}
+override_data {
+  target = data.aws_ssm_parameter.network["dns"]
+  values = { insecure_value = "{\"zone_name\":\"simple.internal\",\"private_zone_id\":\"Z123\",\"public_zone_id\":null,\"parent_zone_id\":null}" }
+}
+override_data {
+  target = data.aws_ssm_parameter.compute[0]
+  values = { insecure_value = "{\"eksadm\":{\"instance_id\":\"i-eksadm\",\"role_arn\":\"arn:aws:iam::111111111111:role/hw-iac-dev-an2-role-eksadm-01\",\"sg_id\":\"sg-eksadm\"}}" }
+}
+override_data {
+  target = data.aws_ssm_parameter.bootstrap_kms[0]
+  values = { insecure_value = "{\"key_arns\":{\"logs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/logs\",\"ebs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/ebs\"}}" }
+}
+
+variables {
+  eks_cluster = {
+    kubernetes_version = "1.37"
+    service_ipv4_cidr  = "172.20.0.0/16"
+    backup_plans       = ["daily"]
+  }
+  eks_node_groups = {
+    mgmt = { slot = "mgmt", instance_types = ["t3.large"] }
+    app  = { slot = "svc1", instance_types = ["t3.large"], max_size = 6, taints = [{ key = "role", value = "app", effect = "NO_SCHEDULE" }] }
+  }
+  eks_log_namespaces = ["app", "batch"]
+}
+
+run "no_eks_by_default" {
+  command = plan
+  variables {
+    eks_cluster     = null
+    eks_node_groups = {}
+  }
+  assert {
+    condition     = length(module.eks_common) == 0 && length(module.eks_cluster) == 0 && output.settings == null
+    error_message = "eks_cluster = null이면 아무것도 만들지 않음"
+  }
+}
+
+run "internal_auto_subnets_and_defaults" {
+  # 태그 Use-eks-* 서브넷이 없으면 내부 대역 EKS 칸 고정 자리. mgmt = [0] /24, svc1 = [2-3] /23
+  command = plan
+  assert {
+    condition = (
+      output.settings.cluster_name == "hw-iac-dev-an2-eks-main-01" &&
+      jsonencode(output.settings.ng_subnet_cidrs.mgmt) == jsonencode({ "ap-northeast-2a" = "100.64.0.0/24", "ap-northeast-2b" = "100.64.8.0/24" }) &&
+      jsonencode(output.settings.ng_subnet_cidrs.app) == jsonencode({ "ap-northeast-2a" = "100.64.2.0/23", "ap-northeast-2b" = "100.64.10.0/23" }) &&
+      output.settings.mgmt_node_group == "mgmt" && output.settings.ng_tagged.app == false
+    )
+    error_message = "서브넷: ${jsonencode(output.settings.ng_subnet_cidrs)}"
+  }
+  assert {
+    # 기본 설치 13개 (base 3 + node 10, adot는 ECR Public 이미지라 기본 꺼짐), 필수 Pod Identity 역할, 관리자 = Terraform 실행 역할 + eksadm, 백업 태그
+    condition = (
+      jsonencode(output.settings.addons_base) == jsonencode(["eks-pod-identity-agent", "kube-proxy", "vpc-cni"]) &&
+      length(output.settings.addons_node) == 10 && !contains(output.settings.addons_node, "external-dns") && !contains(output.settings.addons_node, "adot") &&
+      jsonencode(output.settings.pod_roles) == jsonencode(["cni", "cwagent", "ebscsi", "efscsi", "efsnode", "fluentbit", "nfm"]) &&
+      output.settings.admins == 2 && jsonencode(output.settings.backup_tags) == jsonencode({ "Backup-daily" = "true" })
+    )
+    error_message = "addon·역할: ${jsonencode(output.settings)}"
+  }
+  assert {
+    condition = jsonencode(output.settings.log_groups) == jsonencode([
+      "/aws/containerinsights/hw-iac-dev-an2-eks-main-01/performance",
+      "/aws/eks/hw-iac-dev-an2-eks-main-01/cluster",
+      "/hw-iac-dev-an2-vpc-simple-01/eks/hw-iac-dev-an2-eks-main-01/node",
+      "/hw-iac-dev-an2-vpc-simple-01/eks/hw-iac-dev-an2-eks-main-01/pod/_others",
+      "/hw-iac-dev-an2-vpc-simple-01/eks/hw-iac-dev-an2-eks-main-01/pod/app",
+      "/hw-iac-dev-an2-vpc-simple-01/eks/hw-iac-dev-an2-eks-main-01/pod/batch",
+    ])
+    error_message = "로그 그룹: ${jsonencode(output.settings.log_groups)}"
+  }
+  assert {
+    # fluent-bit: namespace마다 출력 + _others는 목록 제외 정규식, cloudwatch-observability는 지표만
+    condition = (
+      strcontains(output.settings.configs["fluent-bit"], "pod/app") &&
+      strcontains(output.settings.configs["fluent-bit"], "(?!(app|batch)_)") &&
+      strcontains(output.settings.configs["fluent-bit"], "auto_create_group   Off") &&
+      jsondecode(output.settings.configs["amazon-cloudwatch-observability"]).containerLogs.enabled == false &&
+      jsondecode(output.settings.configs["amazon-cloudwatch-observability"]).applicationSignals.enabled == false
+    )
+    error_message = "addon 설정: ${jsonencode(output.settings.configs)}"
+  }
+  assert {
+    condition     = module.eks_nodegroup["app"].capacity.ok && module.eks_nodegroup["app"].capacity.max_nodes == 28
+    error_message = "노드 수 검사 (svc1 /23 × 2 = 1014 IP / 노드당 36 = 28대): ${jsonencode(module.eks_nodegroup["app"].capacity)}"
+  }
+}
+
+run "tagged_subnet_for_node_group" {
+  # 태그 Use-eks-app 서브넷이 AZ마다 있으면 그 서브넷 (routable 배치)
+  command = plan
+  override_data {
+    target = module.eks_common[0].module.subnet_use["app"].data.aws_subnets.use["ap-northeast-2a"]
+    values = { ids = ["subnet-appa"] }
+  }
+  override_data {
+    target = module.eks_common[0].module.subnet_use["app"].data.aws_subnets.use["ap-northeast-2b"]
+    values = { ids = ["subnet-appb"] }
+  }
+  override_data {
+    target = module.eks_common[0].module.subnet_use["app"].data.aws_subnet.use["ap-northeast-2a"]
+    values = { cidr_block = "10.227.4.0/24", tags = { Name = "cust-app-a" } }
+  }
+  override_data {
+    target = module.eks_common[0].module.subnet_use["app"].data.aws_subnet.use["ap-northeast-2b"]
+    values = { cidr_block = "10.227.5.0/24", tags = { Name = "cust-app-b" } }
+  }
+  assert {
+    condition     = output.settings.ng_tagged.app && jsonencode(output.settings.ng_subnet_cidrs.app) == jsonencode({ "ap-northeast-2a" = "10.227.4.0/24", "ap-northeast-2b" = "10.227.5.0/24" })
+    error_message = "태그 서브넷: ${jsonencode(output.settings.ng_subnet_cidrs)}"
+  }
+}
+
+run "custom_ami_node_group" {
+  command = plan
+  variables {
+    eks_node_groups = {
+      mgmt = { slot = "mgmt", instance_types = ["t3.large"], ami_id = "ami-0123456789abcdef0" }
+    }
+  }
+  assert {
+    condition     = module.eks_nodegroup["mgmt"].node_group.ami == "ami-0123456789abcdef0"
+    error_message = "custom AMI가 최우선"
+  }
+}
+
+run "reject_too_many_nodes" {
+  command = plan
+  variables {
+    eks_node_groups = {
+      mgmt = { slot = "mgmt", instance_types = ["t3.large"], max_size = 20 } # /24 × 2 = 502 IP / 36 = 13대
+    }
+  }
+  expect_failures = [output.node_group_check]
+}
+
+run "reject_without_mgmt_node_group" {
+  command = plan
+  variables {
+    eks_node_groups = {
+      app = { slot = "svc1", instance_types = ["t3.large"] }
+    }
+  }
+  expect_failures = [output.node_group_check]
+}
+
+run "reject_missing_endpoints" {
+  command = plan
+  override_data {
+    target = data.aws_ssm_parameter.network["endpoints"]
+    values = { insecure_value = "{\"ids\":{},\"gateway\":{\"s3\":\"vpce-s3\"},\"interface\":[\"ssm\",\"logs\"],\"vpce_sg_id\":\"sg-vpce\"}" }
+  }
+  expect_failures = [output.endpoint_check]
+}
+
+run "addons_csv_select" {
+  # CSV로 고르기: external-dns 켜면 extdns 역할, fluent-bit 끄면 Pod·노드 로그 그룹 없음
+  command = plan
+  variables {
+    addons_csv = "no,name,enabled,version,memo\n1,vpc-cni,true,v1.22.4-eksbuild.14,\n2,coredns,true,,\n3,kube-proxy,true,,\n4,eks-pod-identity-agent,true,,\n5,external-dns,true,,\n"
+  }
+  assert {
+    condition = (
+      jsonencode(output.settings.pod_roles) == jsonencode(["cni", "extdns"]) &&
+      output.addons_enabled["vpc-cni"] == "v1.22.4-eksbuild.14" &&
+      length(output.settings.log_groups) == 1
+    )
+    error_message = "CSV 선택: ${jsonencode(output.settings)} ${jsonencode(output.addons_enabled)}"
+  }
+}
+
+run "reject_required_addon_off" {
+  command = plan
+  variables {
+    addons_csv = "no,name,enabled,version,memo\n1,vpc-cni,false,,\n2,coredns,true,,\n3,kube-proxy,true,,\n4,eks-pod-identity-agent,true,,\n"
+  }
+  expect_failures = [output.addons_enabled]
+}
+
+run "reject_adot_without_cert_manager" {
+  command = plan
+  variables {
+    addons_csv = "no,name,enabled,version,memo\n1,vpc-cni,true,,\n2,coredns,true,,\n3,kube-proxy,true,,\n4,eks-pod-identity-agent,true,,\n5,adot,true,,\n"
+  }
+  expect_failures = [output.addons_enabled]
+}
+
+run "reject_bad_csv" {
+  command = plan
+  variables {
+    addons_csv = "no,name,enabled,version,memo\n1,vpc-cni,true,,\n1,coredns,yes,1.0,\n3,kube-proxy,true,,\n4,eks-pod-identity-agent,true,,\n5,not-an-addon,true,,\n"
+  }
+  expect_failures = [output.addons_enabled]
+}
+
+run "reject_public_image_addon_on_closed_network" {
+  # adot는 이미지를 ECR Public에서 받음 → 인터넷 없는 VPC에서 켜면 plan에서 막힘 (cert-manager는 켬)
+  command = plan
+  variables {
+    addons_csv = "no,name,enabled,version,memo\n1,vpc-cni,true,,\n2,coredns,true,,\n3,kube-proxy,true,,\n4,eks-pod-identity-agent,true,,\n5,cert-manager,true,,\n6,adot,true,,\n"
+  }
+  expect_failures = [output.addons_enabled]
+}
+
+run "application_signals_can_be_enabled_by_site" {
+  # Application Signals는 코드 기본값이라 사이트가 켤 수 있음. containerLogs는 코드가 강제 (끔)
+  command = plan
+  variables {
+    eks_addon_configs = { "amazon-cloudwatch-observability" = "{\"applicationSignals\":{\"enabled\":true},\"containerLogs\":{\"enabled\":true}}" }
+  }
+  assert {
+    condition = (
+      jsondecode(output.settings.configs["amazon-cloudwatch-observability"]).applicationSignals.enabled == true &&
+      jsondecode(output.settings.configs["amazon-cloudwatch-observability"]).containerLogs.enabled == false
+    )
+    error_message = "설정 합치기: ${output.settings.configs["amazon-cloudwatch-observability"]}"
+  }
+}

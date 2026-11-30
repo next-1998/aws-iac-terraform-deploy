@@ -42,7 +42,7 @@ variable "central_log_bucket_arn" {
 variable "central_kms_key_arns" {
   description = <<-EOT
     조직 중앙 계정의 CMK (용도 → 키 ARN). 넣은 용도는 키를 만들지 않고 중앙 키를 씀. 없는 용도는 이 계정에 CMK를 만듦
-      리소스별 키: ebs, s3, logs (00-bootstrap) / sns (02-shared) / efs (02-efs) / rds (03-database) / cache (03-cache)
+      리소스별 키: ebs, s3, logs (00-bootstrap) / sns (02-shared) / efs (02-efs) / rds (03-database) / cache (03-cache) / eks (04-eks)
       분리 옵션 키: tfstate (00-bootstrap separate_tfstate_key) / secrets, backup (추가 예정). 중앙 키를 넣으면 옵션과 관계없이 그 키를 씀
     중앙 키 정책에 이 계정(과 서비스: logs, cloudwatch 등)의 사용 권한이 있어야 함 (중앙 계정 사전 요청)
   EOT
@@ -50,8 +50,8 @@ variable "central_kms_key_arns" {
   default     = {}
 
   validation {
-    condition     = alltrue([for k, v in var.central_kms_key_arns : contains(["ebs", "s3", "logs", "sns", "rds", "efs", "cache", "tfstate", "secrets", "backup"], k)])
-    error_message = "central_kms_key_arns의 키는 ebs, s3, logs, sns, rds, efs, cache, tfstate, secrets, backup 중 하나여야 합니다."
+    condition     = alltrue([for k, v in var.central_kms_key_arns : contains(["ebs", "s3", "logs", "sns", "rds", "efs", "cache", "eks", "tfstate", "secrets", "backup"], k)])
+    error_message = "central_kms_key_arns의 키는 ebs, s3, logs, sns, rds, efs, cache, eks, tfstate, secrets, backup 중 하나여야 합니다."
   }
   validation {
     # 다른 계정 키는 alias로 쓸 수 없어서 키 ARN만 받음
@@ -87,6 +87,7 @@ variable "deletion_protection" {
     ec2_volumes = optional(bool) # 서버 삭제 후 EBS 볼륨 유지 (03-compute)
     rds         = optional(bool) # RDS 삭제 보호 + 삭제 시 최종 스냅샷 (03-database)
     cache       = optional(bool) # 캐시 삭제 시 최종 스냅샷 (03-cache)
+    eks         = optional(bool) # EKS 클러스터 삭제 보호 (04-eks)
     backups     = optional(bool) # 백업 볼트 삭제 불가·남은 백업 보존 (02-shared)
   })
   default = {}
@@ -95,7 +96,7 @@ variable "deletion_protection" {
 locals {
   # 항목별 삭제 보호: 항목 값이 있으면 그 값, 없으면 operation_mode = "enable"일 때만 보호 (그 외 값은 모두 기본 = 삭제 가능)
   protect = {
-    for k in ["buckets", "kms_keys", "nat_eip", "alb", "ec2_volumes", "rds", "cache", "backups"] :
+    for k in ["buckets", "kms_keys", "nat_eip", "alb", "ec2_volumes", "rds", "cache", "eks", "backups"] :
     k => lookup(var.deletion_protection, k, null) != null ? lookup(var.deletion_protection, k, null) : var.operation_mode == "enable"
   }
 }

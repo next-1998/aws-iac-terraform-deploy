@@ -1,0 +1,87 @@
+############################################################
+# EKS 노드 서브넷: 용도 태그(Use-eks-<노드그룹>) 서브넷을 찾고, 없으면 내부 대역 EKS 칸에 자기 서브넷 + AZ별 라우트 테이블
+#   자기 서브넷은 내부 대역(100.64.0.0/16)이라 사내망에 직접 라우팅되지 않음
+#     0.0.0.0/0   → 같은 AZ의 public NAT    (01-network enable_public일 때. 아니면 인터넷 경로 없음)
+#     사내망 대역 → 같은 AZ의 private NAT   (01-network private NAT가 있을 때. 내부 대역 → routable로 변환)
+#     S3/DynamoDB gateway endpoint 연결 (ECR 이미지 레이어는 S3에서 받음)
+############################################################
+module "subnet_use" {
+  source   = "../../../aws-iac-terraform-module/module/_subnet_use_lookup"
+  for_each = var.node_groups
+
+  label           = "EKS 노드그룹 ${each.key} 서브넷"
+  vpc_id          = local.base.vpc_id
+  azs             = local.azs
+  use             = "eks-${each.key}"
+  tier            = "private"
+  own_name_prefix = "${local.np}-sbn-eks${each.value}-"
+  need_cidrs      = true
+}
+
+module "subnet" {
+  source   = "../../../aws-iac-terraform-module/module/network/aws-sbn-workload"
+  for_each = local.own_subnets
+
+  name                    = each.value.name
+  vpc_id                  = local.base.vpc_id
+  azs                     = each.value.az
+  subnet_cidr_block       = [each.value.cidr]
+  tier                    = "private"
+  map_public_ip_on_launch = false
+
+  common_tags   = var.common_tags
+  resource_tags = local.resource_tags # Use-eks-* 태그를 달지 않음 (달면 다음 plan에서 태그 서브넷으로 보고 옮기려 함)
+  site          = local.site
+  stack         = var.name
+  key_target    = each.value.key
+}
+
+module "rt" {
+  source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/routetable"
+  for_each = toset(local.rt_azs)
+
+  name   = "${local.np}-rtb-eks-01-${local.base.az_short[each.key]}"
+  vpc_id = local.base.vpc_id
+
+  common_tags   = var.common_tags
+  resource_tags = local.resource_tags
+  site          = local.site
+  stack         = var.name
+  key_target    = "eks_${local.base.az_short[each.key]}"
+}
+
+module "rt_internet" {
+  source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
+  for_each = local.routing.has_public ? toset(local.rt_azs) : toset([])
+
+  vpc_rt_id        = module.rt[each.key].vpc_rt.id
+  route_cidr_block = ["0.0.0.0/0"]
+  route_type       = "nat_gateway"
+  route            = { nat_gateway_id = local.routing.public_nat_ids[each.key] }
+}
+
+module "rt_corp" {
+  source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
+  for_each = local.routing.has_private_nat && length(local.routing.corp_cidrs) > 0 ? toset(local.rt_azs) : toset([])
+
+  vpc_rt_id        = module.rt[each.key].vpc_rt.id
+  route_cidr_block = local.routing.corp_cidrs
+  route_type       = "nat_gateway"
+  route            = { nat_gateway_id = local.routing.private_nat_ids[each.key] }
+}
+
+module "rt_association" {
+  source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/association"
+  for_each = toset(local.rt_azs)
+
+  route_table_id = module.rt[each.key].vpc_rt.id
+  subnet_ids     = { for k, s in local.own_subnets : k => module.subnet[k].vpc_subnet[0].id if s.az == each.key }
+}
+
+module "rt_gateway_endpoint" {
+  source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/endpoint-association"
+  for_each = toset(local.rt_azs)
+
+  route_table_id = module.rt[each.key].vpc_rt.id
+  endpoint_ids   = var.network.endpoints.gateway
+}
