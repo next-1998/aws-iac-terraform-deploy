@@ -2,7 +2,7 @@
 # EKS 노드 서브넷: 용도 태그(Use-eks-<노드그룹>) 서브넷을 찾고, 없으면 내부 대역 EKS 칸에 자기 서브넷 + AZ별 라우트 테이블
 #   자기 서브넷은 내부 대역(100.64.0.0/16)이라 사내망에 직접 라우팅되지 않음
 #     0.0.0.0/0   → 같은 AZ의 public NAT    (01-network enable_public일 때. 아니면 인터넷 경로 없음)
-#     사내망 대역 → 같은 AZ의 private NAT   (01-network private NAT가 있을 때. 내부 대역 → routable로 변환)
+#     사내망·peering 대역 → 같은 AZ의 private NAT (01-network private NAT가 있을 때. 내부 대역 → routable로 변환)
 #     S3/DynamoDB gateway endpoint 연결 (ECR 이미지 레이어는 S3에서 받음)
 ############################################################
 module "subnet_use" {
@@ -68,6 +68,18 @@ module "rt_corp" {
   route_cidr_block = local.routing.corp_cidrs
   route_type       = "nat_gateway"
   route            = { nat_gateway_id = local.routing.private_nat_ids[each.key] }
+}
+
+module "rt_peering_nat" {
+  source = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
+  for_each = local.routing.has_private_nat ? {
+    for pair in setproduct(local.rt_azs, keys(local.routing.peerings)) : "${pair[0]}_${pair[1]}" => { az = pair[0], peering = pair[1] }
+  } : {}
+
+  vpc_rt_id        = module.rt[each.value.az].vpc_rt.id
+  route_cidr_block = local.routing.peerings[each.value.peering].cidrs
+  route_type       = "nat_gateway"
+  route            = { nat_gateway_id = local.routing.private_nat_ids[each.value.az] }
 }
 
 module "rt_association" {

@@ -41,7 +41,7 @@ locals {
   sub_missing     = !local.manual_mode ? [] : [for p in local.sub_required : p if !contains(keys(var.subnet_cidrs), p)]
   sub_size_errors = [
     for s in local.manual_list : "${s.name}(${s.cidr})"
-    if(s.purpose == "edge" && tonumber(split("/", s.cidr)[1]) > 27) || (s.purpose == "eks" && tonumber(split("/", s.cidr)[1]) > 23)
+    if(s.purpose == "edge" && tonumber(split("/", s.cidr)[1]) > 27)
   ]
 
   manual_overlaps = flatten([
@@ -67,10 +67,6 @@ output "input_checks" {
   precondition {
     condition     = local.manual_mode || local.layout_fits
     error_message = "첫 번째 routable 대역(${local.primary_cidr})이 작습니다. AZ ${var.az_count}개면 AZ 블록이 /${local.az_block_prefix}가 되는데, 표준 배치에는 /24 이상이 필요합니다. 필요한 크기: AZ 1개 /24, 2개 /23, 3~4개 /22"
-  }
-  precondition {
-    condition     = local.manual_mode || var.eks_placement != "routable" || local.eks_routable_fits
-    error_message = "EKS를 routable에 두려면 AZ 블록이 /${var.eks_subnet - 1} 이상이어야 합니다 (지금 /${local.az_block_prefix}). 대역을 더 받거나 eks_placement = \"internal\"을 쓰세요."
   }
   precondition {
     condition     = !var.enable_flow_logs || var.flow_log_bucket_arn != null
@@ -112,7 +108,7 @@ output "input_checks" {
   }
   precondition {
     condition     = length(local.sub_size_errors) == 0
-    error_message = "subnet_cidrs 크기가 작습니다 (edge는 ALB 때문에 /27 이상, eks는 /23 이상): ${join(", ", local.sub_size_errors)}"
+    error_message = "subnet_cidrs 크기가 작습니다 (edge는 ALB 때문에 /27 이상): ${join(", ", local.sub_size_errors)}"
   }
   precondition {
     # interface endpoint 하나가 AZ마다 vpce 서브넷 IP 1개를 씀 (/28 = 11개, /27 = 27개)

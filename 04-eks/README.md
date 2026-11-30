@@ -35,9 +35,9 @@ EKS 클러스터 하나(프로젝트당)와 노드그룹, addon을 만듭니다.
 
 | 항목 | 값 |
 |---|---|
-| 서브넷 | 1) 태그 `Use-eks-<노드그룹>` = true (Tier = private) 서브넷이 AZ마다 있으면 그것 (routable 배치) 2) 없으면 내부 대역 EKS 칸(AZ당 /21)의 고정 자리 3) 둘 다 없으면 plan 에러 |
+| 서브넷 | 1) 태그 `Use-eks-<노드그룹>` = true (Tier = private) 서브넷이 AZ마다 있으면 그것 (routable 배치: 01-network `purpose_subnets`에 `use = ["eks-<노드그룹>"]`) 2) 없으면 내부 대역 EKS 칸(AZ당 /21)의 고정 자리 3) 둘 다 없으면 plan 에러 |
 | 내부 대역 EKS 칸 | `[0]` mgmt /24, `[1]` 예비 /24, `[2-3]` svc1 /23, `[4-5]` svc2 /23, `[6-7]` svc3 /23. 같은 칸 노드그룹은 서브넷을 같이 씀 |
-| 라우팅 (자기 서브넷) | 0.0.0.0/0 → public NAT (enable_public일 때), 사내망 → private NAT (있을 때), S3/DynamoDB gateway endpoint |
+| 라우팅 (자기 서브넷, 내부 대역) | 0.0.0.0/0 → public NAT (enable_public일 때), 사내망·peering → 같은 AZ private NAT (있을 때), S3/DynamoDB gateway endpoint |
 | AMI | `ami_id`(custom, 고객 보안 이미지)가 **최우선**: launch template에 AMI + nodeadm user_data(코드가 만듦). 없으면 EKS 최적화 AL2023의 그 클러스터 버전 최신 release → **AWS가 새 AMI를 내면 다음 apply 때 노드 순차 교체**. 교체를 막으려면 `ami_id`를 정함 |
 | SG | 노드에 [EKS 클러스터 SG, 노드그룹 SG]. 노드그룹 SG 규칙은 `deployment/eks-nodegroup/src/<노드그룹>.sg_rules.csv` (sg: `node`, 대상 `sg:cluster` 가능) |
 | 디스크 | gp3, ebs 키 암호화, 노드와 함께 삭제 |

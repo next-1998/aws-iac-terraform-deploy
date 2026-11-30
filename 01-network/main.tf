@@ -48,8 +48,6 @@ module "network_base" {
   prefix_lists  = var.prefix_lists
   access_lists  = var.access_lists
 
-  eks_placement   = var.eks_placement
-  eks_subnet      = var.eks_subnet
   manual_subnets  = var.manual_subnets
   subnet_cidrs    = var.subnet_cidrs
   purpose_subnets = var.purpose_subnets

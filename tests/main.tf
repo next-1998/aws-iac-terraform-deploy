@@ -36,11 +36,6 @@ variable "nat_per_az" {
   default = true
 }
 
-variable "eks_placement" {
-  type    = string
-  default = null
-}
-
 variable "manual_subnets" {
   type    = any
   default = []
@@ -110,7 +105,6 @@ module "network_base" {
     corp       = { max_entries = 5, entries = { "10.0.0.0/8" = "corp" } }
     corp_proxy = { max_entries = 2, entries = { "10.185.1.10/32" = "proxy" } }
   }
-  eks_placement       = var.eks_placement
   manual_subnets      = var.manual_subnets
   subnet_cidrs        = var.subnet_cidrs
   purpose_subnets     = var.purpose_subnets
@@ -172,7 +166,6 @@ locals {
 
   all_cidrs = concat(
     flatten([for p, m in local.c.subnets.cidrs : values(m)]),
-    values(local.c.subnets.eks_cidrs),
     [for s in var.manual_subnets : s.cidr],
   )
   # 두 CIDR을 더 큰 쪽 prefix로 잘랐을 때 같은 네트워크면 겹침
@@ -187,7 +180,6 @@ locals {
 output "azs" { value = local.c.base.azs }
 output "vpc_cidrs" { value = local.c.base.vpc_cidrs }
 output "cidrs" { value = local.c.subnets.cidrs }
-output "eks_cidrs" { value = local.c.subnets.eks_cidrs }
 output "base_subnet_ids" { value = { for p, m in local.c.subnets.ids : p => keys(m) } }
 output "public_nat_ids" { value = local.c.routing.public_nat_ids }
 output "private_nat_ids" { value = local.c.routing.private_nat_ids }

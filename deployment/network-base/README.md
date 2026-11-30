@@ -56,7 +56,7 @@ VPC 안에서만 쓰는 리소스용입니다. `vpc_cidrs`에 `internal`을 넣�
 
 | 용도 | 용도 대역 | AZ당 | AZ a / b / c / d | 만드는 곳 |
 |---|---|---|---|---|
-| eks | `100.64.0.0/19` (1/2) | /21 | `.0.0` / `.8.0` / `.16.0` / `.24.0` | 자리만 (EKS 정리 때) |
+| eks | `100.64.0.0/19` (1/2) | /21 | `.0.0` / `.8.0` / `.16.0` / `.24.0` | 04-eks eks-common (노드그룹 칸: [0] mgmt /24, [1] 예비, [2-3] svc1, [4-5] svc2, [6-7] svc3 /23) |
 | analytics | `100.64.32.0/20` (1/4) | /22 | `.32.0` / `.36.0` / `.40.0` / `.44.0` | 자리만 (빅데이터 유형) |
 | data | `100.64.48.0/22` (1/16) | /24 | `.48.0` / `.49.0` / `.50.0` / `.51.0` | 아래 /26으로 나눔 |
 | lambda | `100.64.52.0/22` (1/16) | /24 | `.52.0` ~ `.55.0` | 자리만 (기능 Lambda·배치) |
@@ -85,7 +85,7 @@ data의 AZ별 /24 안: `db` /26 (`.0`, 03-database) · `efs` /26 (`.64`, 02-efs)
 |---|---|---|
 | /23 | /24 | 표준 /24만 |
 | /22 | /23 | 표준 /24 + 예비 /24 |
-| /21 (EKS routable) | /22 | 표준 /24 + 예비 /24 + **EKS /23**(뒤쪽 절반) |
+| /21 | /22 | 표준 /24 + 예비 /24 + 예비 /23(뒤쪽 절반. EKS를 routable에 두려면 여기에 Use-eks-<노드그룹> 용도 지정 서브넷) |
 
 - 필요한 최소 크기: AZ 1개 /24, 2개 /23, 3~4개 /22. 작으면 plan에서 막힙니다.
 - **배치 규칙은 버전으로 관리합니다** (`layout_version`). 기존 버전은 수정하지 않습니다. 자세한 규칙은 `layout.tf` 상단 주석을 보세요.
@@ -98,16 +98,20 @@ data의 AZ별 /24 안: `db` /26 (`.0`, 03-database) · `efs` /26 (`.64`, 02-efs)
 | public | → IGW | — | — |
 | edge, transit | 없음 | → TGW | → peering |
 | vpce | 없음 | 없음 | 없음 |
-| ec2, db (각 common) | → 같은 AZ public NAT (public일 때) | → TGW | → peering |
-| 용도 지정 (`purpose_subnets`) | `use`에 ec2가 있으면 → 같은 AZ public NAT (public일 때) | → TGW | → peering |
+| ec2, db, eks (각 common) | → 같은 AZ public NAT (public일 때. db는 없음) | → TGW, **내부 대역 서브넷이면 → 같은 AZ private NAT** | → peering, **내부 대역이면 → private NAT** |
+| efs, cache 자기 서브넷 (내부 대역 고정 칸) | 없음 | 없음 | 없음 (local만. VPC 안에서만 접근. 외부 접근이 필요하면 routable 대역 Use-efs·Use-cache 용도 지정 서브넷) |
+| 용도 지정 (`purpose_subnets`) | `use`에 ec2·eks-* 가 있으면 → 같은 AZ public NAT (public일 때) | → TGW, **내부 대역이면 → private NAT** | → peering, **내부 대역이면 → private NAT** |
+
+내부 대역(100.64.0.0/16)은 사내망·peering 상대가 돌아오는 경로를 가질 수 없으므로, 내부 대역 서브넷에서 나가는 트래픽은 private NAT(transit 서브넷, routable IP)로 바꿔 내보냅니다. 들어오는 트래픽은 edge 서브넷의 LB를 거칩니다.
 
 `enable_public = false`면 VPC 어디에도 인터넷 경로가 없습니다. 필요한 AWS 서비스는 VPC endpoint로 접근하므로 `interface_endpoints`를 빠뜨리지 마세요.
 
 ## EKS
 
-CIDR만 계산합니다(서브넷은 04-eks).
-- `routable`: AZ 블록 뒤쪽 절반 앞에 `eks_subnet`(기본 /23) 크기. AZ 블록이 /22 이상이어야 함
-- `internal`: 100.64.0.0/16을 AZ별 균등 분배 (AZ 2개 /17). 100.64 대역을 자동으로 VPC에 연결. **내부 대역 고정 칸(DB·EFS·EC2 자동 서브넷)과 겹치므로** 지금은 태그 서브넷과만 함께 쓸 수 있음 (plan에서 막음). 이후 내부 대역 eks 칸으로 옮길 예정
+01-network는 EKS 서브넷을 따로 정하지 않습니다 (`eks_placement`·`eks_subnet` 삭제). 04-eks가 노드그룹마다 정합니다.
+1. 태그 `Use-eks-<노드그룹>` = true (Tier = private) 서브넷이 AZ마다 있으면 그것 → routable 배치는 `purpose_subnets`에 `use = ["eks-<노드그룹>"]` (AZ마다 /23 이상 권장, NAT·S3 게이트웨이 경로 자동)
+2. 없으면 내부 대역 eks 칸의 고정 자리 (`vpc_cidrs`에 100.64.0.0/16 internal 필요)
+3. 둘 다 없으면 04-eks plan 에러
 
 ## 접근자 목록 (prefix list)
 

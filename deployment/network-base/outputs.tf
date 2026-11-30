@@ -28,9 +28,10 @@ locals {
       # network-base가 만든 서브넷 ID (용도 → AZ → ID)
       ids = local.subnet_ids
       # 모든 용도의 CIDR (용도 → AZ → CIDR). ec2, db는 <유형>-common이 이 값으로 서브넷을 만듦
-      cidrs         = local.subnet_cidrs
-      eks_placement = var.eks_placement
-      eks_cidrs     = local.eks_cidrs
+      cidrs = local.subnet_cidrs
+      # (사용 안 함) 예전 EKS 배치 값. 다음 단계가 깨지지 않게 키만 남김. EKS 서브넷은 04-eks가 정함 (태그 Use-eks-<노드그룹> → 내부 대역 EKS 칸)
+      eks_placement = null
+      eks_cidrs     = {}
       # 내부 대역 고정 배치 (내부 대역을 쓸 때만): 용도 그룹 → AZ → CIDR, 데이터 종류(db·efs·cache) → AZ → CIDR
       internal_groups = local.internal_group_cidrs
       internal        = local.internal_subnet_cidrs
@@ -104,9 +105,6 @@ output "sizing" {
               active = name != "public" || var.enable_public
             }
           },
-          contains(keys(local.eks_cidrs), az) ? {
-            eks = { cidr = local.eks_cidrs[az], usable = local.usable[split("/", local.eks_cidrs[az])[1]], owner = "eks-common", active = true }
-          } : {},
         )
         spare = lookup(local.spare_cidrs, az, [])
       }

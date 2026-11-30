@@ -216,7 +216,8 @@ module "tgw_attachment" {
 #   edge    : 사내망 → TGW, peering 대역 → peering   (내부용 LB가 사내망 요청에 응답)
 #   transit : 사내망 → TGW, peering 대역 → peering   (private NAT가 사내망으로 내보냄. 인터넷 경로 없음)
 #   vpce    : 경로 없음 (local만)
-#   ec2, db, eks 서브넷의 라우트는 각 <유형>-common이 만듭니다.
+#   용도 지정 서브넷: 사내망 → TGW, peering → peering. 서브넷이 내부 대역(100.64)이면 둘 다 같은 AZ private NAT
+#   ec2, db, efs, cache, eks 서브넷의 라우트는 각 <유형>-common이 만듭니다 (내부 대역이면 같은 규칙).
 ############################################################
 locals {
   route_tables = merge(
@@ -225,6 +226,11 @@ locals {
     # 용도 지정 서브넷도 AZ별 라우트 테이블 + 사내망·peering 경로 (인터넷 경로 없음)
     { for k, s in local.purpose_map : k => { purpose = s.name, az = s.az } },
   )
+
+  # 라우트 테이블 서브넷이 내부 대역(100.64.0.0/16)이면 사내망·peering 대역은 같은 AZ private NAT로 (100.64는 사내망에서 돌아올 수 없음)
+  rt_cidr     = { for k, r in local.route_tables : k => try(local.purpose_map[k].cidr, local.subnet_cidrs[r.purpose][r.az], null) }
+  rt_internal = { for k, c in local.rt_cidr : k => c != null && try(tonumber(split("/", c)[1]) >= 16 && cidrsubnet(format("%s/16", cidrhost(c, 0)), 0, 0) == "100.64.0.0/16", false) }
+  rt_via_nat  = { for k, i in local.rt_internal : k => i && local.create_private_nat }
 }
 
 module "rt" {
@@ -303,7 +309,7 @@ module "route_public_internet" {
 
 module "route_corp" {
   source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
-  for_each = local.use_tgw && length(var.corp_cidrs) > 0 ? local.route_tables : {}
+  for_each = local.use_tgw && length(var.corp_cidrs) > 0 ? { for k, r in local.route_tables : k => r if !local.rt_internal[k] } : {}
 
   vpc_rt_id        = module.rt[each.key].vpc_rt.id
   route_cidr_block = var.corp_cidrs
@@ -311,6 +317,17 @@ module "route_corp" {
   route            = { transit_gateway_id = var.tgw_id }
 
   depends_on = [module.tgw_attachment]
+}
+
+# 내부 대역 용도 지정 서브넷: 사내망 → 같은 AZ private NAT (NAT가 routable IP로 바꿔 TGW로 보냄)
+module "route_corp_nat" {
+  source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
+  for_each = length(var.corp_cidrs) > 0 ? { for k, r in local.route_tables : k => r if local.rt_via_nat[k] } : {}
+
+  vpc_rt_id        = module.rt[each.key].vpc_rt.id
+  route_cidr_block = var.corp_cidrs
+  route_type       = "nat_gateway"
+  route            = { nat_gateway_id = local.private_nat_ids[each.value.az] }
 }
 
 module "route_peering" {
@@ -321,8 +338,11 @@ module "route_peering" {
 
   vpc_rt_id        = module.rt[each.value.rt].vpc_rt.id
   route_cidr_block = var.peerings[each.value.peering].cidrs
-  route_type       = "vpc_peering_connection"
-  route            = { vpc_peering_connection_id = var.peerings[each.value.peering].peering_connection_id }
+  route_type       = local.rt_via_nat[each.value.rt] ? "nat_gateway" : "vpc_peering_connection"
+  route = {
+    nat_gateway_id            = local.rt_via_nat[each.value.rt] ? local.private_nat_ids[local.route_tables[each.value.rt].az] : ""
+    vpc_peering_connection_id = local.rt_via_nat[each.value.rt] ? "" : var.peerings[each.value.peering].peering_connection_id
+  }
 }
 
 ############################################################
@@ -338,11 +358,11 @@ module "resolver_rule" {
 }
 
 ############################################################
-# 용도 지정 서브넷 중 use에 ec2가 있는 서브넷: EC2가 쓰므로 인터넷(NAT, enable_public)·S3 게이트웨이 엔드포인트 경로를 붙임
+# 용도 지정 서브넷 중 use에 ec2·eks-*가 있는 서브넷: EC2·EKS 노드가 쓰므로 인터넷(NAT, enable_public)·S3 게이트웨이 엔드포인트 경로를 붙임
 #   (EC2 자기 서브넷은 03-compute ec2-common이 같은 경로를 붙임)
 ############################################################
 locals {
-  purpose_ec2_rts = { for k, s in local.purpose_map : k => s if contains(s.use, "ec2") }
+  purpose_ec2_rts = { for k, s in local.purpose_map : k => s if contains(s.use, "ec2") || anytrue([for u in s.use : startswith(u, "eks-")]) }
 }
 
 module "route_purpose_internet" {

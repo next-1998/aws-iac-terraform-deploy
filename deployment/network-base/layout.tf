@@ -44,10 +44,9 @@ locals {
     #   .192 /27  db       rds-common 등 (RDS, Aurora, ElastiCache)
     #   .224 /27  public   network-base  외부용 ALB/NLB, public NAT (enable_public일 때만)
     #
-    # AZ 블록이 /24보다 크면 (받은 대역이 큼, EKS routable 등)
+    # AZ 블록이 /24보다 크면 (받은 대역이 큼)
     #   - 앞쪽 절반의 첫 /24 = 위 표준 배치
-    #   - 뒤쪽 절반의 앞 = EKS (eks_placement = routable일 때, eks_subnet 크기)
-    #   - 나머지 = 예비
+    #   - 나머지 = 예비 (EKS를 routable에 두려면 예비에 Use-eks-<노드그룹> 태그 용도 지정 서브넷)
     ##########################################################
     v1 = {
       standard_prefix = 24
@@ -96,7 +95,7 @@ locals {
   primary_cidr   = local.routable_cidrs[0]
   extra_routable = slice(local.routable_cidrs, 1, length(local.routable_cidrs)) # 확장용 routable 대역
 
-  use_internal  = var.eks_placement == "internal" || length([for c in var.vpc_cidrs : c if c.role == "internal"]) > 0
+  use_internal  = length([for c in var.vpc_cidrs : c if c.role == "internal"]) > 0
   internal_cidr = local.use_internal ? "100.64.0.0/16" : null
 
   # VPC에 연결할 secondary 대역 (확장 routable + internal)
@@ -126,26 +125,9 @@ locals {
   } : {}
 
   ############################################################
-  # EKS (CIDR만 계산, 서브넷은 04-eks가 생성)
-  #   routable : AZ 블록의 뒤쪽 절반 앞에 eks_subnet 크기로. AZ 블록이 /(eks_subnet - 1) 이상이어야 함
-  #              예) eks_subnet 23 → AZ 블록 /22 이상 (받은 대역: AZ 2개면 /21)
-  #   internal : 100.64.0.0/16을 AZ별로 균등 분배한 칸 전체 (AZ 2개면 /17)
-  ############################################################
-  eks_routable_fits = local.az_block_prefix <= var.eks_subnet - 1
-
-  layout_eks_cidrs = (
-    var.eks_placement == "routable" && local.eks_routable_fits ? {
-      for az, b in local.az_block : az => cidrsubnet(cidrsubnet(b, 1, 1), var.eks_subnet - (local.az_block_prefix + 1), 0)
-    } :
-    var.eks_placement == "internal" ? {
-      for az, i in local.az_index : az => cidrsubnet(local.internal_cidr, local.slot_bits, i)
-    } : {}
-  )
-
-  ############################################################
   # 예비 공간 (수동 서브넷을 넣을 수 있는 곳)
   #   - 표준 /24 안의 spare
-  #   - AZ 블록이 /24보다 크면: 앞쪽 절반에서 표준 /24를 뺀 나머지 + 뒤쪽 절반에서 EKS를 뺀 나머지
+  #   - AZ 블록이 /24보다 크면: 앞쪽 절반에서 표준 /24를 뺀 나머지 + 뒤쪽 절반 전체
   ############################################################
   half_prefix = local.az_block_prefix + 1
   has_halves  = local.layout_fits ? local.az_block_prefix < local.layout.standard_prefix : false
@@ -156,11 +138,7 @@ locals {
       local.has_halves ? [
         for q in range(local.half_prefix + 1, local.layout.standard_prefix + 1) : cidrsubnet(cidrsubnet(b, 1, 0), q - local.half_prefix, 1)
       ] : [],
-      local.has_halves ? (
-        var.eks_placement == "routable" && local.eks_routable_fits ? [
-          for q in range(local.half_prefix + 1, var.eks_subnet + 1) : cidrsubnet(cidrsubnet(b, 1, 1), q - local.half_prefix, 1)
-        ] : [cidrsubnet(b, 1, 1)]
-      ) : [],
+      local.has_halves ? [cidrsubnet(b, 1, 1)] : [],
     )
   }
 
@@ -168,7 +146,6 @@ locals {
   # 직접 입력 (subnet_cidrs): 고객 네트워크 설계서의 서브넷 CIDR을 그대로 씀
   #   넣으면 위 배치 규칙(layout_version)을 쓰지 않음. 비우면(null) 배치 규칙으로 계산
   #   용도 → { AZ 끝 글자 → CIDR }. 서브넷은 지금처럼 각 용도의 단계가 만듦 (ec2 → 03-compute, db → 03-database …)
-  #   eks는 eks_cidrs로 넘김 (04-eks가 만듦)
   ############################################################
   manual_mode = var.subnet_cidrs != null
   # 직접 입력은 필수 용도·AZ가 맞을 때만 (아니면 서브넷을 만들지 않고 checks.tf가 에러 메시지를 보여 줌)
@@ -178,8 +155,7 @@ locals {
   manual_cidrs = !local.manual_mode ? {} : {
     for p, m in var.subnet_cidrs : p => { for s, c in m : local.az_by_short[s] => c if contains(keys(local.az_by_short), s) }
   }
-  subnet_cidrs = local.manual_mode ? { for p, m in local.manual_cidrs : p => m if p != "eks" } : local.layout_subnet_cidrs
-  eks_cidrs    = local.manual_mode ? try(local.manual_cidrs["eks"], {}) : local.layout_eks_cidrs
+  subnet_cidrs = local.manual_mode ? local.manual_cidrs : local.layout_subnet_cidrs
 
   # 검사용: 모든 직접 입력 서브넷 (이름 = 용도-AZ)
   manual_list = !local.manual_mode ? [] : flatten([
@@ -245,7 +221,7 @@ locals {
 #   cidrsubnet(기준, 추가 비트, 칸 번호): 추가 비트 = 비율(1/2^비트), 칸 번호 = 위치. 한 번 정한 값은 바꾸지 않음 (바꾸면 서브넷이 다시 만들어짐)
 #   1/4 칸 (100.64.0.0/18): AZ 1~4번째. 5번째 AZ부터는 2/4 칸 (100.64.64.0/18)에 같은 배치. 3/4·4/4 칸은 예비
 #   그 안에서 용도를 먼저 나누고(용도 하나 = CIDR 하나라 SG·prefix list에 한 줄), 용도 안에서 AZ 4칸 고정 (AZ 순서 = 리전 AZ 이름순)
-#     eks     1/2  (칸 0)   AZ당 /21   (자리만. EKS 정리 때 사용)
+#     eks     1/2  (칸 0)   AZ당 /21   (04-eks 노드 서브넷: [0] mgmt /24, [1] 예비, [2-3] svc1, [4-5] svc2, [6-7] svc3 /23)
 #     analytics 1/4 (칸 2)  AZ당 /22   (자리만. 빅데이터 유형)
 #     data    1/16 (칸 12)  AZ당 /24 → db /26 (0), efs /26 (1), cache /26 (2), 예비 /26 (3)
 #     lambda  1/16 (칸 13)  AZ당 /24   (자리만. 기능 Lambda·배치)

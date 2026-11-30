@@ -24,5 +24,4 @@ locals {
   mount_cidrs      = local.use_tagged ? module.subnet_use.subnet_cidrs : { for az, s in local.own_subnets : az => s.cidr }
   mount_names      = local.use_tagged ? module.subnet_use.subnet_names : { for az, s in local.own_subnets : az => "${local.np}-sbn-efs-01-${local.base.az_short[az]}" }
 
-  corp_routes = local.routing.has_tgw && length(local.routing.corp_cidrs) > 0
 }

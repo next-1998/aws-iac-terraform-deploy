@@ -1,6 +1,7 @@
 ############################################################
 # 캐시 서브넷: 용도 태그(Use-cache) 서브넷을 찾고, 없으면 자기 서브넷 + AZ별 라우트 테이블
-#   인터넷 경로 없음. 사내망 대역 → TGW, peering 대역 → peering (사내망에서 캐시에 접속할 때 돌아가는 경로)
+#   자기 서브넷은 내부 대역(100.64) 고정 칸이라 VPC 안에서만 접근 → 경로는 local만 (인터넷·사내망·peering 경로 없음)
+#   사내망·peering에서 접근해야 하면 cache_placement = "routable" + routable 대역 Use-cache 태그 서브넷 (01-network purpose_subnets)
 ############################################################
 module "subnet_use" {
   source = "../../../aws-iac-terraform-module/module/_subnet_use_lookup"
@@ -44,28 +45,6 @@ module "rt" {
   site          = local.site
   stack         = var.name
   key_target    = each.value.key
-}
-
-module "rt_corp" {
-  source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
-  for_each = local.corp_routes ? local.own_subnets : {}
-
-  vpc_rt_id        = module.rt[each.key].vpc_rt.id
-  route_cidr_block = local.routing.corp_cidrs
-  route_type       = "transit_gateway"
-  route            = { transit_gateway_id = local.routing.tgw_id }
-}
-
-module "rt_peering" {
-  source = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
-  for_each = {
-    for pair in setproduct(keys(local.own_subnets), keys(local.routing.peerings)) : "${pair[0]}_${pair[1]}" => { az = pair[0], peering = pair[1] }
-  }
-
-  vpc_rt_id        = module.rt[each.value.az].vpc_rt.id
-  route_cidr_block = local.routing.peerings[each.value.peering].cidrs
-  route_type       = "vpc_peering_connection"
-  route            = { vpc_peering_connection_id = local.routing.peerings[each.value.peering].peering_connection_id }
 }
 
 module "rt_association" {

@@ -49,14 +49,11 @@ output "placement_message" {
 # DB 서브넷이 AZ마다 있는지: 태그 Use-db 서브넷도, 자기 서브넷 칸(v1 DB 칸·내부 대역)도 없으면 03-database가 막음
 locals {
   db_missing_azs = [for az in local.azs : az if !contains(keys(local.db_subnet_ids), az)]
-  # 지금의 EKS 내부 배치(eks_placement = internal)는 내부 대역을 AZ별로 통째로 써서 내부 대역 자동 칸과 겹침
-  db_eks_conflict = !local.use_shared && try(local.subnets.eks_placement, null) == "internal" && anytrue([for k, s in local.standard_subnets : can(cidrsubnet(s.cidr, 0, 0)) && startswith(s.cidr, "100.64.")])
 }
 
 output "subnet_issues" {
   description = "DB 서브넷 문제 (없으면 빈 목록). 03-database가 plan에서 막음"
   value = concat(
     length(local.db_missing_azs) > 0 ? ["DB 서브넷이 없는 AZ가 있습니다 (${join(", ", local.db_missing_azs)}): 태그 Use-db = true (Tier = private) 서브넷이 없고, VPC에 내부 대역(01-network vpc_cidrs의 100.64.0.0/16 internal)도 없습니다. 01-network에서 Use-db 태그 서브넷(purpose_subnets)을 만들거나 내부 대역을 추가하세요."] : [],
-    local.db_eks_conflict ? ["01-network eks_placement = \"internal\"은 내부 대역 전체를 써서 DB 자동 서브넷(내부 대역 고정 칸)과 겹칩니다. Use-db 태그 서브넷을 쓰거나 eks_placement를 바꾸세요 (EKS는 이후 내부 대역 EKS 칸으로 옮길 예정)."] : [],
   )
 }

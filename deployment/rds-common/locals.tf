@@ -43,4 +43,9 @@ locals {
 
   # 사내망 경로: DB 관리 도구 등 사내망에서 접속할 때 돌아가는 경로 (TGW)
   corp_routes = local.routing.has_tgw && length(local.routing.corp_cidrs) > 0
+
+  # AZ의 DB 서브넷이 모두 내부 대역(100.64.0.0/16)이면 사내망·peering 대역은 같은 AZ private NAT로 (100.64는 사내망에서 돌아올 수 없음)
+  #   routable 대역이면 사내망 → TGW, peering → peering (기존)
+  rt_internal = { for az in local.rt_azs : az => alltrue([for k, s in local.all_subnets : tonumber(split("/", s.cidr)[1]) >= 16 && cidrsubnet(format("%s/16", cidrhost(s.cidr, 0)), 0, 0) == "100.64.0.0/16" if s.az == az]) }
+  via_nat     = { for az, i in local.rt_internal : az => i && local.routing.has_private_nat }
 }

@@ -51,16 +51,6 @@ variable "prefix_lists" {
   default = {}
 }
 
-variable "eks_placement" {
-  type    = string
-  default = null
-}
-
-variable "eks_subnet" {
-  type    = number
-  default = 23
-}
-
 variable "manual_subnets" {
   type = list(object({
     name    = string

@@ -127,20 +127,16 @@ run "az_count_1" {
 }
 
 ############################################################
-# EKS 배치
+# 큰 대역 · 내부 대역 (EKS 서브넷은 04-eks가 정함: 01-network는 EKS 칸을 따로 잡지 않음)
 ############################################################
-run "eks_routable" {
+run "big_block_spare" {
+  # AZ 블록 /22: 앞쪽 절반의 첫 /24 = 표준 배치, 나머지(앞쪽 /24 + 뒤쪽 /23)는 예비
   command = apply
   variables {
-    vpc_cidrs     = [{ cidr = "10.227.0.0/21", role = "routable" }]
-    eks_placement = "routable"
+    vpc_cidrs = [{ cidr = "10.227.0.0/21", role = "routable" }]
   }
   assert {
-    condition     = jsonencode(output.eks_cidrs) == jsonencode({ "ap-northeast-2a" = "10.227.2.0/23", "ap-northeast-2b" = "10.227.6.0/23" })
-    error_message = "eks: ${jsonencode(output.eks_cidrs)}"
-  }
-  assert {
-    condition     = jsonencode(output.sizing.per_az["ap-northeast-2a"].spare) == jsonencode(["10.227.0.112/28", "10.227.1.0/24"])
+    condition     = jsonencode(output.sizing.per_az["ap-northeast-2a"].spare) == jsonencode(["10.227.0.112/28", "10.227.1.0/24", "10.227.2.0/23"])
     error_message = "spare: ${jsonencode(output.sizing.per_az["ap-northeast-2a"].spare)}"
   }
   assert {
@@ -149,14 +145,11 @@ run "eks_routable" {
   }
 }
 
-run "eks_internal" {
+run "internal_private_nat" {
+  # 내부 대역을 넣으면 VPC에 연결 + AZ별 private NAT (TGW가 있을 때)
   command = apply
   variables {
-    eks_placement = "internal"
-  }
-  assert {
-    condition     = jsonencode(output.eks_cidrs) == jsonencode({ "ap-northeast-2a" = "100.64.0.0/17", "ap-northeast-2b" = "100.64.128.0/17" })
-    error_message = "eks: ${jsonencode(output.eks_cidrs)}"
+    vpc_cidrs = [{ cidr = "10.227.0.0/23", role = "routable" }, { cidr = "100.64.0.0/16", role = "internal" }]
   }
   assert {
     condition     = contains(output.vpc_cidrs, "100.64.0.0/16") && length(distinct(values(output.private_nat_ids))) == 2
@@ -167,8 +160,8 @@ run "eks_internal" {
 run "nat_single" {
   command = apply
   variables {
-    eks_placement = "internal"
-    nat_per_az    = false
+    vpc_cidrs  = [{ cidr = "10.227.0.0/23", role = "routable" }, { cidr = "100.64.0.0/16", role = "internal" }]
+    nat_per_az = false
   }
   assert {
     condition     = length(distinct(values(output.private_nat_ids))) == 1 && length(keys(output.private_nat_ids)) == 2
@@ -350,17 +343,18 @@ run "reject_small_routable" {
   expect_failures = [output.input_checks]
 }
 
-run "reject_eks_routable_too_small" {
+run "reject_bad_eks_purpose_use" {
+  # use의 eks-<노드그룹>은 04-eks 노드그룹 키 규칙(소문자로 시작, 소문자·숫자 10자)
   command = plan
   module { source = "../deployment/network-base" }
   variables {
-    site          = "simple"
-    vpc_name      = "simple-vpc"
-    name_prefix   = "hw-iac-dev-an2"
-    vpc_cidrs     = [{ cidr = "10.227.0.0/23", role = "routable" }]
-    eks_placement = "routable"
+    site            = "simple"
+    vpc_name        = "simple-vpc"
+    name_prefix     = "hw-iac-dev-an2"
+    vpc_cidrs       = [{ cidr = "10.227.0.0/23", role = "routable" }]
+    purpose_subnets = { eksapp = { cidrs = { a = "10.227.0.112/28", b = "10.227.1.112/28" }, use = ["eks-App"] } }
   }
-  expect_failures = [output.input_checks]
+  expect_failures = [var.purpose_subnets]
 }
 
 run "reject_manual_outside_spare" {

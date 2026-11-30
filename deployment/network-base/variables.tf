@@ -35,7 +35,7 @@ variable "layout_version" {
 #              표준 배치(AZ 분할, 서브넷)는 첫 번째 routable 대역으로만 계산합니다.
 #              두 번째 이후 routable 대역은 확장용입니다 (수동 서브넷).
 #   internal : VPC 안에서만 쓰는 대역. 100.64.0.0/16만 허용.
-#              eks_placement = "internal"이면 자동으로 추가되므로 직접 넣지 않아도 됩니다.
+#              EKS·DB·EFS·캐시·EC2 자동 서브넷(내부 대역 고정 칸)을 쓰려면 이 대역을 넣습니다.
 #
 # 주의
 #   - 첫 번째 대역은 바꿀 수 없습니다 (AWS VPC primary).
@@ -159,31 +159,6 @@ variable "prefix_lists" {
 }
 
 ############################################################
-# EKS 배치 (서브넷은 04-eks의 eks-common이 만듭니다. 여기서는 CIDR만 계산)
-############################################################
-variable "eks_placement" {
-  description = "EKS 서브넷 위치. null(EKS 없음) / routable / internal"
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.eks_placement == null || contains(["routable", "internal"], coalesce(var.eks_placement, "routable"))
-    error_message = "eks_placement는 null, routable, internal 중 하나여야 합니다."
-  }
-}
-
-variable "eks_subnet" {
-  description = "eks_placement = routable일 때 AZ별 EKS 서브넷 크기 (prefix 길이). 23 이하(= /23 이상)"
-  type        = number
-  default     = 23
-
-  validation {
-    condition     = var.eks_subnet >= 16 && var.eks_subnet <= 23
-    error_message = "eks_subnet은 16~23이어야 합니다 (EKS는 AZ마다 /23 이상 필요)."
-  }
-}
-
-############################################################
 # 수동 서브넷 (예비 공간 또는 추가 routable 대역에만)
 #   서브넷 생성은 purpose에 해당하는 <유형>-common이 담당합니다.
 ############################################################
@@ -287,7 +262,7 @@ variable "subnet_cidrs" {
     서브넷 CIDR 직접 입력 (고객 네트워크 설계서 값). null(기본)이면 layout_version 배치 규칙으로 계산
       용도 → { AZ 끝 글자 → CIDR }. 넣으면 배치 규칙을 쓰지 않고 이 값만 씀 (manual_subnets 대신 여기에)
       01-network가 만드는 서브넷만: edge, vpce, transit (+ enable_public이면 public). 모두 필수
-      ec2·db·efs·eks 서브넷 CIDR은 그 서브넷을 만드는 단계의 tfvars에 (03-compute, 03-database, 02-efs, 04-eks)
+      ec2·db·efs 서브넷 CIDR은 그 서브넷을 만드는 단계의 tfvars에 (03-compute, 03-database, 02-efs). EKS 노드 서브넷은 purpose_subnets (use = eks-<노드그룹>) 또는 내부 대역 자동
       예) { edge = { a = "10.10.0.0/27", c = "10.10.0.32/27" }, vpce = { … }, transit = { … } }
     검사: VPC 대역(vpc_cidrs) 안, 서로·용도 지정 서브넷과 겹침 없음, 모든 AZ에 하나씩, 크기(/16~/28, edge는 ALB 때문에 /27 이상)
   EOT
@@ -308,10 +283,11 @@ variable "purpose_subnets" {
   description = <<-EOT
     용도 지정 서브넷 (선택): 여러 종류의 리소스가 함께 쓰는 서브넷을 01-network에서 미리 만듦
       이름 → { cidrs = { AZ 끝 글자 → CIDR }, use = [이 서브넷에 둘 종류] }
-      use: ec2, db, efs, cache, alb, nlb (Tier = private). 서브넷 태그 Use-<종류> = true. ec2가 있으면 NAT(enable_public)·S3 게이트웨이 경로도 붙임
+      use: ec2, db, efs, cache, alb, nlb, eks-<노드그룹> (Tier = private). 서브넷 태그 Use-<종류> = true. ec2·eks-*가 있으면 NAT(enable_public)·S3 게이트웨이 경로도 붙임
+           eks-<노드그룹>: 04-eks 그 노드그룹을 이 서브넷에 둠 (EKS를 routable 대역에 둘 때. AZ마다 /23 이상 권장)
       access: 이 서브넷에서 접근할 종류 (db, efs, cache) → 태그 Access-<종류> = true (DB·EFS가 SG 기본 허용에 넣음)
       그 종류를 받는 용도 지정 서브넷이 없으면 각 단계(03-database 등)가 자기 서브넷을 만듦
-      라우팅: 사내망 → TGW, peering 대역 → peering (인터넷 경로 없음)
+      라우팅: 사내망 → TGW, peering 대역 → peering (내부 대역 서브넷이면 둘 다 같은 AZ private NAT)
     예) { data = { cidrs = { a = "10.10.2.0/26", c = "10.10.2.64/26" }, use = ["db", "efs", "cache"] } }
       → <접두어>-sbn-data-01-a, -c
   EOT
@@ -327,8 +303,8 @@ variable "purpose_subnets" {
     error_message = "purpose_subnets 이름은 소문자로 시작하는 소문자·숫자 12자 이하이고, 용도 이름(edge, vpce, transit, public, ec2, db, efs, cache, eks)은 쓸 수 없습니다 (각 단계 서브넷 이름과 겹침)."
   }
   validation {
-    condition     = alltrue([for n, s in var.purpose_subnets : length(s.use) > 0 && alltrue([for u in s.use : contains(["ec2", "db", "efs", "cache", "alb", "nlb"], u)]) && alltrue([for a in s.access : contains(["db", "efs", "cache"], a)])])
-    error_message = "purpose_subnets의 use는 ec2, db, efs, cache, alb, nlb 중 하나 이상이어야 하고, access는 db, efs, cache 중에서 고릅니다."
+    condition     = alltrue([for n, s in var.purpose_subnets : length(s.use) > 0 && alltrue([for u in s.use : contains(["ec2", "db", "efs", "cache", "alb", "nlb"], u) || can(regex("^eks-[a-z][a-z0-9]{0,9}$", u))]) && alltrue([for a in s.access : contains(["db", "efs", "cache"], a)])])
+    error_message = "purpose_subnets의 use는 ec2, db, efs, cache, alb, nlb, eks-<노드그룹> 중 하나 이상이어야 하고, access는 db, efs, cache 중에서 고릅니다."
   }
   validation {
     condition     = alltrue(flatten([for n, s in var.purpose_subnets : [for k, c in s.cidrs : can(cidrhost(c, 0)) && cidrsubnet(c, 0, 0) == c && tonumber(split("/", c)[1]) >= 16 && tonumber(split("/", c)[1]) <= 28]]))

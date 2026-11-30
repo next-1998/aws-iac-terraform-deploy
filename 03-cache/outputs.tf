@@ -19,10 +19,6 @@ output "cache_subnet_check" {
     error_message = "캐시 서브넷이 없는 AZ가 있습니다: ${join(", ", try(module.cache_common[0].missing_azs, []))}. 태그 Use-cache = true (Tier = private) 서브넷이 없고, VPC에 내부 대역(01-network vpc_cidrs의 100.64.0.0/16 internal)도 없습니다. 01-network에서 Use-cache 태그 서브넷(purpose_subnets)을 만들거나 내부 대역을 추가하세요."
   }
   precondition {
-    condition     = !local.any_cache || !try(module.cache_common[0].eks_conflict, false)
-    error_message = "01-network eks_placement = \"internal\"은 내부 대역 전체를 써서 캐시 자동 서브넷(내부 대역 고정 칸)과 겹칩니다. Use-cache 태그 서브넷을 쓰거나 eks_placement를 바꾸세요 (EKS는 이후 내부 대역 EKS 칸으로 옮길 예정)."
-  }
-  precondition {
     condition     = alltrue([for k, m in module.cache : m.settings.name_ok])
     error_message = "캐시 이름(<접두어>-cache-<키>-01)은 40자 이하, AUTH 토큰(같은 값)은 16자 이상이어야 합니다: ${join(", ", [for k, m in module.cache : m.settings.name if !m.settings.name_ok])}. 캐시 키 길이를 바꾸세요."
   }

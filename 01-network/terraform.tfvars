@@ -12,7 +12,7 @@
 #     VPC peering            상대 VPC 담당        peerings
 #     접근 허용 대역         고객 보안팀          prefix_lists (서버 접근제어, 관리자 PC 등)
 #     접근자 목록            고객 보안팀·PM       access_lists: admin(관리자), developer(개발자), project_adm(프로젝트 수행), project_dev(프로젝트 개발자) — project_* 는 운영 때 삭제. 처음에는 IP 0개, IP는 prefix_lists.csv에 같은 이름으로
-#   ★ EKS 사용·배치          고객 (서비스 계획)   eks_placement, eks_subnet
+#   ★ EKS 노드 위치          고객 (서비스 계획)   routable이면 purpose_subnets use = ["eks-<노드그룹>"] (AZ마다 /23 이상 권장), internal이면 vpc_cidrs에 100.64.0.0/16 (04-eks가 자동 칸)
 #     사용할 AWS 서비스      고객 (폐쇄망 필수)   interface_endpoints, gateway_endpoints
 #     도메인                 고객 DNS 담당        root_domain, resolver_rule_id (+ Resolver inbound 사전 요청)
 #     로그 보관 위치         고객 보안팀          enable_flow_logs, central_log_bucket_arn
@@ -34,8 +34,7 @@ layout_version = "v1"
 # ── VPC 대역 ──────────────────────────────────────────────────
 # 첫 번째는 routable(네트워크팀 할당, VPC primary). AZ별로 균등 분배됩니다.
 # 필요한 크기 (AZ 블록 /24 기준): AZ 1개 /24, 2개 /23, 3~4개 /22
-# EKS를 routable에 두면 AZ 블록 /22 이상 필요 (AZ 2개 /21)
-# internal(100.64.0.0/16)은 eks_placement = "internal"이면 자동 추가
+# internal(100.64.0.0/16): VPC 안에서만 쓰는 대역. EKS·DB·EFS·캐시·EC2 자동 서브넷(내부 대역 고정 칸)에 필요
 vpc_cidrs = [
   { cidr = "10.227.0.0/23", role = "routable" }, # ← 네트워크팀 할당 값으로 변경
 ]
@@ -99,15 +98,13 @@ access_lists = {
   project_dev = { max_entries = 5, operation = false } # 프로젝트 개발자 (운영 때 삭제)
 }
 
-# ── EKS 배치 (EKS를 쓸 때만) ──────────────────────────────────
-# null: EKS 없음 / "routable": AZ 블록 뒤쪽 절반 (eks_subnet 크기, /23 이상) / "internal": 100.64.0.0/16 균등 분배
-eks_placement = null
-eks_subnet    = 23
+# ── EKS 서브넷 ────────────────────────────────────────────────
+# 01-network에서 정하지 않음. 04-eks가 노드그룹마다: 태그 Use-eks-<노드그룹> 서브넷(purpose_subnets use = ["eks-<노드그룹>"]) → 없으면 내부 대역 EKS 칸 (vpc_cidrs에 internal 필요)
 
 # ── 서브넷 CIDR (VPC 대역은 여기, 서브넷 CIDR은 그 서브넷을 만드는 단계가 각자) ──
 # subnet_cidrs: 01-network가 만드는 서브넷(edge, vpce, transit, public)만. null(기본)이면 layout_version 규칙으로 계산
 #   (규칙 계산은 AZ 블록 /24 이상 필요: AZ 2개면 /23). 고객 설계서가 있으면 AZ 끝 글자 → CIDR로 그대로
-#   ec2 = 03-compute ec2_subnet_cidrs, db = 03-database db_subnet_cidrs, efs = 02-efs, eks = 04-eks (각 단계 tfvars)
+#   ec2 = 03-compute ec2_subnet_cidrs, db = 03-database db_subnet_cidrs, efs = 02-efs (각 단계 tfvars). EKS는 purpose_subnets 또는 내부 대역
 #   대역이 모자라면 vpc_cidrs에 secondary 추가 (VPC 안에서만 쓰는 리소스는 100.64.0.0/16 internal)
 subnet_cidrs = null
 # subnet_cidrs = {

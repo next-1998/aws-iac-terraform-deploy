@@ -2,8 +2,8 @@
 # DB 서브넷 + AZ별 라우트 테이블 + DB 서브넷 그룹
 #   CIDR은 01-network가 계산한 값을 그대로 씁니다 (배치 규칙은 network-base/layout.tf, db /27).
 #   DB는 인터넷 경로가 없습니다 (NAT 연결 안 함).
-#   사내망 대역 → TGW   (01-network tgw_id가 있을 때. 사내망에서 DB에 접속하는 응답 경로)
-#   peering 대역 → peering
+#   사내망 대역 → TGW   (01-network tgw_id가 있을 때. 사내망에서 DB에 접속하는 응답 경로). 내부 대역(100.64) DB 서브넷이면 같은 AZ private NAT
+#   peering 대역 → peering (내부 대역 DB 서브넷이면 private NAT)
 ############################################################
 
 module "subnet" {
@@ -40,12 +40,23 @@ module "rt" {
 
 module "rt_corp" {
   source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
-  for_each = local.corp_routes ? toset(local.rt_azs) : toset([])
+  for_each = local.corp_routes ? toset([for az in local.rt_azs : az if !local.rt_internal[az]]) : toset([])
 
   vpc_rt_id        = module.rt[each.key].vpc_rt.id
   route_cidr_block = local.routing.corp_cidrs
   route_type       = "transit_gateway"
   route            = { transit_gateway_id = local.routing.tgw_id }
+}
+
+# 내부 대역 DB 서브넷: 사내망 → private NAT (NAT가 routable IP로 바꿔 TGW로 보냄)
+module "rt_corp_nat" {
+  source   = "../../../aws-iac-terraform-module/module/network/aws-rt-workload/route"
+  for_each = length(local.routing.corp_cidrs) > 0 ? toset([for az in local.rt_azs : az if local.via_nat[az]]) : toset([])
+
+  vpc_rt_id        = module.rt[each.key].vpc_rt.id
+  route_cidr_block = local.routing.corp_cidrs
+  route_type       = "nat_gateway"
+  route            = { nat_gateway_id = local.routing.private_nat_ids[each.key] }
 }
 
 module "rt_peering" {
@@ -56,8 +67,11 @@ module "rt_peering" {
 
   vpc_rt_id        = module.rt[each.value.az].vpc_rt.id
   route_cidr_block = local.routing.peerings[each.value.peering].cidrs
-  route_type       = "vpc_peering_connection"
-  route            = { vpc_peering_connection_id = local.routing.peerings[each.value.peering].peering_connection_id }
+  route_type       = local.via_nat[each.value.az] ? "nat_gateway" : "vpc_peering_connection"
+  route = {
+    nat_gateway_id            = local.via_nat[each.value.az] ? local.routing.private_nat_ids[each.value.az] : ""
+    vpc_peering_connection_id = local.via_nat[each.value.az] ? "" : local.routing.peerings[each.value.peering].peering_connection_id
+  }
 }
 
 module "rt_association" {
