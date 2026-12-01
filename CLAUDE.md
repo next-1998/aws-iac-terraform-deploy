@@ -37,4 +37,20 @@ bash tests/nested_checks.sh
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
 - 2026-12-01: PC 간 작업 공유용 CLAUDE.md 추가 (코드 변경 없음). 새 PC에서는 두 repo를 같은 상위 폴더에 clone하고 `tf1.17-aws6_mgkim` 브랜치로 맞출 것.
 - 2026-11-30까지: 최근 작업은 04-eks 단계 추가(클러스터·노드그룹·애드온), 내부 서브넷 private NAT 라우팅.
-- 다음 할 일: 05-pod (애드온, Helm, 워크로드) — README상 "예정".
+- 04-eks 주요 결정 (실계정 검증 완료, 2026-11-30):
+  - 노드그룹은 launch template만 사용. custom AMI가 있으면 최우선, 없으면 클러스터 버전의 최신 EKS 최적화 AMI. IMDS hop limit 기본 2.
+  - 애드온은 `04-eks/src/addons.csv`에서 선택하고, 애드온 설정 JSON은 tfvars `eks_addon_configs`에 둔다. 설정 병합 순서: 코드 기본값 < tfvars < 코드 강제값.
+  - adot는 선택. ECR Public 이미지라 폐쇄망(`enable_public=false`)에서는 plan 단계에서 차단.
+  - cloudwatch-observability의 Application Signals는 기본 off (모든 pod에 agent를 자동 주입하므로). 사이트가 tfvars로 켤 수 있음.
+  - community 애드온(fluent-bit, external-dns)은 애드온 쪽 Pod Identity 파라미터를 거부하므로 `aws_eks_pod_identity_association`을 별도로 먼저 만든다.
+  - 컨테이너 로그: fluent-bit → CloudWatch Logs (namespace별 `/pod/<ns>`, `/pod/_others`, `/node`).
+    - OpenSearch 연결은 D 방식(CloudWatch Logs subscription → Firehose → OpenSearch)으로 한다.
+    - Lambda 없이 D가 안 되면 D'(fluent-bit 2차 output → Firehose)로 바꾼다.
+  - internal(100.64) 서브넷이 사내망·peering으로 나갈 때는 같은 AZ의 private NAT를 거친다. EFS·캐시 자체 서브넷은 local 경로만 둔다 (외부에서 써야 하면 routable 네트워크를 쓴다).
+- 다음 할 일 (순서대로):
+  1. 03-opensearch 단계 설계·구현 (새 단계, 04-eks 다음, 05-pod 앞)
+  2. 04-eks에 OpenSearch 로그 연결 (D 방식 검증, 안 되면 D')
+  3. 05-pod: 기본 StorageClass(현재 클러스터에 없음), Helm(LB Controller 등), 워크로드. 애드온은 이미 04-eks에 있음.
+  - 기타:
+    - 테스트 계정 정리 스크립트 수정. AWS Backup의 EKS 복구 지점은 부모(composite)를 지우기 전에 하위 복구 지점부터 지워야 한다.
+    - NAT 경로(internal → private NAT) 실계정 검증. TGW가 있는 환경이 필요하다.
