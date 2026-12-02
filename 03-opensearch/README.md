@@ -117,7 +117,9 @@ homenic에서 가져오지 않는 것:
 
 발견한 것:
 
-- ⚠️ **vpce 서브넷 IP 부족**: OpenSearch endpoint ENI도 01-network VPC endpoint 서브넷의 IP를 AZ마다 1개 씀. 테스트 환경은 vpce `/28`(11개)에 interface endpoint 11개라 남은 IP가 0 → `ConflictException ... Insufficient free addresses`. 01-network의 용량 검사(`interface_endpoints ≤ vpce 용량`)는 OpenSearch endpoint를 세지 않아 plan을 통과함 → **보완 필요** (용량 검사에 OpenSearch 몫을 더하는 방안)
+- ⚠️ **vpce 서브넷 IP 부족**: OpenSearch endpoint ENI도 01-network VPC endpoint 서브넷의 IP를 AZ마다 1개 씀. 테스트 환경은 vpce `/28`(11개)에 interface endpoint 11개라 남은 IP가 0 → `ConflictException ... Insufficient free addresses`. 01-network의 용량 검사(`interface_endpoints ≤ vpce 용량`)는 OpenSearch endpoint를 세지 않아 plan을 통과함 → **보완함**:
+  - 01-network `vpce_reserved_ips`(03-opensearch를 쓰면 1)를 용량 검사에 더한다 (`interface_endpoints + vpce_reserved_ips ≤ vpce 용량`).
+  - 03-opensearch도 01-network 계약 `endpoints.vpce_capacity`로 남은 자리를 확인해, 없으면 plan에서 막는다.
 - 문서 거부 20건 (AOSS 지표 `IngestionDocumentErrors`): fluent-bit 오류 로그에는 없음. 재시작 때 재전송한 중복으로 추정, 미확정. 앱 로그가 많아지면 JSON 필드 형식 충돌이 생길 수 있음 → `Merge_Log_Key`로 하위 필드에 넣는 방안 검토
 - EKS 관리 서버(eksadm) 도구(kubectl 등)는 00-bootstrap tools 버킷에 미리 올려 둬야 설치됨 (새 계정은 비어 있음)
 
