@@ -50,6 +50,13 @@ bash tests/nested_checks.sh
   - **그 뒤 `vpce_capacity_counts_reserved_ips`(막혀야 하는 run)가 막히지 않음** ("expected to fail but did not"). 처음 통과는 Flow Logs 검사 때문이었음. 즉 **수동 `subnet_cidrs`(/28 vpce)에서 vpce 용량 검사(`checks.tf` vpce_capacity)가 동작하지 않는 것으로 보임**. 의심: `local.subnet_cidrs["vpce"]`(수동 모드는 `local.manual_cidrs`, layout.tf:158)의 키·모양이 `vpce_capacity` 계산식(`for az, c in try(local.subnet_cidrs["vpce"], {})`, checks.tf:121)과 맞지 않아 빈 값 → 용량 1000. 테스트 환경(/28 수동)이 plan을 통과하고 apply에서 실패한 것도 이 때문일 수 있음 (기존 버그 가능성)
   - 할 일: (1) `manual_cidrs` 모양 확인 후 `vpce_capacity` 계산 수정 (2) `tests/`에서 두 vpce run 재실행 (임시로 run만 뽑은 파일 + `terraform test -filter=<파일>`, `tests/`에서 init 필요) (3) 통과하면 `01-network/` 테스트 6개도 실행 (4) 03-opensearch README 10장 "보완 필요" → "`vpce_reserved_ips`로 보완함" 갱신
   - test-iac 서버는 중지 상태 (콘솔에서 켜야 함). 이 PC에는 AWS 자격 증명 없음
+  - 테스트 실행 방법 (모두 mock, AWS 접속 없음. **Terraform 1.17 이상 필요**, 이 리포는 `required_version >= 1.17`)
+    - test-iac 서버(켜져 있으면): `ssh test-iac` → `~/iac/aws-iac-terraform-deploy/<폴더>`에서 `terraform init -backend=false && terraform test`
+    - 로컬: Terraform 1.17을 받아 쓰기 (공식 배포본 `releases.hashicorp.com/terraform/1.17.2/`, SHA256SUMS로 확인). 이전 세션은 임시 폴더에 받아 썼으므로 남아 있지 않을 수 있음
+    - `tests/site.tftest.hcl`은 run 77개라 로컬(Windows)에서 약 20~30분. 특정 run만 보려면 그 run들을 임시 `.tftest.hcl` 파일로 뽑아 `terraform test -filter=<파일>` (끝나면 임시 파일 삭제)
+    - 이번 변경과 관련된 테스트: `tests/`(network-base, vpce run 2개), `01-network/`(6개), `03-opensearch/`(8개, 통과함)
+  - 관련 코드 위치: `deployment/network-base/variables.tf`(`vpce_reserved_ips`), `checks.tf`(용량 검사 precondition, `vpce_capacity` local), `layout.tf`(`manual_cidrs`, `subnet_cidrs`), `outputs.tf`(계약 `endpoints.vpce_capacity`), `03-opensearch/main.tf`(`vpce_room_ok`)
+  - 사용자 선호: 진행 상황을 자주 공유, 작업 마칠 때 "작업 현황 갱신하고 push", 서버 반영은 "서버에 pull"
 - 2026-12-02 (vpce 용량 보완, **전체 회귀 테스트 미완료**): 01-network `vpce_reserved_ips`(기본 0, 03-opensearch를 쓰면 1) 추가 → 용량 검사 `interface_endpoints + vpce_reserved_ips ≤ vpce 용량`. 계약 `endpoints.vpce_capacity`·`vpce_reserved_ips` 추가. 03-opensearch는 `vpce_capacity - interface 수 ≥ 1`이 아니면 plan에서 막음 (옛 계약은 검사 생략).
   - 테스트: 03-opensearch 8개 통과 (새 2개 포함). `tests/site.tftest.hcl`에 새 run 2개(`vpce_capacity_counts_reserved_ips`, `vpce_capacity_fits_without_reserved`) 추가했으나 **전체 77개 실행 중 네트워크 종료로 결과 미확인 (13개까지 통과)** → 다음에 `tests/`와 `01-network/` 테스트를 끝까지 돌려 확인할 것 (Terraform 1.17 필요: test-iac 서버 또는 로컬 1.17)
   - 남은 문서 작업: 03-opensearch README 10장 "보완 필요"를 "보완함(vpce_reserved_ips)"으로 갱신
@@ -101,8 +108,8 @@ bash tests/nested_checks.sh
     - Lambda 없이 D가 안 되면 D'(fluent-bit 2차 output → Firehose)로 바꾼다.
   - internal(100.64) 서브넷이 사내망·peering으로 나갈 때는 같은 AZ의 private NAT를 거친다. EFS·캐시 자체 서브넷은 local 경로만 둔다 (외부에서 써야 하면 routable 네트워크를 쓴다).
 - 다음 할 일 (순서대로):
-  1. vpce 서브넷 용량 보완 (OpenSearch endpoint 몫을 01-network 용량 검사에 포함 등) — 사용자 결정 후
-  2. (선택) Dashboards 브라우저 접속 확인, fluent-bit `Merge_Log_Key` 검토
+  1. **vpce 용량 검사 마무리 (진행 중, 맨 위 "인수인계" 참고)**: `vpce_reserved_ips`는 추가·push 완료. 수동 `subnet_cidrs`에서 용량 검사가 안 걸리는 원인 찾아 수정 → `tests/` vpce run 2개 + `01-network/` 테스트 통과 확인 → 03-opensearch README 10장 갱신 → push
+  2. (선택) Dashboards 브라우저 접속 확인 (03-opensearch README 10장 절차), fluent-bit `Merge_Log_Key` 검토 (문서 거부 20건 원인 미확정)
   3. 05-pod: 기본 StorageClass(현재 클러스터에 없음), Helm(LB Controller 등), 워크로드. 애드온은 이미 04-eks에 있음.
   - 기타:
     - 테스트 계정 정리 스크립트 수정. AWS Backup의 EKS 복구 지점은 부모(composite)를 지우기 전에 하위 복구 지점부터 지워야 한다.
