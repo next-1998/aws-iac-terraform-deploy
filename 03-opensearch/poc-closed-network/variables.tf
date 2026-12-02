@@ -37,6 +37,17 @@ variable "aoss_endpoint_type" {
   }
 }
 
+variable "test_cwlogs" {
+  description = <<-EOT
+    D 방식(CloudWatch Logs 구독 → Firehose → OpenSearch) 테스트 여부.
+    2026-12-02 PoC 결과: Firehose가 OpenSearch(Serverless) 목적지에서 Decompression을 지원하지 않아 생성 실패
+      "DecompressionProcessor is currently only supported for destination type S3, Splunk and Snowflake"
+    → Lambda 없이는 D 불가. 기본 false (재확인할 때만 true)
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "admin_principal_arns" {
   description = "결과를 콘솔·Dashboards에서 직접 볼 IAM 역할 ARN (선택). data access policy에 추가"
   type        = list(string)

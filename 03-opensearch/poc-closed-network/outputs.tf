@@ -15,6 +15,10 @@ output "client_instance_id" {
   value       = aws_instance.client.id
 }
 
+output "test_cwlogs" {
+  value = var.test_cwlogs
+}
+
 output "backup_bucket" {
   value = aws_s3_bucket.backup.id
 }

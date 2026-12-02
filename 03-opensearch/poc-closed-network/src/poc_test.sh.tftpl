@@ -34,6 +34,7 @@ aws firehose put-record --region "$REGION" --delivery-stream-name "$STREAM_DIREC
 {\"@timestamp\":\"$NOW\",\"run\":\"$RUN_ID\",\"msg\":\"direct-agg-2\"}" \
   && echo "RESULT firehose_put_agg=OK" || echo "RESULT firehose_put_agg=FAIL"
 
+%{ if test_cwlogs ~}
 echo; echo "== 3. CloudWatch Logs에 넣기 (D 방식 경로: 구독 필터 → Firehose cwlogs)"
 STREAM="poc-$RUN_ID"
 aws logs create-log-stream --region "$REGION" --log-group-name "$LOG_GROUP" --log-stream-name "$STREAM"
@@ -41,6 +42,11 @@ TS=$(($(date +%s) * 1000))
 aws logs put-log-events --region "$REGION" --log-group-name "$LOG_GROUP" --log-stream-name "$STREAM" \
   --log-events "[{\"timestamp\":$TS,\"message\":\"{\\\"@timestamp\\\":\\\"$NOW\\\",\\\"run\\\":\\\"$RUN_ID\\\",\\\"msg\\\":\\\"cwlogs-1\\\"}\"},{\"timestamp\":$TS,\"message\":\"{\\\"@timestamp\\\":\\\"$NOW\\\",\\\"run\\\":\\\"$RUN_ID\\\",\\\"msg\\\":\\\"cwlogs-2\\\"}\"}]" \
   > /dev/null && echo "RESULT cwlogs_put=OK" || echo "RESULT cwlogs_put=FAIL"
+INDEXES="$INDEX_DIRECT $INDEX_CWLOGS"
+%{ else ~}
+echo; echo "== 3. D 방식 건너뜀 (test_cwlogs = false)"
+INDEXES="$INDEX_DIRECT"
+%{ endif ~}
 
 echo; echo "== 4. 전달 대기 (버퍼 60초 + 전달) 240초"
 sleep 240
@@ -59,7 +65,7 @@ query() {
     -d "{\"query\":{\"match\":{\"run\":\"$RUN_ID\"}}}"
 }
 
-for IDX in "$INDEX_DIRECT" "$INDEX_CWLOGS"; do
+for IDX in $INDEXES; do
   echo; echo "== 5. 조회: $IDX"
   OUT=$(query "$IDX")
   echo "$OUT" | head -c 3000; echo

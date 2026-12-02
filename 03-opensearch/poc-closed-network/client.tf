@@ -71,6 +71,7 @@ resource "aws_instance" "client" {
     log_group     = aws_cloudwatch_log_group.app.name
     index_direct  = local.index_direct
     index_cwlogs  = local.index_cwlogs
+    test_cwlogs   = var.test_cwlogs
   })
   user_data_replace_on_change = true
 

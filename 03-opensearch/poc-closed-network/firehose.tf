@@ -64,10 +64,10 @@ resource "aws_iam_role_policy" "firehose" {
 
 # ── 스트림 ───────────────────────────────────────────────────────
 locals {
-  streams = {
-    direct = { index = local.index_direct, backup = "AllDocuments", cwlogs = false }
-    cwlogs = { index = local.index_cwlogs, backup = "FailedDocumentsOnly", cwlogs = true }
-  }
+  streams = merge(
+    { direct = { index = local.index_direct, backup = "AllDocuments", cwlogs = false } },
+    var.test_cwlogs ? { cwlogs = { index = local.index_cwlogs, backup = "FailedDocumentsOnly", cwlogs = true } } : {},
+  )
 }
 
 resource "aws_kinesis_firehose_delivery_stream" "this" {
@@ -135,6 +135,8 @@ resource "aws_cloudwatch_log_group" "app" {
 }
 
 resource "aws_iam_role" "cwlogs" {
+  count = var.test_cwlogs ? 1 : 0
+
   name = "${var.name}-role-cwlogssub"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -148,8 +150,10 @@ resource "aws_iam_role" "cwlogs" {
 }
 
 resource "aws_iam_role_policy" "cwlogs" {
+  count = var.test_cwlogs ? 1 : 0
+
   name = "put-firehose"
-  role = aws_iam_role.cwlogs.id
+  role = aws_iam_role.cwlogs[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -161,11 +165,13 @@ resource "aws_iam_role_policy" "cwlogs" {
 }
 
 resource "aws_cloudwatch_log_subscription_filter" "app" {
+  count = var.test_cwlogs ? 1 : 0
+
   name            = "${var.name}-to-opensearch"
   log_group_name  = aws_cloudwatch_log_group.app.name
   filter_pattern  = ""
   destination_arn = aws_kinesis_firehose_delivery_stream.this["cwlogs"].arn
-  role_arn        = aws_iam_role.cwlogs.arn
+  role_arn        = aws_iam_role.cwlogs[0].arn
 
   depends_on = [aws_iam_role_policy.cwlogs]
 }
