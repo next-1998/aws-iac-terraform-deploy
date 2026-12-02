@@ -45,6 +45,12 @@ bash tests/nested_checks.sh
 
 ## 작업 현황
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
+- 2026-12-02 (구현): **03-opensearch 구현 완료, 실계정 apply 검증 전.**
+  - module repo: `module/analytics/aws-opensearchserverless-workload/` collection·security-policy·access-policy·lifecycle-policy·vpc-endpoint (+ README, TAGGING.md `aoss:collection`)
+  - deploy: `03-opensearch/` + `deployment/opensearch-core/`, 04-eks(`eks_logs_to_opensearch`, `eks_opensearch_namespaces`, fluent-bit opensearch 출력, fluentbit 역할 `aoss:APIAccessAll`, `04-eks/opensearch.tf` data access 정책), 모든 단계 `common_variables.tf`에 `central_kms_key_arns.opensearch`, NAMING.md·README.md
+  - **설계 변경**: OpenSearch VPC endpoint를 01-network VPC endpoint 서브넷·공용 SG(`endpoints.vpce_sg_id`, VPC 대역 → 443)에 둠 → 새 서브넷·SG·`Use/Access-opensearch` 태그·내부 대역 칸·01-network/03-compute 변경 모두 불필요. 접근 제어는 IAM + data access 정책. 노드는 EKS 클러스터 SG(아웃바운드 전체)로 나감
+  - 이름 32자 한도: 03-opensearch 루트가 먼저 계산해 넘으면 리소스를 만들지 않고 output precondition으로 막음 (모듈 변수 검사는 문자 형식만)
+  - 검증: test-iac 서버(Terraform 1.17)에서 03-opensearch 테스트 6개, 04-eks 테스트 15개(기존 13 + 새 2) 통과, 나머지 단계 validate 통과. 서버 `~/wip/`은 검사용 복사본 (git 아님)
 - 2026-12-02 (PoC 후): 폐쇄망 PoC를 test-iac 서버(`ssh test-iac`, ec2-user, Terraform 1.17, 역할 role-terraform-iac)에서 실행하고 destroy 완료 (잔여 리소스 0 확인). 결과는 `03-opensearch/poc-closed-network/README.md` 맨 위.
   - **OpenSearch Serverless 확정**: 폐쇄 VPC에서 Firehose → 비공개 컬렉션 전달 성공, 정책 모두 AWS API.
   - **D 방식 불가** (Firehose Decompression이 OpenSearch 목적지 미지원) → OpenSearch 경로는 fluent-bit → Firehose (D').
@@ -78,10 +84,9 @@ bash tests/nested_checks.sh
     - Lambda 없이 D가 안 되면 D'(fluent-bit 2차 output → Firehose)로 바꾼다.
   - internal(100.64) 서브넷이 사내망·peering으로 나갈 때는 같은 AZ의 private NAT를 거친다. EFS·캐시 자체 서브넷은 local 경로만 둔다 (외부에서 써야 하면 routable 네트워크를 쓴다).
 - 다음 할 일 (순서대로):
-  1. 구현 시작 여부 사용자 확인 (기본값은 `03-opensearch/README.md` 7장 제안값으로 구현, 사이트별 변경 가능)
-  2. 구현: module repo `module/analytics/aws-opensearchserverless-workload/*` → 03-opensearch → 04-eks (fluent-bit opensearch 출력, 자체 data access 정책) → 01-network·03-compute 허용 목록, NAMING.md
-  3. 테스트 클러스터에서 확인 (README 9장): fluent-bit `aoss` 적재, 출력 독립성, 폐쇄망 Dashboards 로그인
-  4. 05-pod: 기본 StorageClass(현재 클러스터에 없음), Helm(LB Controller 등), 워크로드. 애드온은 이미 04-eks에 있음.
+  1. 실계정 검증 (테스트 계정, 03-opensearch/README.md 9장): 03-opensearch apply → 04-eks `eks_logs_to_opensearch = true` apply → fluent-bit `aoss` 적재 확인, OpenSearch 막혔을 때 CloudWatch 출력 독립성, 폐쇄망 Dashboards 로그인. 특히 EKS community fluent-bit 애드온 이미지의 opensearch 출력이 `AWS_Service_Name aoss`를 지원하는지가 핵심
+  2. 검증 결과 반영 후 03-opensearch README "상태" 갱신
+  3. 05-pod: 기본 StorageClass(현재 클러스터에 없음), Helm(LB Controller 등), 워크로드. 애드온은 이미 04-eks에 있음.
   - 기타:
     - 테스트 계정 정리 스크립트 수정. AWS Backup의 EKS 복구 지점은 부모(composite)를 지우기 전에 하위 복구 지점부터 지워야 한다.
     - NAT 경로(internal → private NAT) 실계정 검증. TGW가 있는 환경이 필요하다.

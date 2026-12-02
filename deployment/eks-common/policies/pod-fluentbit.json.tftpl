@@ -6,6 +6,12 @@
       "Effect": "Allow",
       "Action": ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"],
       "Resource": ${log_group_arns}
-    }
+    }%{ if opensearch_arn != "-" },
+    {
+      "Sid": "WriteOpenSearch",
+      "Effect": "Allow",
+      "Action": ["aoss:APIAccessAll"],
+      "Resource": "${opensearch_arn}"
+    }%{ endif }
   ]
 }

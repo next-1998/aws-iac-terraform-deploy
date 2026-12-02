@@ -90,6 +90,12 @@ variable "common_tags" {
   default = {}
 }
 
+variable "opensearch_arn" {
+  description = "fluent-bit가 쓸 OpenSearch Serverless 컬렉션 ARN (04-eks eks_logs_to_opensearch). null이면 권한 없음"
+  type        = string
+  default     = null
+}
+
 variable "pod_roles" {
   description = <<-EOT
     Pod Identity 역할 (키 → 설정). 이름 <np>-role-pod<키>-01, 신뢰 정책 pods.eks.amazonaws.com

@@ -11,6 +11,7 @@
 #     IMDS hop limit         고객 보안팀          eks_node_groups.<키>.metadata_hop_limit (2 기본: Pod가 노드 역할 사용 가능 / 1: Pod Identity·IRSA로만)
 #     addon                  고객 (서비스·운영)   src/addons.csv (켜기·끄기·버전), addon 설정은 eks_addon_configs
 #     Pod 로그 namespace     고객 (서비스 담당)   eks_log_namespaces (namespace별 로그 그룹. 나머지는 _others)
+#     OpenSearch 전송        고객 (서비스·운영)   eks_logs_to_opensearch (기본 false. 켜려면 03-opensearch 먼저), eks_opensearch_namespaces (비우면 모든 Pod)
 #     클러스터 관리자        고객 보안팀          eks_cluster.admin_role_arns (Terraform 실행 역할·EKS 관리 서버는 자동)
 #     백업                   고객 운영팀          eks_cluster.backup_plans (AWS Backup: 클러스터 상태 + PV)
 #     암호화 키 (CMK)        고객 보안팀          central_kms_key_arns.eks (조직 중앙 키를 쓸지)
@@ -60,6 +61,11 @@ eks_node_groups = {}
 # ── 로그 ──────────────────────────────────────────────────────
 # Pod 로그 그룹 /<VPC>/eks/<클러스터>/pod/<namespace>. 목록에 없는 namespace는 /pod/_others
 eks_log_namespaces = []
+
+# Pod 로그를 OpenSearch(03-opensearch 컬렉션)에도 보냄 (선택). CloudWatch → S3 보관은 그대로
+#   인덱스 <클러스터 이름>-YYYY-MM-DD, 노드 로그는 보내지 않음. 03-opensearch를 먼저 배포해야 함
+eks_logs_to_opensearch    = false
+eks_opensearch_namespaces = [] # 비우면 모든 Pod 로그. 예: ["app", "batch"]
 
 # ── addon ─────────────────────────────────────────────────────
 # 켜기·끄기·버전은 src/addons.csv. 설정 JSON만 여기 (aws eks describe-addon-configuration 스키마)

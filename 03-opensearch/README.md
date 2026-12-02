@@ -1,6 +1,6 @@
-# 03-opensearch (설계 초안)
+# 03-opensearch
 
-> **상태**: 설계 초안. 코드 없음.
+> **상태**: 구현 완료 (mock 테스트 통과). **실계정 apply 검증 전**.
 > **형태**: OpenSearch **Serverless** · **전송**: fluent-bit → OpenSearch 직접 · **사용 여부**: 선택 (기본 끔)
 
 ## 1. 한눈에 보기
@@ -25,8 +25,8 @@ fluent-bit (Pod 로그) ──┤
 
 | 하고 싶은 것 | 설정 |
 |---|---|
-| OpenSearch를 쓰지 않음 (기본) | 03-opensearch 배포 안 함, 04-eks `eks_logs_to_opensearch = false` |
-| OpenSearch 사용 | 03-opensearch 배포 → 04-eks `eks_logs_to_opensearch = true` |
+| OpenSearch를 쓰지 않음 (기본) | `opensearch = null` (또는 배포 안 함), 04-eks `eks_logs_to_opensearch = false` |
+| OpenSearch 사용 | 03-opensearch `opensearch = { ... }` 배포 → 04-eks `eks_logs_to_opensearch = true` |
 | 일부 namespace만 보냄 | 04-eks `eks_opensearch_namespaces = ["app1", "app2"]` (비우면 모든 Pod 로그) |
 
 ## 4. 이 단계가 만드는 것
@@ -35,13 +35,15 @@ fluent-bit (Pod 로그) ──┤
 |---|---|
 | 컬렉션 | `<접두어>-os-<키>-01`, 로그용 time series 유형 |
 | 암호화 | KMS 키 `<접두어>-kms-opensearch-01` (생성 후 키 변경 불가) |
-| VPC endpoint | VPC 안에서만 접근 (공개 차단). 폐쇄망에서 동작 확인함 |
-| 보관 기간 | 기본 14일 후 인덱스 삭제 (`opensearch_retention_days`) |
-| 관리자 권한 | `admin_role_arns` → 조회·관리, Dashboards |
-| 서브넷 | routable: 01-network가 만든 `Use-opensearch` 서브넷 / internal: 이 단계가 data 칸 예비 /26에 생성 |
-| 결과 | Parameter Store `/iac/<site>/03-opensearch/opensearch` (주소, ARN, endpoint 등) → 04-eks가 읽음 |
+| VPC endpoint | `<접두어>-vpce-aoss-01`. **01-network의 VPC endpoint 서브넷·공용 SG(VPC 대역 → 443)에 둠** (다른 interface endpoint와 같은 방식). 새 서브넷·SG 없음 |
+| 네트워크 정책 | 공개 차단, 이 VPC endpoint만 (컬렉션 + Dashboards). 폐쇄망에서 동작 확인함 (PoC) |
+| 보관 기간 | 기본 14일 후 인덱스 삭제 (`opensearch.retention_days`) |
+| 관리자 권한 | Terraform 실행 역할 + `opensearch.admin_role_arns` → 조회·관리, Dashboards |
+| 결과 | Parameter Store `/iac/<site>/03-opensearch/opensearch` (name, arn, endpoint, host, dashboards_url, vpce_id 등) → 04-eks가 읽음 |
 
-읽는 값은 00-bootstrap, 01-network, 02-shared뿐입니다. 03-compute·03-database·03-cache와 병렬로 배포할 수 있습니다.
+- 읽는 값은 01-network뿐입니다. 03-compute·03-database·03-cache와 병렬로 배포할 수 있습니다.
+- 접근 제어는 네트워크(VPC 안)가 아니라 **IAM + data access 정책**이 맡습니다. 공용 SG가 VPC 대역 전체에 443을 열어 두므로 별도 `Access-*` 태그가 필요 없습니다.
+- plan에서 막는 경우: 이름이 32자를 넘을 때(`opensearch.key`를 줄임), 01-network에 VPC endpoint 서브넷·공용 SG가 없을 때(interface endpoint가 하나도 없음)
 
 ## 5. 04-eks에서 바뀌는 것 (켰을 때만)
 
@@ -88,10 +90,9 @@ homenic에서 가져오지 않는 것:
 
 ## 8. 배포 순서
 
-1. 01-network (routable이면 `purpose_subnets`에 `opensearch` 지정)
-2. 02-shared
-3. **03-opensearch**
-4. 04-eks (`eks_logs_to_opensearch = true`)
+1. 01-network (interface endpoint가 하나 이상 있어야 함. 변경 없음)
+2. **03-opensearch** (03-compute·03-database·03-cache와 병렬)
+3. 04-eks (`eks_logs_to_opensearch = true`)
 
 ## 9. 구현 전 확인할 것
 
@@ -122,8 +123,9 @@ Pod 로그를 CloudWatch 대신 **S3에 바로 저장**해 CloudWatch 수집 비
 | 위치 | 작업 |
 |---|---|
 | module repo | `module/analytics/aws-opensearchserverless-workload/` 아래 collection, security-policy, access-policy, lifecycle-policy, vpc-endpoint |
-| 01-network | `purpose_subnets`의 `use`·`access`에 `opensearch` 허용, 내부 대역 data 칸 예비 /26을 `opensearch`로 |
-| 03-compute | `ec2_subnet_access`에 `opensearch` 허용 (eksadm에서 Dashboards 접속) |
-| 03-opensearch | 이 단계 |
-| 04-eks | 변수 2개, fluent-bit 출력, 권한, data access 정책 |
-| NAMING.md | 유형 코드 `os` |
+| 03-opensearch | 이 단계 (`deployment/opensearch-core`) |
+| 04-eks | 변수 2개(`eks_logs_to_opensearch`, `eks_opensearch_namespaces`), fluent-bit 출력, fluentbit 역할 IAM 권한, data access 정책 (`opensearch.tf`) |
+| 모든 단계 `common_variables.tf` | `central_kms_key_arns`에 `opensearch` 용도 추가 |
+| NAMING.md, README.md | 유형 코드 `os`, 단계 표 |
+
+처음 설계와 달라진 점: OpenSearch용 서브넷·SG를 따로 만들지 않고 01-network VPC endpoint 서브넷·공용 SG를 씀 → 01-network·03-compute 변경, `Use/Access-opensearch` 태그, 내부 대역 칸이 모두 필요 없어짐.

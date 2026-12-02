@@ -44,14 +44,23 @@ data "aws_ssm_parameter" "bootstrap_kms" {
   name  = "/iac/_account/00-bootstrap/kms"
 }
 
+# 03-opensearch 컬렉션 (eks_logs_to_opensearch = true일 때만 읽음. 없으면 ParameterNotFound로 plan 실패 → 03-opensearch를 먼저 배포)
+data "aws_ssm_parameter" "opensearch" {
+  count = local.enabled && var.eks_logs_to_opensearch ? 1 : 0
+  name  = "/iac/${var.site}/03-opensearch/opensearch"
+}
+
 locals {
-  network         = { for k, p in data.aws_ssm_parameter.network : k => jsondecode(p.insecure_value) }
-  shared          = try(jsondecode(data.aws_ssm_parameter.shared[0].insecure_value), {})
-  compute         = try(jsondecode(data.aws_ssm_parameter.compute[0].insecure_value), {})
-  bootstrap_kms   = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms[0].insecure_value), {})
-  logs_kms_key    = try(local.bootstrap_kms.key_arns.logs, null)
-  ebs_kms_key     = try(local.bootstrap_kms.key_arns.ebs, null)
-  eksadm          = try(local.compute.eksadm, null)
+  network       = { for k, p in data.aws_ssm_parameter.network : k => jsondecode(p.insecure_value) }
+  shared        = try(jsondecode(data.aws_ssm_parameter.shared[0].insecure_value), {})
+  compute       = try(jsondecode(data.aws_ssm_parameter.compute[0].insecure_value), {})
+  bootstrap_kms = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms[0].insecure_value), {})
+  logs_kms_key  = try(local.bootstrap_kms.key_arns.logs, null)
+  ebs_kms_key   = try(local.bootstrap_kms.key_arns.ebs, null)
+  eksadm        = try(local.compute.eksadm, null)
+  opensearch    = try(jsondecode(data.aws_ssm_parameter.opensearch[0].insecure_value), null)
+  # OpenSearch 전송: 켜고, fluent-bit addon이 있고, 03-opensearch 값이 있을 때
+  os_enabled      = local.enabled && var.eks_logs_to_opensearch && contains(keys(local.addons_enabled), "fluent-bit") && local.opensearch != null
   backup_tag_keys = try(local.shared.backup_tag_keys, {})
   backup_tags     = local.enabled ? { for p in var.eks_cluster.backup_plans : lookup(local.backup_tag_keys, p, "Backup-${p}") => "true" } : {}
 
@@ -81,6 +90,7 @@ module "eks_common" {
   logs_kms_key_arn       = local.logs_kms_key
   ebs_kms_key_arn        = local.ebs_kms_key
   pod_roles              = local.pod_roles
+  opensearch_arn         = local.os_enabled ? local.opensearch.arn : null
   central_kms_key_arns   = var.central_kms_key_arns
   kms_key_administrators = var.kms_key_administrators
   protect_kms_keys       = local.protect.kms_keys

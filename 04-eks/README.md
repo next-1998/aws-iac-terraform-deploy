@@ -88,7 +88,12 @@ EKS 클러스터 하나(프로젝트당)와 노드그룹, addon을 만듭니다.
 - S3 보관은 00-bootstrap 계정 구독 (`<VPC>/eks/…`, `<VPC>/containerinsights/…`)
 - fluent-bit: 로그 스트림 `<pod>.<container>`, 디스크 버퍼(출력이 막혀도 유실 줄임), taint 노드에도 뜸, 로그 그룹 자동 생성 끔
 - namespace를 목록에 추가하고 apply하면 그 다음 로그부터 새 그룹으로 감 (그 전 로그는 `_others`)
-- OpenSearch 전달은 03-opensearch 단계를 만든 뒤 옵션으로 추가 예정 (구독 필터 → Firehose → OpenSearch)
+- **OpenSearch 전송 (선택)**: `eks_logs_to_opensearch = true`면 fluent-bit에 `opensearch` 출력을 추가합니다 (03-opensearch 먼저 배포).
+  - Pod 로그만 (`eks_opensearch_namespaces`, 비우면 모든 Pod). 노드 로그는 보내지 않음
+  - Serverless SigV4(`aoss`), 인덱스 `<클러스터 이름>-YYYY-MM-DD`. 설정 기본값은 homenic `aws-for-fluent-bit` 기준 (`03-opensearch/README.md` 6장)
+  - CloudWatch 출력과 독립: OpenSearch가 막혀도 CloudWatch → S3 보관은 계속
+  - 권한: fluentbit Pod Identity 역할에 IAM `aoss:APIAccessAll` + 이 단계가 만드는 data access 정책 `<접두어>-os-eks<클러스터 키>` (인덱스 `<클러스터 이름>-*` 쓰기만)
+  - 추가 VPC endpoint·SG 불필요 (03-opensearch가 01-network VPC endpoint 서브넷·공용 SG에 endpoint를 둠, 노드는 EKS 클러스터 SG로 나감)
 
 ## EKS 관리 서버 (eksadm)
 

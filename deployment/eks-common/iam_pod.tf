@@ -8,6 +8,7 @@ locals {
     log_group_arns  = jsonencode([for k, m in module.log_group : "${m.arn}:*" if startswith(k, "pod_") || k == "node"])
     ebs_kms_key_arn = coalesce(var.ebs_kms_key_arn, "-")
     zone_id         = coalesce(try(var.network.dns.private_zone_id, null), "-")
+    opensearch_arn  = coalesce(var.opensearch_arn, "-") # fluentbit: OpenSearch 쓰기 (IAM aoss:APIAccessAll + 04-eks data access 정책)
   }
 }
 

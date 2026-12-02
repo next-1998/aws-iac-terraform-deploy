@@ -25,6 +25,7 @@
 | 컴퓨팅 | `ec2` 인스턴스, `vol` EBS 볼륨, `kp` key pair(수동 생성 안내), `ami` 이미지, `lt` launch template, `asg` Auto Scaling 그룹, `asg-pol` 스케일링 정책, `asg-sch` 예약 작업, `alb` ALB, `tg` 대상 그룹 |
 | DB | `rds` DB 인스턴스, `rds-pagrp` 파라미터 그룹, `rds-og` 옵션 그룹, `rds-sng` 서브넷 그룹, `rds-cl` Aurora 클러스터, `rds-cpar` 클러스터 파라미터 그룹 |
 | 캐시 | `cache` ElastiCache 복제 그룹, `cache-pagrp` 파라미터 그룹, `cache-sng` 서브넷 그룹 |
+| 검색 | `os` OpenSearch Serverless 컬렉션 (`<접두어>-os-<키>-01`). 정책은 `<접두어>-os-<키>-enc`·`-net`·`-ret`·`-adm`, 넣는 단계 정책 `<접두어>-os-eks<클러스터 키>`. VPC endpoint `<접두어>-vpce-aoss-01`. **모두 32자 이하** (AWS 한도) |
 | 보안·관리 | `kms` KMS 키(별칭), `role` IAM 역할, `ipf` 인스턴스 프로파일, `pol` IAM 정책, `ssa` SSM 연결 |
 | 모니터링·로그 | `alm` CloudWatch 알람, `fh` Firehose, `lpol` 로그 계정 정책, `ct` CloudTrail 추적 |
 | 기타 | `s3` 버킷, `sns` 토픽, `lbd` Lambda, `sch` EventBridge 스케줄, `evb-rule` EventBridge 규칙, `bku-vault` / `bku-plan` / `bku-sel` 백업 볼트·플랜·대상 선택 |

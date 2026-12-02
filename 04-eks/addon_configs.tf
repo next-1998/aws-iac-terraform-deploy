@@ -26,7 +26,36 @@ locals {
     ])
   ]
   fb_others_match = length(var.eks_log_namespaces) == 0 ? "    Match               kube.*" : "    Match_Regex         ^kube\\.var\\.log\\.containers\\.[^_]+_(?!(${join("|", var.eks_log_namespaces)})_)[^_]+_.+"
-  fb_outputs = join("\n\n", concat(local.fb_ns_outputs, [
+  # OpenSearch 출력 (eks_logs_to_opensearch). 기본값은 homenic aws-for-fluent-bit 기준 (03-opensearch/README.md 6장)
+  #   Serverless SigV4(aoss), 날짜별 인덱스 <클러스터>-YYYY-MM-DD (03-opensearch lifecycle 정책 대상), Pod 로그만 (노드 로그 제외)
+  #   CloudWatch 출력과 독립: OpenSearch가 막혀도 CloudWatch는 계속 (디스크 버퍼 한도까지 재시도, 넘으면 OpenSearch에서만 빠짐)
+  fb_os_match = length(var.eks_opensearch_namespaces) == 0 ? "    Match               kube.*" : "    Match_Regex         ^kube\\.var\\.log\\.containers\\.[^_]+_(${join("|", var.eks_opensearch_namespaces)})_.+"
+  fb_os_outputs = !local.os_enabled ? [] : [join("\n", [
+    "[OUTPUT]",
+    "    Name                     opensearch",
+    local.fb_os_match,
+    "    Host                     ${local.opensearch.host}",
+    "    Port                     443",
+    "    tls                      On",
+    "    tls.verify               On",
+    "    AWS_Auth                 On",
+    "    AWS_Region               ${local.region}",
+    "    AWS_Service_Name         aoss",
+    "    Buffer_Size              5m",
+    "    Logstash_Format          On",
+    "    Logstash_Prefix          ${local.np_eks}",
+    "    Logstash_DateFormat      %Y-%m-%d",
+    "    Time_Key                 @timestamp",
+    "    Time_Key_Format          %Y-%m-%dT%H:%M:%S",
+    "    Generate_ID              Off",
+    "    Write_Operation          create",
+    "    Suppress_Type_Name       On",
+    "    Trace_Error              On",
+    "    Retry_Limit              5",
+    "    storage.total_limit_size 1G",
+  ])]
+
+  fb_outputs = join("\n\n", concat(local.fb_ns_outputs, local.fb_os_outputs, [
     join("\n", [
       "[OUTPUT]",
       "    Name                cloudwatch_logs",

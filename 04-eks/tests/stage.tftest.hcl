@@ -288,3 +288,40 @@ run "application_signals_can_be_enabled_by_site" {
     error_message = "설정 합치기: ${output.settings.configs["amazon-cloudwatch-observability"]}"
   }
 }
+
+run "no_opensearch_by_default" {
+  # 기본(eks_logs_to_opensearch = false): OpenSearch 출력·권한 정책 없음, 03-opensearch 값을 읽지 않음
+  command = plan
+  assert {
+    condition     = length(data.aws_ssm_parameter.opensearch) == 0 && length(module.opensearch_access) == 0 && output.opensearch_check == null && !strcontains(output.settings.configs["fluent-bit"], "opensearch")
+    error_message = "기본은 OpenSearch 전송 없음"
+  }
+}
+
+run "opensearch_output" {
+  # 켜면: fluent-bit에 opensearch 출력(aoss SigV4, 날짜별 인덱스 <클러스터>-*, 지정 namespace만) + 이 단계의 data access 정책
+  command = plan
+  variables {
+    eks_logs_to_opensearch    = true
+    eks_opensearch_namespaces = ["app"]
+  }
+  override_data {
+    target = data.aws_ssm_parameter.opensearch[0]
+    values = { insecure_value = "{\"key\":\"log\",\"name\":\"hw-iac-dev-an2-os-log-01\",\"arn\":\"arn:aws:aoss:ap-northeast-2:111111111111:collection/abc123\",\"endpoint\":\"https://abc123.ap-northeast-2.aoss.amazonaws.com\",\"host\":\"abc123.ap-northeast-2.aoss.amazonaws.com\"}" }
+  }
+  assert {
+    condition = (
+      strcontains(output.settings.configs["fluent-bit"], "Name                     opensearch") &&
+      strcontains(output.settings.configs["fluent-bit"], "Host                     abc123.ap-northeast-2.aoss.amazonaws.com") &&
+      strcontains(output.settings.configs["fluent-bit"], "AWS_Service_Name         aoss") &&
+      strcontains(output.settings.configs["fluent-bit"], "Logstash_Prefix          hw-iac-dev-an2-eks-main-01") &&
+      strcontains(output.settings.configs["fluent-bit"], "_(app)_.+") &&
+      strcontains(output.settings.configs["fluent-bit"], "pod/app")
+    )
+    error_message = "fluent-bit 설정: ${output.settings.configs["fluent-bit"]}"
+  }
+  assert {
+    condition     = length(module.opensearch_access) == 1 && output.opensearch_check.policy == "hw-iac-dev-an2-os-eksmain" && output.opensearch_check.collection == "hw-iac-dev-an2-os-log-01"
+    error_message = "data access 정책: ${jsonencode(output.opensearch_check)}"
+  }
+}

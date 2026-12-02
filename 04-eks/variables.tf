@@ -110,6 +110,28 @@ variable "eks_log_namespaces" {
   }
 }
 
+variable "eks_logs_to_opensearch" {
+  description = <<-EOT
+    Pod 로그를 OpenSearch(03-opensearch 컬렉션)에도 보낼지 (기본 false). 켜면 fluent-bit에 opensearch 출력을 추가
+      CloudWatch → S3 보관은 그대로 (출력이 서로 독립이라 OpenSearch가 멈춰도 보관 로그는 유실 없음)
+      03-opensearch를 먼저 배포해야 함 (/iac/<site>/03-opensearch/opensearch). fluent-bit addon이 켜져 있어야 함
+      노드 로그(kubelet, containerd)는 보내지 않음
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "eks_opensearch_namespaces" {
+  description = "OpenSearch로 보낼 namespace (비우면 모든 Pod 로그). eks_logs_to_opensearch = true일 때만"
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for n in var.eks_opensearch_namespaces : can(regex("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", n))])
+    error_message = "eks_opensearch_namespaces는 Kubernetes namespace 이름(소문자, 숫자, '-', 63자 이하)이어야 합니다."
+  }
+}
+
 variable "eks_addon_configs" {
   description = <<-EOT
     addon별 설정 JSON (addon 이름 → JSON 문자열, aws eks describe-addon-configuration 스키마)

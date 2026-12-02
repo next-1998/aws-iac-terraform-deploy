@@ -24,6 +24,7 @@ workspace/
 | `03-compute` | 사이트 | EC2 유형: `ec2-common` + 용도별 (`ec2-was`, `ec2-webide` …) | 구현 |
 | `03-database` | 사이트 | DB 유형: `rds-common` + 엔진 조합(`rds-postgres`·`rds-mysql`·`rds-mariadb` → `rds-core`, DB마다). RDS PostgreSQL·MySQL·MariaDB, 비밀번호는 Secrets Manager 관리 | 구현 (RDS) |
 | `03-cache` | 사이트 | 캐시 유형: `cache-common` + `cache-core` (캐시마다). ElastiCache Valkey·Redis, TLS + 이름 규칙 AUTH 토큰, 자체 스냅샷 백업 | 구현 |
+| `03-opensearch` | 사이트 | **선택**. 로그 검색용 OpenSearch Serverless 컬렉션 (`opensearch-core`): VPC 안에서만, 보관 기간 정책. 04-eks fluent-bit가 Pod 로그를 직접 보냄 | 구현 (실계정 검증 전) |
 | `04-eks` | 사이트 | EKS | 예정 (README에 설계) |
 | `05-pod` | 사이트 | 애드온, Helm, 워크로드 | 예정 |
 
@@ -44,6 +45,7 @@ Parameter Store
 /iac/<site>/02-shared/shared
 /iac/<site>/03-compute/ec2
 /iac/<site>/03-database/rds
+/iac/<site>/03-opensearch/opensearch
 ```
 
 ## 배포 순서
