@@ -21,4 +21,8 @@ output "opensearch_vpce_check" {
     condition     = local.vpce_ok
     error_message = "01-network에 VPC endpoint 서브넷 또는 공용 SG(sg-vpce)가 없습니다. 01-network interface_endpoints에 endpoint를 하나 이상 두세요 (공용 SG는 interface endpoint가 있을 때 만들어짐)."
   }
+  precondition {
+    condition     = local.vpce_room_ok
+    error_message = "vpce 서브넷에 OpenSearch endpoint 자리가 없습니다 (서브넷마다 ${coalesce(local.vpce_capacity, 0)}개 중 interface endpoint ${local.vpce_used}개 사용). 01-network에서 vpce_reserved_ips = 1로 두고, 용량 검사에 걸리면 vpce 서브넷을 키우거나(/27 = 27개) interface endpoint를 줄이세요."
+  }
 }

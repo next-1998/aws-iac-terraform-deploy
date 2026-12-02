@@ -45,11 +45,17 @@ locals {
     try(local.network.endpoints.vpce_sg_id, null) != null &&
     alltrue([for az in try(local.network.base.azs, []) : try(local.network.subnets.ids.vpce[az], null) != null])
   )
+
+  # vpce 서브넷 자리: OpenSearch endpoint가 AZ마다 IP 1개를 씀. interface endpoint로 꽉 차면 apply에서 실패하므로 plan에서 막음
+  #   01-network vpce_reserved_ips = 1이면 01-network 용량 검사가 이미 보장. 예전 01-network 계약(용량 값 없음)은 검사 생략
+  vpce_capacity = try(local.network.endpoints.vpce_capacity, null)
+  vpce_used     = length(try(local.network.endpoints.interface, []))
+  vpce_room_ok  = !local.enabled || local.vpce_capacity == null || local.vpce_capacity - local.vpce_used >= 1
 }
 
 module "opensearch" {
   source = "../deployment/opensearch-core"
-  count  = local.enabled && local.names_ok && local.vpce_ok ? 1 : 0
+  count  = local.enabled && local.names_ok && local.vpce_ok && local.vpce_room_ok ? 1 : 0
 
   network              = local.network
   key                  = var.opensearch.key

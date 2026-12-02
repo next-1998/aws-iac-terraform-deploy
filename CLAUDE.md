@@ -45,6 +45,9 @@ bash tests/nested_checks.sh
 
 ## 작업 현황
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
+- 2026-12-02 (vpce 용량 보완, **전체 회귀 테스트 미완료**): 01-network `vpce_reserved_ips`(기본 0, 03-opensearch를 쓰면 1) 추가 → 용량 검사 `interface_endpoints + vpce_reserved_ips ≤ vpce 용량`. 계약 `endpoints.vpce_capacity`·`vpce_reserved_ips` 추가. 03-opensearch는 `vpce_capacity - interface 수 ≥ 1`이 아니면 plan에서 막음 (옛 계약은 검사 생략).
+  - 테스트: 03-opensearch 8개 통과 (새 2개 포함). `tests/site.tftest.hcl`에 새 run 2개(`vpce_capacity_counts_reserved_ips`, `vpce_capacity_fits_without_reserved`) 추가했으나 **전체 77개 실행 중 네트워크 종료로 결과 미확인 (13개까지 통과)** → 다음에 `tests/`와 `01-network/` 테스트를 끝까지 돌려 확인할 것 (Terraform 1.17 필요: test-iac 서버 또는 로컬 1.17)
+  - 남은 문서 작업: 03-opensearch README 10장 "보완 필요"를 "보완함(vpce_reserved_ips)"으로 갱신
 - 2026-12-02 (마무리): 테스트 계정 정리 확인 — 테스트가 만든 리소스 0. 남은 것은 KMS 키(PendingDeletion, 12-09까지 자동 삭제)와 아래 보존 대상뿐. **test-iac 서버는 중지함** (다시 켜려면 콘솔 등 다른 자격 증명 필요: 이 PC에는 AWS 자격 증명이 없고 test-iac 인스턴스 역할로만 AWS를 다뤘음).
   - **삭제 금지 (사용자 지시)**: IAM 정책 `NdsManagingPolicy`, `NdsOperatingPolicy`, `sts` (계정 관리용, 우리 코드가 만든 것 아님), test-iac 관련(인스턴스 `i-04a1b8999627c6d15`, EIP `3.38.64.33`, 기본 VPC, 역할 `role-terraform-iac`)
   - test-iac 서버의 테스트 네트워크 설정 변경 (`01-network/test.tfvars`, 커밋 안 함): vpce `/28` → `/27`(`10.227.0.128/27`, `.160/27`), routable EC2 용도 지정 서브넷 `app` 추가(`10.227.0.64/28`, `.80/28`, `use = ["ec2"]`, `access = ["db","efs","cache"]` → 태그 Use-ec2·Access-*). 백업 `test.tfvars.pre-aoss`, `test.tfvars.pre-ec2`. purpose_subnets 이름에 `ec2` 등 용도 이름은 못 씀 (검사 규칙)

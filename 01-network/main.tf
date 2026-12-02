@@ -53,6 +53,7 @@ module "network_base" {
   purpose_subnets = var.purpose_subnets
 
   interface_endpoints     = var.interface_endpoints
+  vpce_reserved_ips       = var.vpce_reserved_ips
   gateway_endpoints       = var.gateway_endpoints
   endpoint_skip_if_exists = var.endpoint_skip_if_exists
 

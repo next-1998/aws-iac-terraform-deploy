@@ -66,6 +66,9 @@ locals {
       gateway    = { for s in var.gateway_endpoints : s => lookup(local.endpoint_ids, s, null) } # 라우트 테이블 연결 대상
       interface  = var.interface_endpoints
       vpce_sg_id = length(var.interface_endpoints) > 0 ? module.vpce_sg[0].securitygroup_id : null
+      # vpce 서브넷 용량 (AZ마다 IP 수)과 다른 단계 몫 예약. 03-opensearch가 자리 검사에 씀
+      vpce_capacity     = local.vpce_capacity
+      vpce_reserved_ips = var.vpce_reserved_ips
     }
 
     dns = {

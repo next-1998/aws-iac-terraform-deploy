@@ -112,8 +112,9 @@ output "input_checks" {
   }
   precondition {
     # interface endpoint 하나가 AZ마다 vpce 서브넷 IP 1개를 씀 (/28 = 11개, /27 = 27개)
-    condition     = length(var.interface_endpoints) <= local.vpce_capacity
-    error_message = "interface endpoint ${length(var.interface_endpoints)}개가 vpce 서브넷에 들어가지 않습니다 (서브넷마다 최대 ${local.vpce_capacity}개: ${join(", ", values(try(local.subnet_cidrs["vpce"], {})))}). vpce 서브넷을 키우거나(/27 = 27개) endpoint를 줄이세요."
+    # + vpce_reserved_ips: 다른 단계가 vpce 서브넷에 두는 ENI (예: 03-opensearch VPC endpoint 1개)
+    condition     = length(var.interface_endpoints) + var.vpce_reserved_ips <= local.vpce_capacity
+    error_message = "interface endpoint ${length(var.interface_endpoints)}개 + 예약 ${var.vpce_reserved_ips}개(vpce_reserved_ips)가 vpce 서브넷에 들어가지 않습니다 (서브넷마다 최대 ${local.vpce_capacity}개: ${join(", ", values(try(local.subnet_cidrs["vpce"], {})))}). vpce 서브넷을 키우거나(/27 = 27개) endpoint를 줄이세요."
   }
 }
 

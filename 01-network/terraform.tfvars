@@ -130,6 +130,9 @@ manual_subnets = []
 #   EKS       : ecr.api, ecr.dkr, sts, ec2, logs, elasticloadbalancing, autoscaling (+ s3)
 interface_endpoints = ["ssm", "ssmmessages", "ec2messages", "logs", "monitoring"]
 gateway_endpoints   = ["s3"]
+# vpce 서브넷에서 다른 단계가 쓸 IP (AZ마다). 03-opensearch(OpenSearch VPC endpoint)를 쓰면 1
+#   interface endpoint 수 + 이 값이 vpce 서브넷 용량(/28 = 11, /27 = 27)을 넘으면 plan에서 막힘
+vpce_reserved_ips = 0
 
 # ── DNS ───────────────────────────────────────────────────────
 # private 존 <site>.<root_domain>은 항상 생성. public 존은 enable_public일 때만

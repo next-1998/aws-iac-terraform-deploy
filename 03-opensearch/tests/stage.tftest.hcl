@@ -131,3 +131,32 @@ run "no_vpce_sg" {
   }
   expect_failures = [output.opensearch_vpce_check]
 }
+
+run "no_vpce_room" {
+  # vpce 서브넷이 interface endpoint로 꽉 차면(/28 = 11개에 11개) OpenSearch endpoint 자리가 없어 plan에서 막음 (2026-12-02 실계정에서 apply 실패한 경우)
+  command = plan
+  variables {
+    opensearch = {}
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network["endpoints"]
+    values = { insecure_value = "{\"ids\":{},\"gateway\":{},\"interface\":[\"ssm\",\"ssmmessages\",\"logs\",\"monitoring\",\"ec2\",\"elasticloadbalancing\",\"ecr.api\",\"ecr.dkr\",\"sts\",\"eks\",\"eks-auth\"],\"vpce_sg_id\":\"sg-vpce\",\"vpce_capacity\":11,\"vpce_reserved_ips\":0}" }
+  }
+  expect_failures = [output.opensearch_vpce_check]
+}
+
+run "vpce_room_ok_with_capacity" {
+  # 자리가 있으면 통과 (/27 = 27개에 11개)
+  command = plan
+  variables {
+    opensearch = {}
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network["endpoints"]
+    values = { insecure_value = "{\"ids\":{},\"gateway\":{},\"interface\":[\"ssm\",\"ssmmessages\",\"logs\",\"monitoring\",\"ec2\",\"elasticloadbalancing\",\"ecr.api\",\"ecr.dkr\",\"sts\",\"eks\",\"eks-auth\"],\"vpce_sg_id\":\"sg-vpce\",\"vpce_capacity\":27,\"vpce_reserved_ips\":1}" }
+  }
+  assert {
+    condition     = length(module.opensearch) == 1 && output.opensearch_vpce_check == true
+    error_message = "자리가 있으면 만들어야 함"
+  }
+}

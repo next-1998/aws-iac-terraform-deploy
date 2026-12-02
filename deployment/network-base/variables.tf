@@ -191,6 +191,20 @@ variable "interface_endpoints" {
   default     = []
 }
 
+variable "vpce_reserved_ips" {
+  description = <<-EOT
+    vpce 서브넷에서 interface endpoint 말고 다른 단계가 쓸 IP 수 (AZ마다). 용량 검사에 더함
+      03-opensearch를 쓰면 1 (OpenSearch Serverless VPC endpoint가 vpce 서브넷에 ENI를 하나씩 둠)
+  EOT
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.vpce_reserved_ips >= 0 && floor(var.vpce_reserved_ips) == var.vpce_reserved_ips
+    error_message = "vpce_reserved_ips는 0 이상의 정수여야 합니다."
+  }
+}
+
 variable "gateway_endpoints" {
   description = "Gateway endpoint (s3, dynamodb). 라우트 테이블 연결은 각 <유형>-common이 합니다"
   type        = list(string)

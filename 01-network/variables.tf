@@ -82,6 +82,12 @@ variable "interface_endpoints" {
   default = []
 }
 
+variable "vpce_reserved_ips" {
+  description = "vpce 서브넷에서 interface endpoint 말고 다른 단계가 쓸 IP 수 (AZ마다). 03-opensearch를 쓰면 1"
+  type        = number
+  default     = 0
+}
+
 variable "gateway_endpoints" {
   type    = list(string)
   default = []

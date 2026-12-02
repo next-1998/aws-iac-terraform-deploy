@@ -1169,3 +1169,38 @@ run "reject_manual_missing_required_and_small_edge" {
   }
   expect_failures = [output.input_checks]
 }
+
+run "vpce_capacity_counts_reserved_ips" {
+  # vpce /28(11개)에 interface endpoint 11개는 통과, 여기에 다른 단계 몫(vpce_reserved_ips = 1, 예: 03-opensearch)을 더하면 막힘
+  command = plan
+  module { source = "../deployment/network-base" }
+  variables {
+    site                = "simple"
+    vpc_name            = "simple-vpc"
+    name_prefix         = "hw-iac-dev-an2"
+    vpc_cidrs           = [{ cidr = "10.227.0.0/24", role = "routable" }]
+    az_count            = 2
+    subnet_cidrs        = { edge = { a = "10.227.0.0/27", b = "10.227.0.32/27" }, vpce = { a = "10.227.0.64/28", b = "10.227.0.80/28" }, transit = { a = "10.227.0.96/28", b = "10.227.0.112/28" } }
+    interface_endpoints = ["ssm", "ssmmessages", "logs", "monitoring", "ec2", "elasticloadbalancing", "ecr.api", "ecr.dkr", "sts", "eks", "eks-auth"]
+    vpce_reserved_ips   = 1
+  }
+  expect_failures = [output.input_checks]
+}
+
+run "vpce_capacity_fits_without_reserved" {
+  command = plan
+  module { source = "../deployment/network-base" }
+  variables {
+    site                = "simple"
+    vpc_name            = "simple-vpc"
+    name_prefix         = "hw-iac-dev-an2"
+    vpc_cidrs           = [{ cidr = "10.227.0.0/24", role = "routable" }]
+    az_count            = 2
+    subnet_cidrs        = { edge = { a = "10.227.0.0/27", b = "10.227.0.32/27" }, vpce = { a = "10.227.0.64/28", b = "10.227.0.80/28" }, transit = { a = "10.227.0.96/28", b = "10.227.0.112/28" } }
+    interface_endpoints = ["ssm", "ssmmessages", "logs", "monitoring", "ec2", "elasticloadbalancing", "ecr.api", "ecr.dkr", "sts", "eks", "eks-auth"]
+  }
+  assert {
+    condition     = output.contract.endpoints.vpce_capacity == 11 && output.contract.endpoints.vpce_reserved_ips == 0
+    error_message = "용량 값: ${jsonencode(output.contract.endpoints)}"
+  }
+}
