@@ -27,7 +27,7 @@ output "opensearch_check" {
   description = "OpenSearch 전송 (eks_logs_to_opensearch)"
   value = local.os_enabled ? {
     collection = local.opensearch.name
-    index      = "${local.np_eks}-YYYY-MM-DD"
+    indexes    = [for t in local.fb_os_targets : "${t.prefix}-YYYY-MM-DD"]
     namespaces = length(var.eks_opensearch_namespaces) == 0 ? ["(모든 Pod)"] : var.eks_opensearch_namespaces
     policy     = local.os_policy_name
   } : null

@@ -45,6 +45,15 @@ bash tests/nested_checks.sh
 
 ## 작업 현황
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
+- **2026-12-02 (OpenSearch 남은 확인, 완료)**: 테스트 계정에 00~04 재배포 → 확인 → 전체 destroy.
+  - **Dashboards 접속 확인함**: 사용자가 브라우저로 로그인. PC에 AWS 자격 증명이 없어 test-iac SSM 포트 포워딩(8443) + PC `ssh -L 443:localhost:8443` + hosts 방식. 절차는 `03-opensearch/README.md` 10장
+  - **문서 거부 원인 확인**: 앱끼리 같은 JSON 필드를 다른 형식으로 쓰면 `mapper_parsing_exception`으로 거부. 앱 `@timestamp`가 수집 시각을 덮어씀
+  - **사용자 결정: A+B 적용** (04-eks `addon_configs.tf`)
+    - A: `Merge_Log_Key log_processed` (CloudWatch도 같은 구조)
+    - B: namespace별 인덱스 `<클러스터>-<ns>-날짜` (`eks_log_namespaces` 기준), 나머지는 `<클러스터>-_others-날짜`. Lua 없이 출력을 namespace마다 만듦
+    - 실계정 재시험: 4개 Pod 80건 모두 적재, 시간 왜곡 해결
+    - ⚠️ **남은 제약 표시해 둠** (`04-eks/README.md`, 사용자 요청): 같은 namespace·`_others` 안 충돌은 남음, 인덱스 수 = (ns+1) × 보관 일수, Dashboards 넓은 패턴의 "conflict" 필드, Logs Insights 경로 `log_processed.*`
+  - 04-eks 테스트 17개 통과 (새 2개). 서버 test.tfvars: 01-network에 `vpce_reserved_ips = 1` 추가, 03-compute `test-os.tfvars`(eksadm 도구 kubectl만 — 새 tools 버킷엔 kubectl만 올림)
 - **2026-12-02 (vpce 용량 검사 마무리, 완료)**: 코드 수정 없음.
   - 인수인계에서 의심한 "수동 `subnet_cidrs`에서 용량 검사가 안 걸림"은 재현되지 않음.
     - `expect_failures`를 빼고 돌리면 `checks.tf:116` 검사가 `vpce_capacity = 11`, endpoint 11 + 예약 1로 정확히 막음.
@@ -112,7 +121,7 @@ bash tests/nested_checks.sh
   - internal(100.64) 서브넷이 사내망·peering으로 나갈 때는 같은 AZ의 private NAT를 거친다. EFS·캐시 자체 서브넷은 local 경로만 둔다 (외부에서 써야 하면 routable 네트워크를 쓴다).
 - 다음 할 일 (순서대로):
   1. ~~vpce 용량 검사 마무리~~ (2026-12-02 완료)
-  2. (선택) Dashboards 브라우저 접속 확인 (03-opensearch README 10장 절차), fluent-bit `Merge_Log_Key` 검토 (문서 거부 20건 원인 미확정)
+  2. ~~Dashboards 접속 확인, 문서 거부 원인~~ (2026-12-02 완료, A+B 적용)
   3. 05-pod: 기본 StorageClass(현재 클러스터에 없음), Helm(LB Controller 등), 워크로드. 애드온은 이미 04-eks에 있음.
   - 기타:
     - 테스트 계정 정리 스크립트 수정. AWS Backup의 EKS 복구 지점은 부모(composite)를 지우기 전에 하위 복구 지점부터 지워야 한다.

@@ -314,14 +314,62 @@ run "opensearch_output" {
       strcontains(output.settings.configs["fluent-bit"], "Name                     opensearch") &&
       strcontains(output.settings.configs["fluent-bit"], "Host                     abc123.ap-northeast-2.aoss.amazonaws.com") &&
       strcontains(output.settings.configs["fluent-bit"], "AWS_Service_Name         aoss") &&
-      strcontains(output.settings.configs["fluent-bit"], "Logstash_Prefix          hw-iac-dev-an2-eks-main-01") &&
-      strcontains(output.settings.configs["fluent-bit"], "_(app)_.+") &&
+      strcontains(output.settings.configs["fluent-bit"], "Logstash_Prefix          hw-iac-dev-an2-eks-main-01-app") &&
+      strcontains(output.settings.configs["fluent-bit"], "Merge_Log_Key       log_processed") &&
       strcontains(output.settings.configs["fluent-bit"], "pod/app")
     )
     error_message = "fluent-bit 설정: ${output.settings.configs["fluent-bit"]}"
   }
   assert {
+    # app은 eks_log_namespaces에 있어 자기 인덱스만, 나머지(_others)로 갈 namespace는 없음
+    condition     = jsonencode(output.opensearch_check.indexes) == jsonencode(["hw-iac-dev-an2-eks-main-01-app-YYYY-MM-DD"])
+    error_message = "인덱스: ${jsonencode(output.opensearch_check)}"
+  }
+  assert {
     condition     = length(module.opensearch_access) == 1 && output.opensearch_check.policy == "hw-iac-dev-an2-os-eksmain" && output.opensearch_check.collection == "hw-iac-dev-an2-os-log-01"
     error_message = "data access 정책: ${jsonencode(output.opensearch_check)}"
+  }
+}
+
+run "opensearch_index_per_namespace" {
+  # namespace별 인덱스: eks_log_namespaces(app, batch)는 자기 인덱스, 나머지는 _others 인덱스
+  command = plan
+  variables {
+    eks_logs_to_opensearch = true
+  }
+  override_data {
+    target = data.aws_ssm_parameter.opensearch[0]
+    values = { insecure_value = "{\"key\":\"log\",\"name\":\"hw-iac-dev-an2-os-log-01\",\"arn\":\"arn:aws:aoss:ap-northeast-2:111111111111:collection/abc123\",\"endpoint\":\"https://abc123.ap-northeast-2.aoss.amazonaws.com\",\"host\":\"abc123.ap-northeast-2.aoss.amazonaws.com\"}" }
+  }
+  assert {
+    condition = jsonencode(output.opensearch_check.indexes) == jsonencode([
+      "hw-iac-dev-an2-eks-main-01-app-YYYY-MM-DD", "hw-iac-dev-an2-eks-main-01-batch-YYYY-MM-DD", "hw-iac-dev-an2-eks-main-01-_others-YYYY-MM-DD",
+    ])
+    error_message = "인덱스: ${jsonencode(output.opensearch_check)}"
+  }
+  assert {
+    # _others 출력은 목록 밖 namespace만 (CloudWatch _others와 같은 Match)
+    condition     = strcontains(output.settings.configs["fluent-bit"], "Logstash_Prefix          hw-iac-dev-an2-eks-main-01-_others") && strcontains(output.settings.configs["fluent-bit"], "_(?!(app|batch)_)")
+    error_message = "fluent-bit 설정: ${output.settings.configs["fluent-bit"]}"
+  }
+}
+
+run "opensearch_listed_namespace_outside_log_groups" {
+  # OpenSearch로 보낼 namespace 중 eks_log_namespaces에 없는 것(web)은 _others 인덱스로
+  command = plan
+  variables {
+    eks_logs_to_opensearch    = true
+    eks_opensearch_namespaces = ["app", "web"]
+  }
+  override_data {
+    target = data.aws_ssm_parameter.opensearch[0]
+    values = { insecure_value = "{\"key\":\"log\",\"name\":\"hw-iac-dev-an2-os-log-01\",\"arn\":\"arn:aws:aoss:ap-northeast-2:111111111111:collection/abc123\",\"endpoint\":\"https://abc123.ap-northeast-2.aoss.amazonaws.com\",\"host\":\"abc123.ap-northeast-2.aoss.amazonaws.com\"}" }
+  }
+  assert {
+    condition = (
+      jsonencode(output.opensearch_check.indexes) == jsonencode(["hw-iac-dev-an2-eks-main-01-app-YYYY-MM-DD", "hw-iac-dev-an2-eks-main-01-_others-YYYY-MM-DD"]) &&
+      strcontains(output.settings.configs["fluent-bit"], "_(web)_.+")
+    )
+    error_message = "인덱스: ${jsonencode(output.opensearch_check)}"
   }
 }

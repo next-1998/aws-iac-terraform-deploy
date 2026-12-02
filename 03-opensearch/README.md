@@ -120,18 +120,31 @@ homenic에서 가져오지 않는 것:
 - ⚠️ **vpce 서브넷 IP 부족**: OpenSearch endpoint ENI도 01-network VPC endpoint 서브넷의 IP를 AZ마다 1개 씀. 테스트 환경은 vpce `/28`(11개)에 interface endpoint 11개라 남은 IP가 0 → `ConflictException ... Insufficient free addresses`. 01-network의 용량 검사(`interface_endpoints ≤ vpce 용량`)는 OpenSearch endpoint를 세지 않아 plan을 통과함 → **보완함**:
   - 01-network `vpce_reserved_ips`(03-opensearch를 쓰면 1)를 용량 검사에 더한다 (`interface_endpoints + vpce_reserved_ips ≤ vpce 용량`).
   - 03-opensearch도 01-network 계약 `endpoints.vpce_capacity`로 남은 자리를 확인해, 없으면 plan에서 막는다.
-- 문서 거부 20건 (AOSS 지표 `IngestionDocumentErrors`): fluent-bit 오류 로그에는 없음. 재시작 때 재전송한 중복으로 추정, 미확정. 앱 로그가 많아지면 JSON 필드 형식 충돌이 생길 수 있음 → `Merge_Log_Key`로 하위 필드에 넣는 방안 검토
+- 문서 거부 (AOSS 지표 `IngestionDocumentErrors`) → **원인 확인·보완함 (2026-12-02 재검증)**:
+  - 원인: `Merge_Log On`으로 앱 JSON 필드가 문서 최상위에 펼쳐짐 → 인덱스 하나에서 앱끼리 같은 필드를 다른 형식으로 쓰면 뒤에 온 로그가 `mapper_parsing_exception`으로 거부 (fluent-bit 로그에 `Trace_Error`로 찍힘). 시험: `status` 숫자 Pod가 먼저 들어오자 `status` 문자·객체 Pod는 20건 중 0건 적재
+  - 또 앱 로그의 `@timestamp`가 fluent-bit 시각을 덮어써 시간이 틀어짐 (거부는 안 됨)
+  - 보완 (04-eks):
+    - `Merge_Log_Key log_processed`: 앱 필드를 `log_processed.*` 아래에 넣음. CloudWatch도 같은 구조 (AWS Container Insights 기본과 같음)
+    - 인덱스를 namespace별로: `eks_log_namespaces`는 `<클러스터>-<ns>-날짜`, 나머지는 `<클러스터>-_others-날짜`
+  - 재시험: 같은 형식 충돌 로그를 서로 다른 namespace에 두자 4개 Pod 80건 모두 적재, `@timestamp`는 수집 시각 유지 (앱 값은 `log_processed.@timestamp`)
+  - ⚠️ 남은 제약: 같은 namespace 안·`_others` 안의 형식 충돌은 그대로 거부됨 (CloudWatch에는 남음) → 앱 로그 필드 형식 규약으로 관리. 인덱스 수 = (namespace 수 + 1) × 보관 일수. Dashboards 패턴을 `<클러스터>-*`로 넓게 잡으면 형식이 다른 필드는 "conflict" (집계 불가) → namespace별 패턴 권장. 자세히는 `04-eks/README.md`
 - EKS 관리 서버(eksadm) 도구(kubectl 등)는 00-bootstrap tools 버킷에 미리 올려 둬야 설치됨 (새 계정은 비어 있음)
 
-### Dashboards 접속 방법 (미확인, 사용자가 브라우저로 확인할 것)
+### Dashboards 접속 방법 (2026-12-02 확인함)
 
-컬렉션이 VPC 안 전용이라 eksadm을 거친 포트 포워딩이 필요합니다.
+컬렉션이 VPC 안 전용(네트워크 정책 `AllowFromPublic = false`, 컬렉션·Dashboards 모두 이 VPC endpoint만)이라 VPC 안을 거쳐 들어가야 합니다. 저장 객체(인덱스 패턴, 대시보드)는 코드가 만들지 않음 (Dashboards REST API만 가능 → Lambda·서버 의존을 피함) → 처음엔 빈 화면, 운영자가 화면에서 만듦.
 
-1. PC에 AWS CLI, Session Manager plugin, 관리자 역할(`opensearch.admin_role_arns`) 자격 증명
-2. `aws ssm start-session --target <eksadm 인스턴스 ID> --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters host=<컬렉션 호스트>,portNumber=443,localPortNumber=443`
-3. hosts 파일에 `<컬렉션 호스트>`를 `127.0.0.1`로 (인증서 이름 일치)
-4. AWS 콘솔 → OpenSearch Serverless → 컬렉션 → Dashboards URL (IAM 로그인)
-5. Discover에서 인덱스 패턴 `<클러스터 이름>-*`
+1. 포트 포워딩: AWS 자격 증명이 있는 곳에서 eksadm을 거쳐 컬렉션 443으로
+   ```
+   aws ssm start-session --target <eksadm 인스턴스 ID> --document-name AWS-StartPortForwardingSessionToRemoteHost \
+     --parameters '{"host":["<컬렉션 호스트>"],"portNumber":["443"],"localPortNumber":["443"]}'
+   ```
+   - PC에 AWS 자격 증명이 없으면: 작업 서버에서 위 명령을 `localPortNumber=8443`으로 열고, PC에서 `ssh -L 443:localhost:8443 <작업 서버>`로 이어 붙임 (테스트 때 쓴 방법)
+2. PC hosts 파일에 `127.0.0.1 <컬렉션 호스트>` (인증서 이름 일치). 적용 뒤 브라우저를 다시 시작 (DNS 캐시)
+3. 콘솔(관리자 역할 `opensearch.admin_role_arns`, IAM에 `aoss:DashboardsAccessAll` 필요) → Amazon OpenSearch Service → Serverless → Collections → 컬렉션 → **OpenSearch Dashboards URL** 링크로 들어감 (주소를 직접 치면 로그인 정보가 없어 403)
+4. Dashboards Management → Index patterns: `<클러스터 이름>-<namespace>-*` (namespace별 권장) 또는 `<클러스터 이름>-*`, 시간 필드 `@timestamp` → Discover
+5. 끝나면 hosts 항목 삭제
+- 참고: 공개 주소로 직접 호출해도 터널과 똑같이 `403 gw-helper-deny`가 나오므로, 403만으로는 터널 연결을 판단할 수 없음
 
 ---
 

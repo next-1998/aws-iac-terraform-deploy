@@ -27,13 +27,30 @@ locals {
   ]
   fb_others_match = length(var.eks_log_namespaces) == 0 ? "    Match               kube.*" : "    Match_Regex         ^kube\\.var\\.log\\.containers\\.[^_]+_(?!(${join("|", var.eks_log_namespaces)})_)[^_]+_.+"
   # OpenSearch 출력 (eks_logs_to_opensearch). 기본값은 homenic aws-for-fluent-bit 기준 (03-opensearch/README.md 6장)
-  #   Serverless SigV4(aoss), 날짜별 인덱스 <클러스터>-YYYY-MM-DD (03-opensearch lifecycle 정책 대상), Pod 로그만 (노드 로그 제외)
+  #   Serverless SigV4(aoss), Pod 로그만 (노드 로그 제외). 인덱스는 03-opensearch lifecycle 정책 대상
+  #   인덱스를 namespace별로 나눔 (CloudWatch 로그 그룹과 같은 기준: eks_log_namespaces)
+  #     eks_log_namespaces의 namespace → <클러스터>-<namespace>-YYYY-MM-DD
+  #     나머지                         → <클러스터>-_others-YYYY-MM-DD   (namespace 이름에는 '_'가 없어 겹치지 않음)
+  #     이유: OpenSearch는 인덱스 안에서 필드 이름마다 형식이 하나. 앱끼리 같은 필드를 다른 형식으로 쓰면 뒤에 온 로그가 거부됨
+  #           → 충돌 범위를 namespace 안으로 줄임 (같은 namespace 안의 충돌과 _others 안의 충돌은 남음)
   #   CloudWatch 출력과 독립: OpenSearch가 막혀도 CloudWatch는 계속 (디스크 버퍼 한도까지 재시도, 넘으면 OpenSearch에서만 빠짐)
-  fb_os_match = length(var.eks_opensearch_namespaces) == 0 ? "    Match               kube.*" : "    Match_Regex         ^kube\\.var\\.log\\.containers\\.[^_]+_(${join("|", var.eks_opensearch_namespaces)})_.+"
-  fb_os_outputs = !local.os_enabled ? [] : [join("\n", [
+  os_all_namespaces = length(var.eks_opensearch_namespaces) == 0
+  # 자기 인덱스를 갖는 namespace (OpenSearch로 보내는 것 중 eks_log_namespaces에 있는 것)
+  os_split_namespaces = [for ns in var.eks_log_namespaces : ns if local.os_all_namespaces || contains(var.eks_opensearch_namespaces, ns)]
+  # _others 인덱스로 가는 로그의 Match (없으면 null)
+  os_rest_namespaces = [for ns in var.eks_opensearch_namespaces : ns if !contains(var.eks_log_namespaces, ns)]
+  fb_os_others_match = (
+    local.os_all_namespaces ? local.fb_others_match :
+    length(local.os_rest_namespaces) > 0 ? "    Match_Regex         ^kube\\.var\\.log\\.containers\\.[^_]+_(${join("|", local.os_rest_namespaces)})_.+" : null
+  )
+  fb_os_targets = !local.os_enabled ? [] : concat(
+    [for ns in local.os_split_namespaces : { match = "    Match_Regex         ^kube\\.var\\.log\\.containers\\.[^_]+_${ns}_.+", prefix = "${local.np_eks}-${ns}" }],
+    local.fb_os_others_match == null ? [] : [{ match = local.fb_os_others_match, prefix = "${local.np_eks}-_others" }],
+  )
+  fb_os_outputs = [for t in local.fb_os_targets : join("\n", [
     "[OUTPUT]",
     "    Name                     opensearch",
-    local.fb_os_match,
+    t.match,
     "    Host                     ${local.opensearch.host}",
     "    Port                     443",
     "    tls                      On",
@@ -43,7 +60,7 @@ locals {
     "    AWS_Service_Name         aoss",
     "    Buffer_Size              5m",
     "    Logstash_Format          On",
-    "    Logstash_Prefix          ${local.np_eks}",
+    "    Logstash_Prefix          ${t.prefix}",
     "    Logstash_DateFormat      %Y-%m-%d",
     "    Time_Key                 @timestamp",
     "    Time_Key_Format          %Y-%m-%dT%H:%M:%S",
@@ -126,6 +143,10 @@ locals {
         "    Match               kube.*",
         "    Kube_Tag_Prefix     kube.var.log.containers.",
         "    Merge_Log           On",
+        # 앱 JSON 필드를 log_processed 아래에 넣음 (AWS Container Insights 기본과 같음)
+        #   최상위에 펼치면 앱의 @timestamp·kubernetes·time 같은 필드가 시스템 필드를 덮어씀 (OpenSearch 시간 왜곡)
+        #   CloudWatch Logs Insights에서도 log_processed.<필드>로 조회
+        "    Merge_Log_Key       log_processed",
         "    Keep_Log            Off",
         "    K8S-Logging.Parser  On",
         "    K8S-Logging.Exclude On",

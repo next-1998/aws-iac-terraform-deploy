@@ -90,7 +90,17 @@ EKS 클러스터 하나(프로젝트당)와 노드그룹, addon을 만듭니다.
 - namespace를 목록에 추가하고 apply하면 그 다음 로그부터 새 그룹으로 감 (그 전 로그는 `_others`)
 - **OpenSearch 전송 (선택)**: `eks_logs_to_opensearch = true`면 fluent-bit에 `opensearch` 출력을 추가합니다 (03-opensearch 먼저 배포).
   - Pod 로그만 (`eks_opensearch_namespaces`, 비우면 모든 Pod). 노드 로그는 보내지 않음
-  - Serverless SigV4(`aoss`), 인덱스 `<클러스터 이름>-YYYY-MM-DD`. 설정 기본값은 homenic `aws-for-fluent-bit` 기준 (`03-opensearch/README.md` 6장)
+  - Serverless SigV4(`aoss`). 설정 기본값은 homenic `aws-for-fluent-bit` 기준 (`03-opensearch/README.md` 6장)
+  - 인덱스는 namespace별 (CloudWatch 로그 그룹과 같은 기준):
+    - `eks_log_namespaces`의 namespace → `<클러스터 이름>-<namespace>-YYYY-MM-DD`
+    - 나머지 → `<클러스터 이름>-_others-YYYY-MM-DD`
+    - 이유: OpenSearch는 인덱스 안에서 필드 이름마다 형식이 하나라, 앱끼리 같은 필드를 다른 형식(숫자/문자/객체)으로 쓰면 뒤에 온 로그가 거부됨 (실계정 확인, `03-opensearch/README.md` 10장)
+  - 앱 JSON 로그 필드는 `log_processed.<필드>` 아래에 들어감 (`Merge_Log_Key`, CloudWatch도 같음). 앱의 `@timestamp` 등이 시스템 필드를 덮어쓰지 않음
+  - ⚠️ 남은 제약 (운영 시 주의):
+    - 같은 namespace 안, `_others` 안에서는 형식 충돌이 남음 → 거부된 로그는 OpenSearch에서만 빠짐 (CloudWatch에는 남음, fluent-bit 로그에 `mapper_parsing_exception`). 앱 로그 필드 형식 규약으로 관리
+    - 인덱스 수 = (namespace 수 + 1) × 보관 일수. 보관을 길게 잡고 namespace가 많으면 Serverless 컬렉션 인덱스 한도 확인
+    - Dashboards 인덱스 패턴을 `<클러스터 이름>-*`로 넓게 잡으면 인덱스마다 형식이 다른 필드는 "conflict"로 표시되어 집계·시각화에 못 씀 (검색은 됨) → namespace별 패턴 사용
+    - Logs Insights 쿼리·메트릭 필터도 `log_processed.<필드>` 경로를 써야 함
   - CloudWatch 출력과 독립: OpenSearch가 막혀도 CloudWatch → S3 보관은 계속
   - 권한: fluentbit Pod Identity 역할에 IAM `aoss:APIAccessAll` + 이 단계가 만드는 data access 정책 `<접두어>-os-eks<클러스터 키>` (인덱스 `<클러스터 이름>-*` 쓰기만)
   - 추가 VPC endpoint·SG 불필요 (03-opensearch가 01-network VPC endpoint 서브넷·공용 SG에 endpoint를 둠, 노드는 EKS 클러스터 SG로 나감)
