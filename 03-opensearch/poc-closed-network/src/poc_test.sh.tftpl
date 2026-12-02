@@ -1,0 +1,77 @@
+#!/bin/bash
+# PoC 테스트 스크립트를 /opt/poc/run.sh로 만들고 부팅 때 한 번 실행합니다.
+# 결과: /var/log/poc-result.log  (다시 실행: sudo /opt/poc/run.sh | sudo tee /var/log/poc-result.log)
+mkdir -p /opt/poc
+cat > /opt/poc/run.sh <<'SCRIPT'
+#!/bin/bash
+set -u
+REGION="${region}"
+ENDPOINT="${endpoint}"
+STREAM_DIRECT="${stream_direct}"
+LOG_GROUP="${log_group}"
+INDEX_DIRECT="${index_direct}"
+INDEX_CWLOGS="${index_cwlogs}"
+RUN_ID="run-$(date +%s)"
+HOST=$(echo "$ENDPOINT" | sed -e 's#https://##' -e 's#/.*##')
+
+echo "===== PoC start $(date -u +%FT%TZ)  run_id=$RUN_ID"
+echo "endpoint=$ENDPOINT"
+
+echo; echo "== 1. DNS: 컬렉션 주소가 VPC 안에서 사설 IP로 풀리는지"
+getent hosts "$HOST" || echo "RESULT dns=FAIL (풀리지 않음)"
+
+echo; echo "== 0. 인터넷이 막혀 있는지 (폐쇄망 확인, 실패해야 정상)"
+if curl -s -m 5 -o /dev/null https://checkip.amazonaws.com; then echo "RESULT internet=OPEN (폐쇄망 아님!)"; else echo "RESULT internet=BLOCKED (정상)"; fi
+
+echo; echo "== 2. Firehose(direct)에 직접 넣기 (비용 옵션 경로)"
+NOW=$(date -u +%FT%TZ)
+aws firehose put-record --region "$REGION" --delivery-stream-name "$STREAM_DIRECT" --cli-binary-format raw-in-base64-out \
+  --record "Data={\"@timestamp\":\"$NOW\",\"run\":\"$RUN_ID\",\"msg\":\"direct-single\"}" \
+  && echo "RESULT firehose_put=OK" || echo "RESULT firehose_put=FAIL"
+# 여러 줄을 한 레코드로 묶은 것 (simple_aggregation 흉내): 문서로 나뉘는지 확인
+aws firehose put-record --region "$REGION" --delivery-stream-name "$STREAM_DIRECT" --cli-binary-format raw-in-base64-out \
+  --record "Data={\"@timestamp\":\"$NOW\",\"run\":\"$RUN_ID\",\"msg\":\"direct-agg-1\"}
+{\"@timestamp\":\"$NOW\",\"run\":\"$RUN_ID\",\"msg\":\"direct-agg-2\"}" \
+  && echo "RESULT firehose_put_agg=OK" || echo "RESULT firehose_put_agg=FAIL"
+
+echo; echo "== 3. CloudWatch Logs에 넣기 (D 방식 경로: 구독 필터 → Firehose cwlogs)"
+STREAM="poc-$RUN_ID"
+aws logs create-log-stream --region "$REGION" --log-group-name "$LOG_GROUP" --log-stream-name "$STREAM"
+TS=$(($(date +%s) * 1000))
+aws logs put-log-events --region "$REGION" --log-group-name "$LOG_GROUP" --log-stream-name "$STREAM" \
+  --log-events "[{\"timestamp\":$TS,\"message\":\"{\\\"@timestamp\\\":\\\"$NOW\\\",\\\"run\\\":\\\"$RUN_ID\\\",\\\"msg\\\":\\\"cwlogs-1\\\"}\"},{\"timestamp\":$TS,\"message\":\"{\\\"@timestamp\\\":\\\"$NOW\\\",\\\"run\\\":\\\"$RUN_ID\\\",\\\"msg\\\":\\\"cwlogs-2\\\"}\"}]" \
+  > /dev/null && echo "RESULT cwlogs_put=OK" || echo "RESULT cwlogs_put=FAIL"
+
+echo; echo "== 4. 전달 대기 (버퍼 60초 + 전달) 240초"
+sleep 240
+
+# 인스턴스 역할 자격 증명 (IMDSv2) → curl SigV4 (서비스 이름 aoss)
+TOKEN=$(curl -s -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 600")
+ROLE=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/iam/security-credentials/)
+CREDS=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" "http://169.254.169.254/latest/meta-data/iam/security-credentials/$ROLE")
+AK=$(echo "$CREDS" | python3 -c 'import json,sys;print(json.load(sys.stdin)["AccessKeyId"])')
+SK=$(echo "$CREDS" | python3 -c 'import json,sys;print(json.load(sys.stdin)["SecretAccessKey"])')
+ST=$(echo "$CREDS" | python3 -c 'import json,sys;print(json.load(sys.stdin)["Token"])')
+
+query() {
+  curl -s -m 20 --aws-sigv4 "aws:amz:$REGION:aoss" --user "$AK:$SK" -H "x-amz-security-token: $ST" \
+    -H "Content-Type: application/json" "$ENDPOINT/$1/_search?size=20" \
+    -d "{\"query\":{\"match\":{\"run\":\"$RUN_ID\"}}}"
+}
+
+for IDX in "$INDEX_DIRECT" "$INDEX_CWLOGS"; do
+  echo; echo "== 5. 조회: $IDX"
+  OUT=$(query "$IDX")
+  echo "$OUT" | head -c 3000; echo
+  N=$(echo "$OUT" | python3 -c 'import json,sys
+try:
+  d=json.load(sys.stdin); print(len(d["hits"]["hits"]))
+except Exception: print("ERR")')
+  echo "RESULT search_$IDX=$N docs (direct 기대 3, cwlogs 기대 2)"
+done
+
+echo; echo "===== PoC end $(date -u +%FT%TZ)"
+echo "S3 백업·실패분은 콘솔 S3 버킷의 direct/, direct-errors/, cwlogs-errors/ 확인"
+SCRIPT
+chmod +x /opt/poc/run.sh
+/opt/poc/run.sh > /var/log/poc-result.log 2>&1
