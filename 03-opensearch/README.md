@@ -1,6 +1,6 @@
 # 03-opensearch
 
-> **상태**: 구현 완료 (mock 테스트 통과). **실계정 apply 검증 전**.
+> **상태**: 구현 완료, **실계정 검증 완료 (2026-12-02, 테스트 계정)**. 결과는 10장.
 > **형태**: OpenSearch **Serverless** · **전송**: fluent-bit → OpenSearch 직접 · **사용 여부**: 선택 (기본 끔)
 
 ## 1. 한눈에 보기
@@ -101,6 +101,35 @@ homenic에서 가져오지 않는 것:
 | 1 | EKS fluent-bit 애드온의 OpenSearch 출력이 Serverless(`aoss`)에 적재되는지 | 테스트 클러스터 |
 | 2 | OpenSearch 출력이 막혀도 CloudWatch 출력이 계속 되는지 | 테스트 클러스터 |
 | 3 | 폐쇄망에서 Dashboards 로그인 | 테스트 클러스터 |
+
+## 10. 실계정 검증 결과 (2026-12-02)
+
+테스트 계정, 폐쇄망 VPC(`enable_public = false`), 00-bootstrap → 01-network → 02-shared → 03-compute → **03-opensearch** → **04-eks(`eks_logs_to_opensearch = true`)** 배포 후 확인, 전체 destroy까지 완료.
+
+| 확인 | 결과 |
+|---|---|
+| 03-opensearch apply | ✅ 컬렉션·VPC endpoint·정책 4개·KMS 키 (단, 아래 ⚠️ vpce 서브넷 IP 부족을 테스트 환경에서 해결한 뒤) |
+| 컬렉션 주소 → VPC 안 사설 IP | ✅ |
+| fluent-bit(EKS community 애드온) → Serverless(`aoss`) 적재 | ✅ 15분 동안 문서 약 5,800건, 인덱스 `<클러스터>-YYYY-MM-DD`, Kubernetes 정보·JSON 로그 필드 포함 |
+| 출력 독립성 | ✅ OpenSearch 쓰기를 막아도(data access 정책 삭제) fluent-bit는 403을 기록하며 재시도하고, CloudWatch 수집은 계속됨 |
+| drift 감지·복구 | ✅ 손으로 지운 data access 정책을 다음 apply가 다시 만듦 → 적재 재개 |
+| destroy | ✅ 04 → 00 역순, 잔여 리소스 0 |
+
+발견한 것:
+
+- ⚠️ **vpce 서브넷 IP 부족**: OpenSearch endpoint ENI도 01-network VPC endpoint 서브넷의 IP를 AZ마다 1개 씀. 테스트 환경은 vpce `/28`(11개)에 interface endpoint 11개라 남은 IP가 0 → `ConflictException ... Insufficient free addresses`. 01-network의 용량 검사(`interface_endpoints ≤ vpce 용량`)는 OpenSearch endpoint를 세지 않아 plan을 통과함 → **보완 필요** (용량 검사에 OpenSearch 몫을 더하는 방안)
+- 문서 거부 20건 (AOSS 지표 `IngestionDocumentErrors`): fluent-bit 오류 로그에는 없음. 재시작 때 재전송한 중복으로 추정, 미확정. 앱 로그가 많아지면 JSON 필드 형식 충돌이 생길 수 있음 → `Merge_Log_Key`로 하위 필드에 넣는 방안 검토
+- EKS 관리 서버(eksadm) 도구(kubectl 등)는 00-bootstrap tools 버킷에 미리 올려 둬야 설치됨 (새 계정은 비어 있음)
+
+### Dashboards 접속 방법 (미확인, 사용자가 브라우저로 확인할 것)
+
+컬렉션이 VPC 안 전용이라 eksadm을 거친 포트 포워딩이 필요합니다.
+
+1. PC에 AWS CLI, Session Manager plugin, 관리자 역할(`opensearch.admin_role_arns`) 자격 증명
+2. `aws ssm start-session --target <eksadm 인스턴스 ID> --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters host=<컬렉션 호스트>,portNumber=443,localPortNumber=443`
+3. hosts 파일에 `<컬렉션 호스트>`를 `127.0.0.1`로 (인증서 이름 일치)
+4. AWS 콘솔 → OpenSearch Serverless → 컬렉션 → Dashboards URL (IAM 로그인)
+5. Discover에서 인덱스 패턴 `<클러스터 이름>-*`
 
 ---
 

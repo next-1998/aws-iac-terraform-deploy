@@ -45,6 +45,15 @@ bash tests/nested_checks.sh
 
 ## 작업 현황
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
+- 2026-12-02 (마무리): 테스트 계정 정리 확인 — 테스트가 만든 리소스 0. 남은 것은 KMS 키(PendingDeletion, 12-09까지 자동 삭제)와 아래 보존 대상뿐. **test-iac 서버는 중지함** (다시 켜려면 콘솔 등 다른 자격 증명 필요: 이 PC에는 AWS 자격 증명이 없고 test-iac 인스턴스 역할로만 AWS를 다뤘음).
+  - **삭제 금지 (사용자 지시)**: IAM 정책 `NdsManagingPolicy`, `NdsOperatingPolicy`, `sts` (계정 관리용, 우리 코드가 만든 것 아님), test-iac 관련(인스턴스 `i-04a1b8999627c6d15`, EIP `3.38.64.33`, 기본 VPC, 역할 `role-terraform-iac`)
+  - test-iac 서버의 테스트 네트워크 설정 변경 (`01-network/test.tfvars`, 커밋 안 함): vpce `/28` → `/27`(`10.227.0.128/27`, `.160/27`), routable EC2 용도 지정 서브넷 `app` 추가(`10.227.0.64/28`, `.80/28`, `use = ["ec2"]`, `access = ["db","efs","cache"]` → 태그 Use-ec2·Access-*). 백업 `test.tfvars.pre-aoss`, `test.tfvars.pre-ec2`. purpose_subnets 이름에 `ec2` 등 용도 이름은 못 씀 (검사 규칙)
+  - vpce `/27` 용량: AZ당 27개, 현재 interface 11 + OpenSearch 1 → 15개 여유
+- 2026-12-02 (실계정 검증): 테스트 계정에 00~04 배포 → **03-opensearch·04-eks OpenSearch 전송 검증 성공** → 전체 destroy (잔여 0, KMS 키만 7일 삭제 대기). 결과는 `03-opensearch/README.md` 10장.
+  - 성공: fluent-bit(EKS 애드온) → Serverless `aoss` 적재, 출력 독립성(OpenSearch 막혀도 CloudWatch 계속), drift 복구
+  - **발견 (미해결)**: OpenSearch endpoint가 01-network vpce 서브넷 IP를 AZ당 1개 씀. 01-network 용량 검사(`deployment/network-base/checks.tf` vpce_capacity)가 이를 세지 않아 꽉 찬 사이트는 apply에서 실패. 테스트 환경은 서버 `01-network/test.tfvars`의 vpce를 `/28` → `/27`(10.227.0.128/27, .160/27)로 바꿔 해결 (원본 `test.tfvars.pre-aoss`). 코드 보완 방안 사용자 결정 대기
+  - 미확인: Dashboards 브라우저 접속 (README 10장 절차), 문서 거부 20건 원인
+  - test-iac 서버 실행 방식: SSH가 자주 끊겨 `~/run-stage.sh <apply|destroy> <단계> <var-file...>`를 nohup으로 실행하고 `<단계>/stage.status`(running|ok|fail)·`stage.log`로 확인. 역순 정리는 `~/destroy-all.sh`. 04-eks 시험 덮어쓰기 `04-eks/test-opensearch.tfvars`(백업 플랜 끔 + OpenSearch 켬), `03-opensearch/test.tfvars`
 - 2026-12-02 (구현): **03-opensearch 구현 완료, 실계정 apply 검증 전.**
   - module repo: `module/analytics/aws-opensearchserverless-workload/` collection·security-policy·access-policy·lifecycle-policy·vpc-endpoint (+ README, TAGGING.md `aoss:collection`)
   - deploy: `03-opensearch/` + `deployment/opensearch-core/`, 04-eks(`eks_logs_to_opensearch`, `eks_opensearch_namespaces`, fluent-bit opensearch 출력, fluentbit 역할 `aoss:APIAccessAll`, `04-eks/opensearch.tf` data access 정책), 모든 단계 `common_variables.tf`에 `central_kms_key_arns.opensearch`, NAMING.md·README.md
@@ -84,8 +93,8 @@ bash tests/nested_checks.sh
     - Lambda 없이 D가 안 되면 D'(fluent-bit 2차 output → Firehose)로 바꾼다.
   - internal(100.64) 서브넷이 사내망·peering으로 나갈 때는 같은 AZ의 private NAT를 거친다. EFS·캐시 자체 서브넷은 local 경로만 둔다 (외부에서 써야 하면 routable 네트워크를 쓴다).
 - 다음 할 일 (순서대로):
-  1. 실계정 검증 (테스트 계정, 03-opensearch/README.md 9장): 03-opensearch apply → 04-eks `eks_logs_to_opensearch = true` apply → fluent-bit `aoss` 적재 확인, OpenSearch 막혔을 때 CloudWatch 출력 독립성, 폐쇄망 Dashboards 로그인. 특히 EKS community fluent-bit 애드온 이미지의 opensearch 출력이 `AWS_Service_Name aoss`를 지원하는지가 핵심
-  2. 검증 결과 반영 후 03-opensearch README "상태" 갱신
+  1. vpce 서브넷 용량 보완 (OpenSearch endpoint 몫을 01-network 용량 검사에 포함 등) — 사용자 결정 후
+  2. (선택) Dashboards 브라우저 접속 확인, fluent-bit `Merge_Log_Key` 검토
   3. 05-pod: 기본 StorageClass(현재 클러스터에 없음), Helm(LB Controller 등), 워크로드. 애드온은 이미 04-eks에 있음.
   - 기타:
     - 테스트 계정 정리 스크립트 수정. AWS Backup의 EKS 복구 지점은 부모(composite)를 지우기 전에 하위 복구 지점부터 지워야 한다.
