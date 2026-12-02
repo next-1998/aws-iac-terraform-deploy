@@ -1182,6 +1182,7 @@ run "vpce_capacity_counts_reserved_ips" {
     az_count            = 2
     subnet_cidrs        = { edge = { a = "10.227.0.0/27", b = "10.227.0.32/27" }, vpce = { a = "10.227.0.64/28", b = "10.227.0.80/28" }, transit = { a = "10.227.0.96/28", b = "10.227.0.112/28" } }
     interface_endpoints = ["ssm", "ssmmessages", "logs", "monitoring", "ec2", "elasticloadbalancing", "ecr.api", "ecr.dkr", "sts", "eks", "eks-auth"]
+    enable_flow_logs    = false
     vpce_reserved_ips   = 1
   }
   expect_failures = [output.input_checks]
@@ -1198,6 +1199,7 @@ run "vpce_capacity_fits_without_reserved" {
     az_count            = 2
     subnet_cidrs        = { edge = { a = "10.227.0.0/27", b = "10.227.0.32/27" }, vpce = { a = "10.227.0.64/28", b = "10.227.0.80/28" }, transit = { a = "10.227.0.96/28", b = "10.227.0.112/28" } }
     interface_endpoints = ["ssm", "ssmmessages", "logs", "monitoring", "ec2", "elasticloadbalancing", "ecr.api", "ecr.dkr", "sts", "eks", "eks-auth"]
+    enable_flow_logs    = false
   }
   assert {
     condition     = output.contract.endpoints.vpce_capacity == 11 && output.contract.endpoints.vpce_reserved_ips == 0

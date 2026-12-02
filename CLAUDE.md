@@ -45,6 +45,11 @@ bash tests/nested_checks.sh
 
 ## 작업 현황
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
+- **2026-12-02 인수인계 (다음 Claude가 먼저 볼 것)**
+  - 네트워크 전체 테스트(`tests/site.tftest.hcl`, 로컬 Terraform 1.17): 76 통과 / 1 실패였음. 실패는 새 run에 `enable_flow_logs = false`가 빠져 Flow Logs 검사에 걸린 것 → 두 새 run에 추가함 (이 커밋)
+  - **그 뒤 `vpce_capacity_counts_reserved_ips`(막혀야 하는 run)가 막히지 않음** ("expected to fail but did not"). 처음 통과는 Flow Logs 검사 때문이었음. 즉 **수동 `subnet_cidrs`(/28 vpce)에서 vpce 용량 검사(`checks.tf` vpce_capacity)가 동작하지 않는 것으로 보임**. 의심: `local.subnet_cidrs["vpce"]`(수동 모드는 `local.manual_cidrs`, layout.tf:158)의 키·모양이 `vpce_capacity` 계산식(`for az, c in try(local.subnet_cidrs["vpce"], {})`, checks.tf:121)과 맞지 않아 빈 값 → 용량 1000. 테스트 환경(/28 수동)이 plan을 통과하고 apply에서 실패한 것도 이 때문일 수 있음 (기존 버그 가능성)
+  - 할 일: (1) `manual_cidrs` 모양 확인 후 `vpce_capacity` 계산 수정 (2) `tests/`에서 두 vpce run 재실행 (임시로 run만 뽑은 파일 + `terraform test -filter=<파일>`, `tests/`에서 init 필요) (3) 통과하면 `01-network/` 테스트 6개도 실행 (4) 03-opensearch README 10장 "보완 필요" → "`vpce_reserved_ips`로 보완함" 갱신
+  - test-iac 서버는 중지 상태 (콘솔에서 켜야 함). 이 PC에는 AWS 자격 증명 없음
 - 2026-12-02 (vpce 용량 보완, **전체 회귀 테스트 미완료**): 01-network `vpce_reserved_ips`(기본 0, 03-opensearch를 쓰면 1) 추가 → 용량 검사 `interface_endpoints + vpce_reserved_ips ≤ vpce 용량`. 계약 `endpoints.vpce_capacity`·`vpce_reserved_ips` 추가. 03-opensearch는 `vpce_capacity - interface 수 ≥ 1`이 아니면 plan에서 막음 (옛 계약은 검사 생략).
   - 테스트: 03-opensearch 8개 통과 (새 2개 포함). `tests/site.tftest.hcl`에 새 run 2개(`vpce_capacity_counts_reserved_ips`, `vpce_capacity_fits_without_reserved`) 추가했으나 **전체 77개 실행 중 네트워크 종료로 결과 미확인 (13개까지 통과)** → 다음에 `tests/`와 `01-network/` 테스트를 끝까지 돌려 확인할 것 (Terraform 1.17 필요: test-iac 서버 또는 로컬 1.17)
   - 남은 문서 작업: 03-opensearch README 10장 "보완 필요"를 "보완함(vpce_reserved_ips)"으로 갱신
