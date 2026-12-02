@@ -25,14 +25,18 @@ if curl -s -m 5 -o /dev/null https://checkip.amazonaws.com; then echo "RESULT in
 
 echo; echo "== 2. Firehose(direct)에 직접 넣기 (비용 옵션 경로)"
 NOW=$(date -u +%FT%TZ)
+# 레코드 파일: {"Data": "<문서 JSON 문자열>"} (CLI 축약 문법은 JSON 값을 못 받음)
+mkrec() { python3 -c 'import json,sys; print(json.dumps({"Data": sys.argv[1]}))' "$1" > "$2"; }
+DOC1="{\"@timestamp\":\"$NOW\",\"run\":\"$RUN_ID\",\"msg\":\"direct-single\"}"
+mkrec "$DOC1" /tmp/rec1.json
 aws firehose put-record --region "$REGION" --delivery-stream-name "$STREAM_DIRECT" --cli-binary-format raw-in-base64-out \
-  --record "Data={\"@timestamp\":\"$NOW\",\"run\":\"$RUN_ID\",\"msg\":\"direct-single\"}" \
-  && echo "RESULT firehose_put=OK" || echo "RESULT firehose_put=FAIL"
+  --record file:///tmp/rec1.json && echo "RESULT firehose_put=OK" || echo "RESULT firehose_put=FAIL"
 # 여러 줄을 한 레코드로 묶은 것 (simple_aggregation 흉내): 문서로 나뉘는지 확인
+DOC2="{\"@timestamp\":\"$NOW\",\"run\":\"$RUN_ID\",\"msg\":\"direct-agg-1\"}
+{\"@timestamp\":\"$NOW\",\"run\":\"$RUN_ID\",\"msg\":\"direct-agg-2\"}"
+mkrec "$DOC2" /tmp/rec2.json
 aws firehose put-record --region "$REGION" --delivery-stream-name "$STREAM_DIRECT" --cli-binary-format raw-in-base64-out \
-  --record "Data={\"@timestamp\":\"$NOW\",\"run\":\"$RUN_ID\",\"msg\":\"direct-agg-1\"}
-{\"@timestamp\":\"$NOW\",\"run\":\"$RUN_ID\",\"msg\":\"direct-agg-2\"}" \
-  && echo "RESULT firehose_put_agg=OK" || echo "RESULT firehose_put_agg=FAIL"
+  --record file:///tmp/rec2.json && echo "RESULT firehose_put_agg=OK" || echo "RESULT firehose_put_agg=FAIL"
 
 %{ if test_cwlogs ~}
 echo; echo "== 3. CloudWatch Logs에 넣기 (D 방식 경로: 구독 필터 → Firehose cwlogs)"
@@ -59,10 +63,12 @@ AK=$(echo "$CREDS" | python3 -c 'import json,sys;print(json.load(sys.stdin)["Acc
 SK=$(echo "$CREDS" | python3 -c 'import json,sys;print(json.load(sys.stdin)["SecretAccessKey"])')
 ST=$(echo "$CREDS" | python3 -c 'import json,sys;print(json.load(sys.stdin)["Token"])')
 
+# OpenSearch Serverless는 본문 해시 헤더(x-amz-content-sha256)가 필요
 query() {
+  BODY="{\"query\":{\"match\":{\"run\":\"$RUN_ID\"}}}"
+  HASH=$(printf '%s' "$BODY" | sha256sum | cut -d' ' -f1)
   curl -s -m 20 --aws-sigv4 "aws:amz:$REGION:aoss" --user "$AK:$SK" -H "x-amz-security-token: $ST" \
-    -H "Content-Type: application/json" "$ENDPOINT/$1/_search?size=20" \
-    -d "{\"query\":{\"match\":{\"run\":\"$RUN_ID\"}}}"
+    -H "x-amz-content-sha256: $HASH" -H "Content-Type: application/json" "$ENDPOINT/$1/_search?size=20" -d "$BODY"
 }
 
 for IDX in $INDEXES; do

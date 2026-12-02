@@ -1,5 +1,20 @@
 # PoC: OpenSearch Serverless 폐쇄망 확인
 
+## 결과 (2026-12-02, 테스트 계정, ap-northeast-2, classic endpoint) — destroy 완료
+
+| # | 확인 | 결과 |
+|---|---|---|
+| 0 | 인터넷 차단 | ✅ BLOCKED |
+| 1 | 컬렉션 주소 → VPC 안 사설 IP | ✅ (classic endpoint가 private hosted zone 생성) |
+| 2 | 클라이언트 → Firehose(VPC 설정) → 비공개 컬렉션 | ✅ 한 줄 레코드 3건 모두 인덱스에 들어감 |
+| 3 | 여러 줄을 묶은 레코드 | ❌ bulk 요청이 깨짐 (`Malformed action/metadata line`) — **같은 배치의 다른 레코드까지 실패**. OpenSearch 목적지에는 레코드 하나 = 문서 하나로만 보내야 함 → Firehose 5KB 올림 과금을 피할 수 없음 |
+| 4 | CloudWatch Logs 구독 → Firehose → OpenSearch (D) | ❌ Firehose 생성 실패: `DecompressionProcessor is currently only supported for destination type S3, Splunk and Snowflake` → Lambda 없이는 불가 |
+| 5 | 정책·컬렉션을 AWS API만으로 | ✅ (REST API·Lambda 없음) |
+| - | S3 전체 백업 (AllDocuments) | ✅ |
+| 6 | nextgen endpoint | 확인 안 함 (classic으로 충분) |
+
+참고: 테스트 스크립트에서 고친 것 — AWS CLI `--record`는 파일(`file://`)로, OpenSearch Serverless 요청에는 `x-amz-content-sha256` 헤더 필요.
+
 03-opensearch 형태를 Serverless로 정하기 전에, **인터넷·NAT가 없는 VPC에서** 아래가 되는지 확인합니다. 버리는 코드입니다 (단계 코드 아님, module repo 미사용). 확인이 끝나면 destroy.
 
 ## 확인 항목

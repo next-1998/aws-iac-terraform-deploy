@@ -45,6 +45,16 @@ bash tests/nested_checks.sh
 
 ## 작업 현황
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
+- 2026-12-02 (PoC 후): 폐쇄망 PoC를 test-iac 서버(`ssh test-iac`, ec2-user, Terraform 1.17, 역할 role-terraform-iac)에서 실행하고 destroy 완료 (잔여 리소스 0 확인). 결과는 `03-opensearch/poc-closed-network/README.md` 맨 위.
+  - **OpenSearch Serverless 확정**: 폐쇄 VPC에서 Firehose → 비공개 컬렉션 전달 성공, 정책 모두 AWS API.
+  - **D 방식 불가** (Firehose Decompression이 OpenSearch 목적지 미지원) → OpenSearch 경로는 fluent-bit → Firehose (D').
+  - **묶은 레코드 불가** (bulk가 깨져 다른 레코드까지 실패) → 로그 한 줄 = Firehose 레코드 하나 → 5KB 올림 과금. 앞서 계산한 비용 옵션 $55는 무효 (한 줄 300B면 월 1TB에 약 $485, us-east-1).
+  - **사용자 결정: 전송 수단은 C안** (fluent-bit → OpenSearch 직접, Firehose 안 씀). 보관 출력(CloudWatch → S3)을 항상 함께 두어 OpenSearch 장애 시에도 보관 로그 유실 없음.
+  - **사용자 결정: OpenSearch는 선택 기능** (기본 끔: 03-opensearch 미배포 + 04-eks `eks_logs_to_opensearch = false`).
+  - **사용자 결정: 요구사항이 적어 homenic 기준으로 진행.** fluent-bit opensearch 출력 기본값은 `homenic/aws-saas-toolkit/aws-tf/modules/eks-echo/aws-for-fluent-bit`를 따름 (차이: `aoss`, 날짜별 인덱스 `eks-<클러스터>`, Pod 로그만, 비밀번호 인증 안 씀). homenic의 일반 도메인 모듈과 Serverless IAM 권한 방식(`aoss:CreateIndex` 등을 IAM에 넣음 → 403 예상, IAM에는 `aoss:APIAccessAll`)은 따르지 않음.
+  - 비용 모드(Pod 로그를 CloudWatch 대신 S3 직접)는 이번에 만들지 않음 (설계 부록 B).
+  - 설계 초안 `03-opensearch/README.md`를 위 내용으로 다시 쓰고 가독성 정리 (본문 1~9장 + 부록 A~C).
+  - test-iac 서버: 두 repo가 `~/iac/`에 있음. module repo는 읽기 전용 deploy key(`~/.ssh/gh_module`, Host `github-module`)로 pull. deploy repo는 HTTPS(공개).
 - 2026-12-02: 03-opensearch 설계 초안(`03-opensearch/README.md`)과 폐쇄망 PoC(`03-opensearch/poc-closed-network/`) 작성. 코드 구현·배포는 아직 없음.
   - 설계 원칙 3가지를 위 "설계 원칙"에 추가 (번호, 네트워크, Lambda 지양). 설계할 때 반드시 확인.
   - 결정:
@@ -68,9 +78,9 @@ bash tests/nested_checks.sh
     - Lambda 없이 D가 안 되면 D'(fluent-bit 2차 output → Firehose)로 바꾼다.
   - internal(100.64) 서브넷이 사내망·peering으로 나갈 때는 같은 AZ의 private NAT를 거친다. EFS·캐시 자체 서브넷은 local 경로만 둔다 (외부에서 써야 하면 routable 네트워크를 쓴다).
 - 다음 할 일 (순서대로):
-  1. **폐쇄망 PoC 실행** (`03-opensearch/poc-closed-network/README.md`): 테스트 계정에서 apply → 테스트 EC2 `/var/log/poc-result.log` 확인 → `aoss_endpoint_type=nextgen`으로 다시 → destroy. 시간당 약 $0.5. Terraform validate·스크립트 문법 검사만 끝났고 실제 apply는 아직 안 함
-  2. PoC 결과로 형태 확정 (README "결과에 따른 다음 단계" 표) → 03-opensearch 구현 (module repo에 Serverless·구독 필터 모듈, Firehose 모듈에 OpenSearch·VPC 목적지 추가)
-  3. 04-eks에 OpenSearch 로그 연결 (`eks_pod_log_destination`, 구독 필터)
+  1. 구현 시작 여부 사용자 확인 (기본값은 `03-opensearch/README.md` 7장 제안값으로 구현, 사이트별 변경 가능)
+  2. 구현: module repo `module/analytics/aws-opensearchserverless-workload/*` → 03-opensearch → 04-eks (fluent-bit opensearch 출력, 자체 data access 정책) → 01-network·03-compute 허용 목록, NAMING.md
+  3. 테스트 클러스터에서 확인 (README 9장): fluent-bit `aoss` 적재, 출력 독립성, 폐쇄망 Dashboards 로그인
   4. 05-pod: 기본 StorageClass(현재 클러스터에 없음), Helm(LB Controller 등), 워크로드. 애드온은 이미 04-eks에 있음.
   - 기타:
     - 테스트 계정 정리 스크립트 수정. AWS Backup의 EKS 복구 지점은 부모(composite)를 지우기 전에 하위 복구 지점부터 지워야 한다.
