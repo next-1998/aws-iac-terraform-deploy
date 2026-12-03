@@ -1,0 +1,2 @@
+key,kubernetes_version,service_ipv4_cidr,support_type,endpoint_public_access,admin_role_arns,backup_plans,log_retention_days,control_plane_node_group,vpc_cni_version,kube_proxy_version,pod_identity_agent_version,memo
+main,1.37,172.20.0.0/16,STANDARD,false,arn:aws:iam::111111111111:role/Admin,daily,14,mgmt,,,,클러스터 한 줄. 여러 값은 ;로 구분

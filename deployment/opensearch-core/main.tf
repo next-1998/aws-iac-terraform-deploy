@@ -6,7 +6,7 @@
 #   3) 네트워크 정책 : 공개 차단, 이 VPC endpoint만 (컬렉션 + Dashboards)
 #   4) 컬렉션        : time series, 대기 복제본은 운영 모드에서만
 #   5) lifecycle     : 인덱스 보관 기간
-#   6) data access   : 관리자 (로그를 넣는 쪽 권한은 넣는 단계가 자기 정책으로. 예: 04-eks fluent-bit)
+#   6) data access   : 관리자 (로그를 넣는 쪽 권한은 넣는 단계가 자기 정책으로. 예: 05-node fluent-bit)
 ############################################################
 module "vpc_endpoint" {
   source = "../../../aws-iac-terraform-module/module/analytics/aws-opensearchserverless-workload/vpc-endpoint"

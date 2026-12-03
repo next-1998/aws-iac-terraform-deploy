@@ -3,6 +3,7 @@
 #   켜기·끄기·버전: src/addons.csv (no, name, enabled, version, memo). 파일이 없으면 아래 기본값(default)
 #   addon별 설정 JSON: tfvars eks_addon_configs (addon 이름 → JSON 문자열)
 #   권한(Pod Identity 역할)·설치 순서는 코드가 addon 이름으로 정함 (아래 catalog)
+#   05-node는 노드그룹 뒤에 까는 addon만 (vpc-cni, kube-proxy, eks-pod-identity-agent는 04-eks)
 ############################################################
 locals {
   p = "arn:${data.aws_partition.current.partition}:iam::aws:policy"
@@ -16,10 +17,10 @@ locals {
   # pin     : 관리 노드가 따로 있을 때(placement.separated) nodeSelector(iac/role = mgmt)·toleration(CriticalAddonsOnly)을 넣을 설정 위치
   #           "" = 최상위, "controller" = controller 아래 등. 관리용 Deployment만 (DaemonSet은 모든 노드에 떠야 하므로 넣지 않음)
   #           ⚠️ 키 위치는 addon 설정 스키마(aws eks describe-addon-configuration)로 실계정 확인 필요 — placement.tf 참고
+  # 노드보다 먼저 까는 addon은 04-eks(클러스터)가 관리. 이 단계 CSV에 넣으면 plan에서 막음
+  base_addon_names = ["vpc-cni", "kube-proxy", "eks-pod-identity-agent"]
+
   addon_catalog = {
-    "vpc-cni"                                 = { phase = "base", default = true, required = true, roles = { cni = { sa = "aws-node", policies = ["${local.p}/AmazonEKS_CNI_Policy"] } } }
-    "kube-proxy"                              = { phase = "base", default = true, required = true }
-    "eks-pod-identity-agent"                  = { phase = "base", default = true, required = true }
     "coredns"                                 = { phase = "node", default = true, required = true, pin = [""] }
     "aws-ebs-csi-driver"                      = { phase = "node", default = true, pin = ["controller"], roles = { ebscsi = { sa = "ebs-csi-controller-sa", policies = ["${local.p}/AmazonEBSCSIDriverPolicyV2"], template = "ebs-kms" } } }
     "aws-efs-csi-driver"                      = { phase = "node", default = true, pin = ["controller"], roles = { efscsi = { sa = "efs-csi-controller-sa", policies = ["${local.p}/service-role/AmazonEFSCSIDriverPolicy"] }, efsnode = { sa = "efs-csi-node-sa", policies = ["${local.p}/AmazonElasticFileSystemsUtils"] } } }
@@ -86,7 +87,8 @@ locals {
   }
   addons_csv_errors = concat(
     local.addons_from_csv && !alltrue([for c in ["no", "name", "enabled"] : contains(keys(local.addons_csv_rows[0]), c)]) ? ["필수 열 없음: no, name, enabled (헤더 예: src/addons.example.csv)"] : [],
-    flatten([for c in local.addons_csv_checks : [for k, ok in c.ok : "${c.r.line}행(${c.r.name}): ${local.addons_csv_messages[k]}" if !ok]]),
+    flatten([for c in local.addons_csv_checks : [for k, ok in c.ok : "${c.r.line}행(${c.r.name}): ${local.addons_csv_messages[k]}" if !ok && !contains(local.base_addon_names, c.r.name)]]),
+    [for r in local.addons_csv_parsed : "${r.line}행(${r.name}): 노드보다 먼저 까는 addon은 04-eks에서 관리합니다 (eks_cluster 또는 cluster.csv의 버전 열). 이 CSV에서 빼세요" if contains(local.base_addon_names, r.name)],
   )
 
   # 켤 addon → 버전 (빈칸이면 null = 클러스터 버전의 기본 버전)

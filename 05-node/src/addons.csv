@@ -1,8 +1,5 @@
 no,name,enabled,version,memo
-1,vpc-cni,true,,필수. Pod 네트워크 (VPC IP)
 2,coredns,true,,필수. 클러스터 DNS
-3,kube-proxy,true,,필수. Service 라우팅
-4,eks-pod-identity-agent,true,,필수. Pod Identity
 5,aws-ebs-csi-driver,true,,EBS 볼륨(PV). ebs 키 암호화
 6,aws-efs-csi-driver,true,,EFS 볼륨(PV)
 7,aws-mountpoint-s3-csi-driver,false,,S3 버킷 마운트. 버킷 권한은 eks_addon_policy_arns.s3csi

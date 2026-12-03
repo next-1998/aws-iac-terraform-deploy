@@ -1,11 +1,11 @@
 ############################################################
 # OpenSearch 전송 권한 (eks_logs_to_opensearch = true일 때)
-#   03-opensearch는 이 단계의 fluent-bit 역할을 알 수 없으므로(뒤 번호), 로그를 넣는 이 단계가 자기 data access 정책을 만듦
+#   03-opensearch는 이 단계의 fluent-bit 역할을 알 수 없으므로(뒤 번호), 로그를 넣는 이 단계(05-node)가 자기 data access 정책을 만듦
 #   정책 <접두어>-os-eks<클러스터 키>: fluent-bit Pod Identity 역할 → 인덱스 <클러스터 이름>-* 생성·쓰기만
 #   IAM 쪽 권한(aoss:APIAccessAll)은 eks-common fluentbit 역할 인라인 정책 (policies/pod-fluentbit.json.tftpl)
 ############################################################
 locals {
-  os_policy_name = local.enabled ? "${local.network.base.name_prefix}-os-eks${var.eks_cluster.key}" : ""
+  os_policy_name = local.enabled ? "${local.network.base.name_prefix}-os-eks${local.cluster.cluster_key}" : ""
 }
 
 module "opensearch_access" {
@@ -19,7 +19,7 @@ module "opensearch_access" {
       { ResourceType = "collection", Resource = ["collection/${local.opensearch.name}"], Permission = ["aoss:DescribeCollectionItems"] },
       { ResourceType = "index", Resource = ["index/${local.opensearch.name}/${local.np_eks}-*"], Permission = ["aoss:CreateIndex", "aoss:UpdateIndex", "aoss:DescribeIndex", "aoss:WriteDocument"] },
     ]
-    Principal = [module.eks_common[0].contract.pod_role_arns["fluentbit"]]
+    Principal = [module.eks_pod_roles[0].role_arns["fluentbit"]]
   }])
 }
 

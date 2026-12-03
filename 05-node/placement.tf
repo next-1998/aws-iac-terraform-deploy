@@ -1,17 +1,17 @@
 ############################################################
-# 관리용·서비스용 Pod 배치 (05-pod·06-app이 계약 값으로 읽음)
+# 관리용·서비스용 Pod 배치 (06-pod·07-app이 계약 값으로 읽음)
 #   노드 역할: mgmt 칸 노드그룹 = mgmt, svc1~3 칸 = svc → 노드 라벨 iac/role (eks-nodegroup이 붙임, 사이트 labels보다 우선)
 #   관리 노드가 따로 있으면(mgmt + svc 노드그룹이 함께) 강제 분리 (placement.separated = true):
 #     관리 노드  : taint CriticalAddonsOnly=true:NoSchedule 자동 (AWS 권장 시스템 노드그룹 키) → toleration 없는 Pod(앱 등)는 못 올라옴
-#     관리용 Pod : nodeSelector iac/role = mgmt + toleration (자격 + 지정). EKS addon은 catalog pin 위치에 코드가 넣음, 05-pod는 계약 값을 씀
-#     서비스용 Pod: nodeSelector iac/role = svc (06-app). 서비스 노드는 자동 taint 없음 (서비스별 전용 노드가 필요하면 사이트가 taints로)
+#     관리용 Pod : nodeSelector iac/role = mgmt + toleration (자격 + 지정). EKS addon은 catalog pin 위치에 코드가 넣음, 06-pod는 계약 값을 씀
+#     서비스용 Pod: nodeSelector iac/role = svc (07-app). 서비스 노드는 자동 taint 없음 (서비스별 전용 노드가 필요하면 사이트가 taints로)
 #   mgmt 칸 노드그룹만 있으면 같은 노드 공유: taint·selector·toleration 모두 없음
 #   DaemonSet(vpc-cni, kube-proxy, fluent-bit, 노드 에이전트)은 모든 노드에 떠야 하므로 nodeSelector를 넣지 않음
 #   ⚠️ addon별 키 위치(pin)와 DaemonSet의 taint 허용 여부는 실계정에서 확인 필요 (describe-addon-configuration, 관리 노드에 DaemonSet Pod가 뜨는지)
 ############################################################
 locals {
   role_label_key = "iac/role"
-  node_roles     = { for k, v in var.eks_node_groups : k => v.slot == "mgmt" ? "mgmt" : "svc" }
+  node_roles     = { for k, v in local.node_groups : k => v.slot == "mgmt" ? "mgmt" : "svc" }
 
   placement_separated = contains(values(local.node_roles), "mgmt") && contains(values(local.node_roles), "svc")
 

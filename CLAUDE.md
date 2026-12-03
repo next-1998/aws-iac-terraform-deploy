@@ -9,7 +9,7 @@
 - 모듈을 추가·수정해야 하면 module repo에서 하고, 조합은 이 repo의 `deployment/`에서 한다.
 
 ## 구조 요약
-- 단계 폴더: `00-bootstrap` → `01-network` → `02-*` → `03-*` → `04-eks` → `05-pod`
+- 단계 폴더: `00-bootstrap` → `01-network` → `02-*` → `03-*` → `04-eks`(클러스터) → `05-node`(노드·addon) → `06-pod` → `07-app` (06·07은 설계만, 보류)
   - 같은 번호끼리는 서로 의존하지 않는다 (병렬 apply 가능). 앞 단계 값은 **Parameter Store**(`/iac/<site>/<단계>/...`)로 읽는다.
   - 삭제는 번호의 반대 순서.
 - `deployment/`: 조합 코드. `<유형>-common`(1차: 서브넷·공통 SG·IAM 등) + `<유형>-<용도>`(2차: 목적 리소스).
@@ -45,6 +45,14 @@ bash tests/nested_checks.sh
 
 ## 작업 현황
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
+- **2026-12-03 (EKS 클러스터·노드 분리 + CSV, 완료 · 실계정 apply 전)**
+  - **사용자 결정**: 04-eks = 클러스터, 05-node = 노드 (state·CSV 따로). 내부 대역 EKS 4칸 서브넷은 **04-eks가 모두** 만듦, base addon 버전은 **cluster.csv 열로**
+  - 새 공용 모듈: `deployment/eks-pod-roles` (Pod Identity 역할, 04·05 공용. 정책 템플릿 이동), `deployment/eks-node-common` (노드그룹 서브넷 결정 + Pod·노드·Container Insights 로그 그룹). `eks-common`은 클러스터 전용 (4칸 서브넷, 컨트롤 플레인 서브넷 `cp_subnet_use`, 컨트롤 플레인 로그만)
+  - **04-eks**: `eks_cluster`(tfvars) 또는 `src/cluster.csv` 한 줄 (둘 다면 plan 에러), 새 열 `control_plane_node_group`, `vpc_cni_version`·`kube_proxy_version`·`pod_identity_agent_version`. base addon 3개 + `cni` 역할. 계약 `/iac/<site>/04-eks/cluster`에 `slot_subnet_ids`·`slot_subnet_cidrs`·`base_addons`·`pod_roles` 추가. addons.tf·addon_configs.tf·opensearch.tf·placement.tf는 05-node로 이동. 테스트 8개 통과
+  - **05-node** (신규): 노드그룹(`eks_node_groups` + `src/node_groups.csv` 합침, 같은 이름이면 에러), `src/addons.csv`(base addon 넣으면 에러), 배치(placement.tf), Pod 로그·OpenSearch 전송, eksadm kubeconfig, `eks_log_retention_days`. 계약 `/iac/<site>/05-node/nodes` (base addon·cni 역할 합쳐서). 테스트 24개 통과 (새: node_groups CSV 2개, base addon 거부 1개)
+  - 번호 변경: 05-pod → **06-pod**, 06-app → **07-app** (git mv, 문서 참조 갱신). 루트 README 단계 표, 03-opensearch README(`eks_logs_to_opensearch`는 05-node), network-base 문서 주석 갱신
+  - 검증: 로컬 Terraform 1.17.2 mock — 04-eks 8, 05-node 24 통과, eks 관련 deployment 모듈 6개 validate 통과, `tests/nested_checks.sh` 통과. `tests/site.tftest.hcl`(77개, 오래 걸림)은 주석만 바뀌어 안 돌림
+  - ⚠️ 남은 일: 실계정 apply 검증 (04-eks → 05-node 순서, 05-node destroy → 04-eks destroy), 앞 항목의 배치 실계정 확인, 이미 배포된 사이트 state 이전 절차(`removed`·`import`)는 실제 사이트가 생길 때
 - **2026-12-03 (05-pod 설계 시작 + 04-eks 보완 완료)**
   - **사용자 결정**
     - Pod를 **관리용(05-pod, 플랫폼)**과 **서비스용(06-app, 업무 워크로드)** 단계로 분리 (서비스용이 관리용 기반을 쓰므로 뒤 번호)
@@ -58,7 +66,7 @@ bash tests/nested_checks.sh
     - 계약 `cluster.placement`(separated, label_key, mgmt_selector, svc_selector, mgmt_tolerations, mgmt_taint)·`node_groups.<키>.{slot, role, labels, taints}`
     - 04-eks 테스트 22개 통과 (새 5개)
     - ⚠️ 실계정 확인 필요: addon별 pin 키 위치(describe-addon-configuration), DaemonSet(eks-node-monitoring-agent, NFM agent, CloudWatch agent)이 관리 노드 taint를 허용해 뜨는지. custom AMI 노드그룹은 라벨·taint 변경 시 노드 순차 교체
-  - **다음 작업 (사용자 결정, 미착수): EKS 클러스터·노드 분리 + CSV**
+  - ~~다음 작업: EKS 클러스터·노드 분리 + CSV~~ → 위 "EKS 클러스터·노드 분리" 항목에서 완료. 아래 계획 메모는 참고용
     - 04-eks = 클러스터 (EKS 서브넷, KMS, 클러스터 역할·SG, 클러스터, OIDC, access entry, base addon 3개, 컨트롤 플레인 로그) + `src/cluster.csv`
     - 05-node (신규) = 노드그룹, 라벨·taint·배치, node addon, addon Pod Identity 역할, Pod 로그 그룹, OpenSearch 전송, eksadm kubeconfig + `src/node_groups.csv`, `src/addons.csv`(04-eks에서 이동)
     - 보류 중인 05-pod → 06-pod, 06-app → 07-app (번호만)
@@ -147,7 +155,7 @@ bash tests/nested_checks.sh
 - 다음 할 일 (순서대로):
   1. ~~vpce 용량 검사 마무리~~ (2026-12-02 완료)
   2. ~~Dashboards 접속 확인, 문서 거부 원인~~ (2026-12-02 완료, A+B 적용)
-  3. 05-pod: 기본 StorageClass(현재 클러스터에 없음), Helm(LB Controller 등), 워크로드. 애드온은 이미 04-eks에 있음.
+  3. 06-pod (보류 중, 전 05-pod): 기본 StorageClass(현재 클러스터에 없음), Helm(LB Controller 등), 워크로드. addon은 이미 04-eks·05-node에 있음.
   - 기타:
     - 테스트 계정 정리 스크립트 수정. AWS Backup의 EKS 복구 지점은 부모(composite)를 지우기 전에 하위 복구 지점부터 지워야 한다.
     - NAT 경로(internal → private NAT) 실계정 검증. TGW가 있는 환경이 필요하다.

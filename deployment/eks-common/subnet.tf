@@ -1,21 +1,23 @@
 ############################################################
-# EKS 노드 서브넷: 용도 태그(Use-eks-<노드그룹>) 서브넷을 찾고, 없으면 내부 대역 EKS 칸에 자기 서브넷 + AZ별 라우트 테이블
+# EKS 노드 서브넷: 내부 대역 EKS 4칸(mgmt, svc1~3) 자기 서브넷 + AZ별 라우트 테이블 (노드그룹과 무관하게 항상)
+#   노드그룹별 routable 서브넷(태그 Use-eks-<노드그룹>)은 05-node가 조회
 #   자기 서브넷은 내부 대역(100.64.0.0/16)이라 사내망에 직접 라우팅되지 않음
 #     0.0.0.0/0   → 같은 AZ의 public NAT    (01-network enable_public일 때. 아니면 인터넷 경로 없음)
 #     사내망·peering 대역 → 같은 AZ의 private NAT (01-network private NAT가 있을 때. 내부 대역 → routable로 변환)
 #     S3/DynamoDB gateway endpoint 연결 (ECR 이미지 레이어는 S3에서 받음)
 ############################################################
-module "subnet_use" {
-  source   = "../../../aws-iac-terraform-module/module/_subnet_use_lookup"
-  for_each = var.node_groups
 
-  label           = "EKS 노드그룹 ${each.key} 서브넷"
+# 컨트롤 플레인 ENI 서브넷: 태그 Use-eks-<control_plane_node_group> 서브넷 (없으면 mgmt 칸)
+module "cp_subnet_use" {
+  source = "../../../aws-iac-terraform-module/module/_subnet_use_lookup"
+
+  label           = "EKS 컨트롤 플레인 서브넷 (노드그룹 ${var.control_plane_node_group})"
   vpc_id          = local.base.vpc_id
   azs             = local.azs
-  use             = "eks-${each.key}"
+  use             = "eks-${var.control_plane_node_group}"
   tier            = "private"
-  own_name_prefix = "${local.np}-sbn-eks${each.value}-"
-  need_cidrs      = true
+  own_name_prefix = "${local.np}-sbn-eksmgmt-"
+  need_cidrs      = false
 }
 
 module "subnet" {

@@ -53,7 +53,7 @@ module "oidc" {
   key_target    = "eks${local.c.cluster_key}"
 }
 
-# 클러스터 관리자: Terraform 실행 역할(05-pod), EKS 관리 서버(eksadm), 사이트 관리자 역할
+# 클러스터 관리자: Terraform 실행 역할(05-node·06-pod), EKS 관리 서버(eksadm), 사이트 관리자 역할
 module "access_entry" {
   source   = "../../../aws-iac-terraform-module/module/container/aws-eks-workload/access-entry"
   for_each = var.cluster_admins

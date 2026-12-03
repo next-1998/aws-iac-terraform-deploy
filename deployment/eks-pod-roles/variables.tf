@@ -1,0 +1,67 @@
+variable "name" {
+  description = "stack 이름 (Stack·ResourceKey 태그)"
+  type        = string
+  default     = "eks-pod-roles"
+}
+
+variable "np" {
+  description = "이름 접두어 (01-network base.name_prefix)"
+  type        = string
+}
+
+variable "site" {
+  type = string
+}
+
+variable "resource_tags" {
+  type    = map(string)
+  default = {}
+}
+
+variable "cluster_name" {
+  description = "EKS 클러스터 이름 (역할 설명에만 씀)"
+  type        = string
+}
+
+variable "pod_roles" {
+  description = <<-EOT
+    Pod Identity 역할 (키 → 설정). 이름 <np>-role-pod<키>-01, 신뢰 정책 pods.eks.amazonaws.com
+      policy_arns : 연결할 관리형 정책 ARN
+      template    : 이 폴더 policies/pod-<template>.json.tftpl 인라인 정책 (null이면 없음)
+                    fluentbit (Pod·노드 로그 그룹에 쓰기만), ebs-kms (EBS 키로 볼륨 암호화), externaldns (private zone 레코드만)
+  EOT
+  type = map(object({
+    policy_arns = optional(list(string), [])
+    template    = optional(string)
+  }))
+  default = {}
+}
+
+variable "log_group_arns" {
+  description = "fluentbit 템플릿: 쓰기를 허용할 로그 그룹 ARN (Pod·노드 로그)"
+  type        = list(string)
+  default     = []
+}
+
+variable "ebs_kms_key_arn" {
+  description = "ebs-kms 템플릿: 볼륨 암호화 키 (00-bootstrap ebs 키)"
+  type        = string
+  default     = null
+}
+
+variable "private_zone_id" {
+  description = "externaldns 템플릿: 01-network private zone ID"
+  type        = string
+  default     = null
+}
+
+variable "opensearch_arn" {
+  description = "fluentbit 템플릿: OpenSearch Serverless 컬렉션 ARN (05-node eks_logs_to_opensearch). null이면 권한 없음"
+  type        = string
+  default     = null
+}
+
+variable "common_tags" {
+  type    = map(string)
+  default = {}
+}

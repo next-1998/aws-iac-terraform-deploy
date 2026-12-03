@@ -298,7 +298,7 @@ variable "purpose_subnets" {
     용도 지정 서브넷 (선택): 여러 종류의 리소스가 함께 쓰는 서브넷을 01-network에서 미리 만듦
       이름 → { cidrs = { AZ 끝 글자 → CIDR }, use = [이 서브넷에 둘 종류] }
       use: ec2, db, efs, cache, alb, nlb, eks-<노드그룹> (Tier = private). 서브넷 태그 Use-<종류> = true. ec2·eks-*가 있으면 NAT(enable_public)·S3 게이트웨이 경로도 붙임
-           eks-<노드그룹>: 04-eks 그 노드그룹을 이 서브넷에 둠 (EKS를 routable 대역에 둘 때. AZ마다 /23 이상 권장)
+           eks-<노드그룹>: 05-node 그 노드그룹을 이 서브넷에 둠 (EKS를 routable 대역에 둘 때. AZ마다 /23 이상 권장)
       access: 이 서브넷에서 접근할 종류 (db, efs, cache) → 태그 Access-<종류> = true (DB·EFS가 SG 기본 허용에 넣음)
       그 종류를 받는 용도 지정 서브넷이 없으면 각 단계(03-database 등)가 자기 서브넷을 만듦
       라우팅: 사내망 → TGW, peering 대역 → peering (내부 대역 서브넷이면 둘 다 같은 AZ private NAT)

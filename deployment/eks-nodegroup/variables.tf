@@ -46,7 +46,7 @@ variable "role_labels" {
 }
 
 variable "role_taints" {
-  description = "코드가 더하는 taint (04-eks: 관리 노드가 따로 있을 때 mgmt 칸에 CriticalAddonsOnly=true:NoSchedule). 같은 key의 사이트 taint는 이 값으로 대체"
+  description = "코드가 더하는 taint (05-node: 관리 노드가 따로 있을 때 mgmt 칸에 CriticalAddonsOnly=true:NoSchedule). 같은 key의 사이트 taint는 이 값으로 대체"
   type        = list(object({ key = string, value = optional(string), effect = string }))
   default     = []
 }

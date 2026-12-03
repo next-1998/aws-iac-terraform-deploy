@@ -223,7 +223,7 @@ module "contract" {
         var.webide.enabled ? { ec2_webide = module.ec2_webide[0].sg_id } : {},
         var.eksadm.enabled ? { ec2_eksadm = module.ec2_eksadm[0].sg_id } : {},
       )
-      # EKS 관리 서버 (04-eks: SG → EKS API 443 허용, 역할 → 클러스터 관리자 access entry, 서버 → kubeconfig 설정). 꺼져 있으면 null
+      # EKS 관리 서버 (04-eks: SG → EKS API 443 허용, 역할 → 클러스터 관리자 access entry. 05-node: 서버 → kubeconfig 설정). 꺼져 있으면 null
       eksadm = var.eksadm.enabled ? {
         instance_id = module.ec2_eksadm[0].instance_id
         role_arn    = module.ec2_eksadm[0].role_arn

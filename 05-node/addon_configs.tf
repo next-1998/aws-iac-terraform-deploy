@@ -8,7 +8,7 @@
 ############################################################
 locals {
   log_prefix_eks = local.enabled ? "/${local.network.base.vpc_name}/eks/${local.np_eks}" : ""
-  np_eks         = local.enabled ? "${local.network.base.name_prefix}-eks-${var.eks_cluster.key}-01" : ""
+  np_eks         = local.enabled ? local.cluster.cluster_name : "" # 04-eks 계약의 클러스터 이름
   region         = data.aws_region.current.region
 
   # tail 태그: kube.var.log.containers.<pod>_<namespace>_<container>-<id>.log (Pod 이름에는 '_'가 없음)

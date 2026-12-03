@@ -1,4 +1,4 @@
-# 04-eks 단계 루트 검사 (plan만, mock provider). terraform.tfvars 값을 사용합니다.
+# 04-eks (클러스터) 단계 루트 검사 (plan만, mock provider). terraform.tfvars 값을 사용합니다. 노드그룹·addon은 05-node 테스트
 # 앞 단계가 남긴 Parameter Store 값은 아래 override_data로 대신합니다.
 mock_provider "aws" {
   mock_data "aws_ssm_parameter" {
@@ -89,18 +89,12 @@ variables {
     service_ipv4_cidr  = "172.20.0.0/16"
     backup_plans       = ["daily"]
   }
-  eks_node_groups = {
-    mgmt = { slot = "mgmt", instance_types = ["t3.large"] }
-    app  = { slot = "svc1", instance_types = ["t3.large"], max_size = 6, taints = [{ key = "role", value = "app", effect = "NO_SCHEDULE" }] }
-  }
-  eks_log_namespaces = ["app", "batch"]
 }
 
 run "no_eks_by_default" {
   command = plan
   variables {
-    eks_cluster     = null
-    eks_node_groups = {}
+    eks_cluster = null
   }
   assert {
     condition     = length(module.eks_common) == 0 && length(module.eks_cluster) == 0 && output.settings == null
@@ -108,112 +102,90 @@ run "no_eks_by_default" {
   }
 }
 
-run "internal_auto_subnets_and_defaults" {
-  # 태그 Use-eks-* 서브넷이 없으면 내부 대역 EKS 칸 고정 자리. mgmt = [0] /24, svc1 = [2-3] /23
+run "cluster_defaults" {
+  # 내부 대역 EKS 4칸 서브넷 (mgmt [0] /24, svc1 [2-3] /23, svc2 [4-5], svc3 [6-7]), 컨트롤 플레인은 mgmt 칸
+  # base addon 3개, vpc-cni 역할(cni), 관리자 = Terraform 실행 역할 + eksadm, 백업 태그, 컨트롤 플레인 로그만
   command = plan
   assert {
     condition = (
-      output.settings.cluster_name == "hw-iac-dev-an2-eks-main-01" &&
-      jsonencode(output.settings.ng_subnet_cidrs.mgmt) == jsonencode({ "ap-northeast-2a" = "100.64.0.0/24", "ap-northeast-2b" = "100.64.8.0/24" }) &&
-      jsonencode(output.settings.ng_subnet_cidrs.app) == jsonencode({ "ap-northeast-2a" = "100.64.2.0/23", "ap-northeast-2b" = "100.64.10.0/23" }) &&
-      output.settings.mgmt_node_group == "mgmt" && output.settings.ng_tagged.app == false
+      output.settings.cluster_name == "hw-iac-dev-an2-eks-main-01" && output.settings.cp_tagged == false &&
+      jsonencode(output.settings.slot_subnet_cidrs.mgmt) == jsonencode({ "ap-northeast-2a" = "100.64.0.0/24", "ap-northeast-2b" = "100.64.8.0/24" }) &&
+      jsonencode(output.settings.slot_subnet_cidrs.svc1) == jsonencode({ "ap-northeast-2a" = "100.64.2.0/23", "ap-northeast-2b" = "100.64.10.0/23" }) &&
+      jsonencode(output.settings.slot_subnet_cidrs.svc3) == jsonencode({ "ap-northeast-2a" = "100.64.6.0/23", "ap-northeast-2b" = "100.64.14.0/23" })
     )
-    error_message = "서브넷: ${jsonencode(output.settings.ng_subnet_cidrs)}"
+    error_message = "서브넷: ${jsonencode(output.settings.slot_subnet_cidrs)}"
   }
   assert {
-    # 기본 설치 13개 (base 3 + node 10, adot는 ECR Public 이미지라 기본 꺼짐), 필수 Pod Identity 역할, 관리자 = Terraform 실행 역할 + eksadm, 백업 태그
     condition = (
-      jsonencode(output.settings.addons_base) == jsonencode(["eks-pod-identity-agent", "kube-proxy", "vpc-cni"]) &&
-      length(output.settings.addons_node) == 10 && !contains(output.settings.addons_node, "external-dns") && !contains(output.settings.addons_node, "adot") &&
-      jsonencode(output.settings.pod_roles) == jsonencode(["cni", "cwagent", "ebscsi", "efscsi", "efsnode", "fluentbit", "nfm"]) &&
-      output.settings.admins == 2 && jsonencode(output.settings.backup_tags) == jsonencode({ "Backup-daily" = "true" })
+      jsonencode(output.settings.base_addons) == jsonencode(["eks-pod-identity-agent", "kube-proxy", "vpc-cni"]) &&
+      jsonencode(output.settings.pod_roles) == jsonencode(["cni"]) &&
+      output.settings.admins == 2 && jsonencode(output.settings.backup_tags) == jsonencode({ "Backup-daily" = "true" }) &&
+      jsonencode(output.settings.log_groups) == jsonencode(["/aws/eks/hw-iac-dev-an2-eks-main-01/cluster"]) &&
+      output.settings.from_csv == false
     )
-    error_message = "addon·역할: ${jsonencode(output.settings)}"
+    error_message = "설정: ${jsonencode(output.settings)}"
+  }
+}
+
+run "cluster_from_csv" {
+  # src/cluster.csv 한 줄 (tfvars eks_cluster = null). 여러 값은 ;, base addon 버전 지정
+  command = plan
+  variables {
+    eks_cluster = null
+    cluster_csv = "key,kubernetes_version,service_ipv4_cidr,admin_role_arns,backup_plans,vpc_cni_version,memo\nprod,1.37,172.21.0.0/16,arn:aws:iam::111111111111:role/A;arn:aws:iam::111111111111:role/B,daily,v1.20.0-eksbuild.1,메모\n"
   }
   assert {
-    condition = jsonencode(output.settings.log_groups) == jsonencode([
-      "/aws/containerinsights/hw-iac-dev-an2-eks-main-01/performance",
-      "/aws/eks/hw-iac-dev-an2-eks-main-01/cluster",
-      "/hw-iac-dev-an2-vpc-simple-01/eks/hw-iac-dev-an2-eks-main-01/node",
-      "/hw-iac-dev-an2-vpc-simple-01/eks/hw-iac-dev-an2-eks-main-01/pod/_others",
-      "/hw-iac-dev-an2-vpc-simple-01/eks/hw-iac-dev-an2-eks-main-01/pod/app",
-      "/hw-iac-dev-an2-vpc-simple-01/eks/hw-iac-dev-an2-eks-main-01/pod/batch",
-    ])
-    error_message = "로그 그룹: ${jsonencode(output.settings.log_groups)}"
-  }
-  assert {
-    # fluent-bit: namespace마다 출력 + _others는 목록 제외 정규식, cloudwatch-observability는 지표만
     condition = (
-      strcontains(output.settings.configs["fluent-bit"], "pod/app") &&
-      strcontains(output.settings.configs["fluent-bit"], "(?!(app|batch)_)") &&
-      strcontains(output.settings.configs["fluent-bit"], "auto_create_group   Off") &&
-      jsondecode(output.settings.configs["amazon-cloudwatch-observability"]).containerLogs.enabled == false &&
-      jsondecode(output.settings.configs["amazon-cloudwatch-observability"]).applicationSignals.enabled == false
+      output.settings.from_csv == true && output.settings.cluster_name == "hw-iac-dev-an2-eks-prod-01" &&
+      output.settings.admins == 4 && jsonencode(output.settings.backup_tags) == jsonencode({ "Backup-daily" = "true" }) &&
+      module.eks_cluster[0].cluster.version == "1.37"
     )
-    error_message = "addon 설정: ${jsonencode(output.settings.configs)}"
-  }
-  assert {
-    condition     = module.eks_nodegroup["app"].capacity.ok && module.eks_nodegroup["app"].capacity.max_nodes == 28
-    error_message = "노드 수 검사 (svc1 /23 × 2 = 1014 IP / 노드당 36 = 28대): ${jsonencode(module.eks_nodegroup["app"].capacity)}"
+    error_message = "CSV: ${jsonencode(output.settings)}"
   }
 }
 
-run "tagged_subnet_for_node_group" {
-  # 태그 Use-eks-app 서브넷이 AZ마다 있으면 그 서브넷 (routable 배치)
-  command = plan
-  override_data {
-    target = module.eks_common[0].module.subnet_use["app"].data.aws_subnets.use["ap-northeast-2a"]
-    values = { ids = ["subnet-appa"] }
-  }
-  override_data {
-    target = module.eks_common[0].module.subnet_use["app"].data.aws_subnets.use["ap-northeast-2b"]
-    values = { ids = ["subnet-appb"] }
-  }
-  override_data {
-    target = module.eks_common[0].module.subnet_use["app"].data.aws_subnet.use["ap-northeast-2a"]
-    values = { cidr_block = "10.227.4.0/24", tags = { Name = "cust-app-a" } }
-  }
-  override_data {
-    target = module.eks_common[0].module.subnet_use["app"].data.aws_subnet.use["ap-northeast-2b"]
-    values = { cidr_block = "10.227.5.0/24", tags = { Name = "cust-app-b" } }
-  }
-  assert {
-    condition     = output.settings.ng_tagged.app && jsonencode(output.settings.ng_subnet_cidrs.app) == jsonencode({ "ap-northeast-2a" = "10.227.4.0/24", "ap-northeast-2b" = "10.227.5.0/24" })
-    error_message = "태그 서브넷: ${jsonencode(output.settings.ng_subnet_cidrs)}"
-  }
-}
-
-run "custom_ami_node_group" {
+run "reject_csv_and_tfvars_both" {
   command = plan
   variables {
-    eks_node_groups = {
-      mgmt = { slot = "mgmt", instance_types = ["t3.large"], ami_id = "ami-0123456789abcdef0" }
-    }
+    cluster_csv = "key,kubernetes_version,service_ipv4_cidr\nprod,1.37,172.21.0.0/16\n"
+  }
+  expect_failures = [output.cluster_csv_check]
+}
+
+run "reject_bad_csv" {
+  command = plan
+  variables {
+    eks_cluster = null
+    cluster_csv = "key,kubernetes_version,service_ipv4_cidr,vpc_cni_version\nProd,137,not-a-cidr,latest\n"
+  }
+  expect_failures = [output.cluster_csv_check]
+}
+
+run "control_plane_in_tagged_subnet" {
+  # 태그 Use-eks-mgmt 서브넷이 AZ마다 있으면 컨트롤 플레인은 그 서브넷 (routable). 내부 대역 4칸은 그대로 만듦
+  command = plan
+  override_data {
+    target = module.eks_common[0].module.cp_subnet_use.data.aws_subnets.use["ap-northeast-2a"]
+    values = { ids = ["subnet-mgmta"] }
+  }
+  override_data {
+    target = module.eks_common[0].module.cp_subnet_use.data.aws_subnets.use["ap-northeast-2b"]
+    values = { ids = ["subnet-mgmtb"] }
   }
   assert {
-    condition     = module.eks_nodegroup["mgmt"].node_group.ami == "ami-0123456789abcdef0"
-    error_message = "custom AMI가 최우선"
+    condition     = output.settings.cp_tagged == true && toset(output.control_plane_check) == toset(["subnet-mgmta", "subnet-mgmtb"]) && length(output.settings.slot_subnet_cidrs.mgmt) == 2
+    error_message = "컨트롤 플레인 서브넷: ${jsonencode(output.control_plane_check)}"
   }
 }
 
-run "reject_too_many_nodes" {
+run "reject_no_internal_and_no_tagged" {
+  # 내부 대역도 태그 서브넷도 없으면 컨트롤 플레인 서브넷이 없어 plan에서 막음
   command = plan
-  variables {
-    eks_node_groups = {
-      mgmt = { slot = "mgmt", instance_types = ["t3.large"], max_size = 20 } # /24 × 2 = 502 IP / 36 = 13대
-    }
+  override_data {
+    target = data.aws_ssm_parameter.network["subnets"]
+    values = { insecure_value = "{\"ids\":{},\"cidrs\":{},\"manual\":{},\"internal_groups\":{},\"internal\":{}}" }
   }
-  expect_failures = [output.node_group_check]
-}
-
-run "reject_without_mgmt_node_group" {
-  command = plan
-  variables {
-    eks_node_groups = {
-      app = { slot = "svc1", instance_types = ["t3.large"] }
-    }
-  }
-  expect_failures = [output.node_group_check]
+  expect_failures = [output.control_plane_check]
 }
 
 run "reject_missing_endpoints" {
@@ -223,248 +195,4 @@ run "reject_missing_endpoints" {
     values = { insecure_value = "{\"ids\":{},\"gateway\":{\"s3\":\"vpce-s3\"},\"interface\":[\"ssm\",\"logs\"],\"vpce_sg_id\":\"sg-vpce\"}" }
   }
   expect_failures = [output.endpoint_check]
-}
-
-run "addons_csv_select" {
-  # CSV로 고르기: external-dns 켜면 extdns 역할, fluent-bit 끄면 Pod·노드 로그 그룹 없음
-  command = plan
-  variables {
-    addons_csv = "no,name,enabled,version,memo\n1,vpc-cni,true,v1.22.4-eksbuild.14,\n2,coredns,true,,\n3,kube-proxy,true,,\n4,eks-pod-identity-agent,true,,\n5,external-dns,true,,\n"
-  }
-  assert {
-    condition = (
-      jsonencode(output.settings.pod_roles) == jsonencode(["cni", "extdns"]) &&
-      output.addons_enabled["vpc-cni"] == "v1.22.4-eksbuild.14" &&
-      length(output.settings.log_groups) == 1
-    )
-    error_message = "CSV 선택: ${jsonencode(output.settings)} ${jsonencode(output.addons_enabled)}"
-  }
-}
-
-run "reject_required_addon_off" {
-  command = plan
-  variables {
-    addons_csv = "no,name,enabled,version,memo\n1,vpc-cni,false,,\n2,coredns,true,,\n3,kube-proxy,true,,\n4,eks-pod-identity-agent,true,,\n"
-  }
-  expect_failures = [output.addons_enabled]
-}
-
-run "reject_adot_without_cert_manager" {
-  command = plan
-  variables {
-    addons_csv = "no,name,enabled,version,memo\n1,vpc-cni,true,,\n2,coredns,true,,\n3,kube-proxy,true,,\n4,eks-pod-identity-agent,true,,\n5,adot,true,,\n"
-  }
-  expect_failures = [output.addons_enabled]
-}
-
-run "reject_bad_csv" {
-  command = plan
-  variables {
-    addons_csv = "no,name,enabled,version,memo\n1,vpc-cni,true,,\n1,coredns,yes,1.0,\n3,kube-proxy,true,,\n4,eks-pod-identity-agent,true,,\n5,not-an-addon,true,,\n"
-  }
-  expect_failures = [output.addons_enabled]
-}
-
-run "reject_public_image_addon_on_closed_network" {
-  # adot는 이미지를 ECR Public에서 받음 → 인터넷 없는 VPC에서 켜면 plan에서 막힘 (cert-manager는 켬)
-  command = plan
-  variables {
-    addons_csv = "no,name,enabled,version,memo\n1,vpc-cni,true,,\n2,coredns,true,,\n3,kube-proxy,true,,\n4,eks-pod-identity-agent,true,,\n5,cert-manager,true,,\n6,adot,true,,\n"
-  }
-  expect_failures = [output.addons_enabled]
-}
-
-run "application_signals_can_be_enabled_by_site" {
-  # Application Signals는 코드 기본값이라 사이트가 켤 수 있음. containerLogs는 코드가 강제 (끔)
-  command = plan
-  variables {
-    eks_addon_configs = { "amazon-cloudwatch-observability" = "{\"applicationSignals\":{\"enabled\":true},\"containerLogs\":{\"enabled\":true}}" }
-  }
-  assert {
-    condition = (
-      jsondecode(output.settings.configs["amazon-cloudwatch-observability"]).applicationSignals.enabled == true &&
-      jsondecode(output.settings.configs["amazon-cloudwatch-observability"]).containerLogs.enabled == false
-    )
-    error_message = "설정 합치기: ${output.settings.configs["amazon-cloudwatch-observability"]}"
-  }
-}
-
-run "no_opensearch_by_default" {
-  # 기본(eks_logs_to_opensearch = false): OpenSearch 출력·권한 정책 없음, 03-opensearch 값을 읽지 않음
-  command = plan
-  assert {
-    condition     = length(data.aws_ssm_parameter.opensearch) == 0 && length(module.opensearch_access) == 0 && output.opensearch_check == null && !strcontains(output.settings.configs["fluent-bit"], "opensearch")
-    error_message = "기본은 OpenSearch 전송 없음"
-  }
-}
-
-run "opensearch_output" {
-  # 켜면: fluent-bit에 opensearch 출력(aoss SigV4, 날짜별 인덱스 <클러스터>-*, 지정 namespace만) + 이 단계의 data access 정책
-  command = plan
-  variables {
-    eks_logs_to_opensearch    = true
-    eks_opensearch_namespaces = ["app"]
-  }
-  override_data {
-    target = data.aws_ssm_parameter.opensearch[0]
-    values = { insecure_value = "{\"key\":\"log\",\"name\":\"hw-iac-dev-an2-os-log-01\",\"arn\":\"arn:aws:aoss:ap-northeast-2:111111111111:collection/abc123\",\"endpoint\":\"https://abc123.ap-northeast-2.aoss.amazonaws.com\",\"host\":\"abc123.ap-northeast-2.aoss.amazonaws.com\"}" }
-  }
-  assert {
-    condition = (
-      strcontains(output.settings.configs["fluent-bit"], "Name                     opensearch") &&
-      strcontains(output.settings.configs["fluent-bit"], "Host                     abc123.ap-northeast-2.aoss.amazonaws.com") &&
-      strcontains(output.settings.configs["fluent-bit"], "AWS_Service_Name         aoss") &&
-      strcontains(output.settings.configs["fluent-bit"], "Logstash_Prefix          hw-iac-dev-an2-eks-main-01-app") &&
-      strcontains(output.settings.configs["fluent-bit"], "Merge_Log_Key       log_processed") &&
-      strcontains(output.settings.configs["fluent-bit"], "pod/app")
-    )
-    error_message = "fluent-bit 설정: ${output.settings.configs["fluent-bit"]}"
-  }
-  assert {
-    # app은 eks_log_namespaces에 있어 자기 인덱스만, 나머지(_others)로 갈 namespace는 없음
-    condition     = jsonencode(output.opensearch_check.indexes) == jsonencode(["hw-iac-dev-an2-eks-main-01-app-YYYY-MM-DD"])
-    error_message = "인덱스: ${jsonencode(output.opensearch_check)}"
-  }
-  assert {
-    condition     = length(module.opensearch_access) == 1 && output.opensearch_check.policy == "hw-iac-dev-an2-os-eksmain" && output.opensearch_check.collection == "hw-iac-dev-an2-os-log-01"
-    error_message = "data access 정책: ${jsonencode(output.opensearch_check)}"
-  }
-}
-
-run "opensearch_index_per_namespace" {
-  # namespace별 인덱스: eks_log_namespaces(app, batch)는 자기 인덱스, 나머지는 _others 인덱스
-  command = plan
-  variables {
-    eks_logs_to_opensearch = true
-  }
-  override_data {
-    target = data.aws_ssm_parameter.opensearch[0]
-    values = { insecure_value = "{\"key\":\"log\",\"name\":\"hw-iac-dev-an2-os-log-01\",\"arn\":\"arn:aws:aoss:ap-northeast-2:111111111111:collection/abc123\",\"endpoint\":\"https://abc123.ap-northeast-2.aoss.amazonaws.com\",\"host\":\"abc123.ap-northeast-2.aoss.amazonaws.com\"}" }
-  }
-  assert {
-    condition = jsonencode(output.opensearch_check.indexes) == jsonencode([
-      "hw-iac-dev-an2-eks-main-01-app-YYYY-MM-DD", "hw-iac-dev-an2-eks-main-01-batch-YYYY-MM-DD", "hw-iac-dev-an2-eks-main-01-_others-YYYY-MM-DD",
-    ])
-    error_message = "인덱스: ${jsonencode(output.opensearch_check)}"
-  }
-  assert {
-    # _others 출력은 목록 밖 namespace만 (CloudWatch _others와 같은 Match)
-    condition     = strcontains(output.settings.configs["fluent-bit"], "Logstash_Prefix          hw-iac-dev-an2-eks-main-01-_others") && strcontains(output.settings.configs["fluent-bit"], "_(?!(app|batch)_)")
-    error_message = "fluent-bit 설정: ${output.settings.configs["fluent-bit"]}"
-  }
-}
-
-run "opensearch_listed_namespace_outside_log_groups" {
-  # OpenSearch로 보낼 namespace 중 eks_log_namespaces에 없는 것(web)은 _others 인덱스로
-  command = plan
-  variables {
-    eks_logs_to_opensearch    = true
-    eks_opensearch_namespaces = ["app", "web"]
-  }
-  override_data {
-    target = data.aws_ssm_parameter.opensearch[0]
-    values = { insecure_value = "{\"key\":\"log\",\"name\":\"hw-iac-dev-an2-os-log-01\",\"arn\":\"arn:aws:aoss:ap-northeast-2:111111111111:collection/abc123\",\"endpoint\":\"https://abc123.ap-northeast-2.aoss.amazonaws.com\",\"host\":\"abc123.ap-northeast-2.aoss.amazonaws.com\"}" }
-  }
-  assert {
-    condition = (
-      jsonencode(output.opensearch_check.indexes) == jsonencode(["hw-iac-dev-an2-eks-main-01-app-YYYY-MM-DD", "hw-iac-dev-an2-eks-main-01-_others-YYYY-MM-DD"]) &&
-      strcontains(output.settings.configs["fluent-bit"], "_(web)_.+")
-    )
-    error_message = "인덱스: ${jsonencode(output.opensearch_check)}"
-  }
-}
-
-run "placement_separated_with_mgmt_and_svc" {
-  # mgmt 칸 + svc 칸 노드그룹이 함께 있으면 관리·서비스 Pod 강제 분리 (05-pod·06-app이 selector를 씀)
-  command = plan
-  assert {
-    condition = (
-      output.settings.placement.separated == true &&
-      output.settings.node_roles.mgmt == "mgmt" && output.settings.node_roles.app == "svc" &&
-      output.settings.node_labels.mgmt["iac/role"] == "mgmt" && output.settings.node_labels.app["iac/role"] == "svc" &&
-      output.settings.placement.mgmt_selector["iac/role"] == "mgmt" && output.settings.placement.svc_selector["iac/role"] == "svc"
-    )
-    error_message = "배치: ${jsonencode(output.settings.placement)} 라벨: ${jsonencode(output.settings.node_labels)}"
-  }
-}
-
-run "placement_shared_when_only_mgmt" {
-  # mgmt 칸 노드그룹만 있으면 같은 노드 공유 (selector 없음)
-  command = plan
-  variables {
-    eks_node_groups = {
-      mgmt = { slot = "mgmt", instance_types = ["t3.large"] }
-    }
-  }
-  assert {
-    condition     = output.settings.placement.separated == false && length(output.settings.placement.mgmt_selector) == 0 && length(output.settings.placement.svc_selector) == 0
-    error_message = "배치: ${jsonencode(output.settings.placement)}"
-  }
-}
-
-run "role_label_code_wins" {
-  # 사이트 labels에 iac/role을 넣어도 칸에 따른 코드 값이 우선, 다른 사이트 라벨은 유지
-  command = plan
-  variables {
-    eks_node_groups = {
-      mgmt = { slot = "mgmt", instance_types = ["t3.large"], labels = { "iac/role" = "svc", team = "ops" } }
-      app  = { slot = "svc1", instance_types = ["t3.large"], labels = { role = "app" } }
-    }
-  }
-  assert {
-    condition     = output.settings.node_labels.mgmt["iac/role"] == "mgmt" && output.settings.node_labels.mgmt.team == "ops" && output.settings.node_labels.app.role == "app"
-    error_message = "라벨: ${jsonencode(output.settings.node_labels)}"
-  }
-}
-
-run "mgmt_taint_and_addon_pinning_when_separated" {
-  # 분리: 관리 노드에만 taint CriticalAddonsOnly, 서비스 노드는 사이트 taint만.
-  # 관리용 addon(Deployment)은 pin 위치에 nodeSelector + toleration, DaemonSet(fluent-bit)은 넣지 않음. 사이트 설정과 같은 위치에서 합침
-  command = plan
-  variables {
-    eks_addon_configs = { "aws-ebs-csi-driver" = "{\"controller\":{\"replicaCount\":1}}" }
-  }
-  assert {
-    condition = (
-      length([for t in output.settings.node_taints.mgmt : t if t.key == "CriticalAddonsOnly" && t.effect == "NO_SCHEDULE"]) == 1 &&
-      length([for t in output.settings.node_taints.app : t if t.key == "CriticalAddonsOnly"]) == 0 &&
-      length([for t in output.settings.node_taints.app : t if t.key == "role"]) == 1
-    )
-    error_message = "taint: ${jsonencode(output.settings.node_taints)}"
-  }
-  assert {
-    condition = (
-      jsondecode(output.settings.configs["coredns"]).nodeSelector["iac/role"] == "mgmt" &&
-      jsondecode(output.settings.configs["coredns"]).tolerations[0].key == "CriticalAddonsOnly" &&
-      jsondecode(output.settings.configs["aws-ebs-csi-driver"]).controller.nodeSelector["iac/role"] == "mgmt" &&
-      jsondecode(output.settings.configs["aws-ebs-csi-driver"]).controller.replicaCount == 1 &&
-      jsondecode(output.settings.configs["cert-manager"]).webhook.nodeSelector["iac/role"] == "mgmt" &&
-      jsondecode(output.settings.configs["metrics-server"]).nodeSelector["iac/role"] == "mgmt" &&
-      !can(jsondecode(output.settings.configs["fluent-bit"]).nodeSelector)
-    )
-    error_message = "addon 배치: ${jsonencode(output.settings.configs)}"
-  }
-  assert {
-    condition     = output.settings.placement.mgmt_tolerations[0].key == "CriticalAddonsOnly" && output.settings.placement.mgmt_taint == "CriticalAddonsOnly=true:NoSchedule"
-    error_message = "계약 배치: ${jsonencode(output.settings.placement)}"
-  }
-}
-
-run "no_taint_or_pinning_when_shared" {
-  # mgmt 노드그룹만: taint·nodeSelector·toleration 모두 없음 (addon 기본 설정 그대로)
-  command = plan
-  variables {
-    eks_node_groups = {
-      mgmt = { slot = "mgmt", instance_types = ["t3.large"] }
-    }
-  }
-  assert {
-    condition = (
-      length(output.settings.node_taints.mgmt) == 0 &&
-      !contains(keys(output.settings.configs), "coredns") &&
-      !contains(keys(output.settings.configs), "metrics-server") &&
-      length(output.settings.placement.mgmt_tolerations) == 0
-    )
-    error_message = "공유: taint ${jsonencode(output.settings.node_taints)} configs ${jsonencode(keys(output.settings.configs))}"
-  }
 }

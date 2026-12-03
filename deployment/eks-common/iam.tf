@@ -1,7 +1,7 @@
 ############################################################
 # 클러스터 IAM 역할 <np>-role-eks<키>-01
 #   AmazonEKSClusterPolicy + secrets 암호화 키 사용 권한 (policies/eks-kms.json.tftpl)
-#   노드 역할은 노드그룹마다 (eks-nodegroup), Pod 권한은 Pod Identity 역할 (eks-addons, 앱은 05-pod)
+#   노드 역할은 노드그룹마다 (eks-nodegroup), Pod 권한은 Pod Identity 역할 (eks-pod-roles, 앱은 06-pod)
 ############################################################
 data "aws_partition" "current" {}
 
