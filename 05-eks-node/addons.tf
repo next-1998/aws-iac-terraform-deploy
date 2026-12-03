@@ -3,7 +3,7 @@
 #   켜기·끄기·버전: src/addons.csv (no, name, enabled, version, memo). 파일이 없으면 아래 기본값(default)
 #   addon별 설정 JSON: tfvars eks_addon_configs (addon 이름 → JSON 문자열)
 #   권한(Pod Identity 역할)·설치 순서는 코드가 addon 이름으로 정함 (아래 catalog)
-#   05-node는 노드그룹 뒤에 까는 addon만 (vpc-cni, kube-proxy, eks-pod-identity-agent는 04-eks)
+#   05-eks-node는 노드그룹 뒤에 까는 addon만 (vpc-cni, kube-proxy, eks-pod-identity-agent는 04-eks)
 ############################################################
 locals {
   p = "arn:${data.aws_partition.current.partition}:iam::aws:policy"
@@ -16,7 +16,7 @@ locals {
   # default : CSV가 없을 때 켤지 (협의된 기본 설치 목록)
   # pin     : 관리 노드가 따로 있을 때(placement.separated) nodeSelector(iac/role = mgmt)·toleration(CriticalAddonsOnly)을 넣을 설정 위치
   #           "" = 최상위, "controller" = controller 아래 등. 관리용 Deployment만 (DaemonSet은 모든 노드에 떠야 하므로 넣지 않음)
-  #           ⚠️ 키 위치는 addon 설정 스키마(aws eks describe-addon-configuration)로 실계정 확인 필요 — placement.tf 참고
+  #           키 위치는 addon 설정 스키마(aws eks describe-addon-configuration)로 확인 (2026-12-03 실계정: coredns·ebs/efs controller·metrics-server·kube-state-metrics·cloudwatch manager·cert-manager(최상위·webhook·cainjector. startupapicheck는 스키마에 없음))
   # 노드보다 먼저 까는 addon은 04-eks(클러스터)가 관리. 이 단계 CSV에 넣으면 plan에서 막음
   base_addon_names = ["vpc-cni", "kube-proxy", "eks-pod-identity-agent"]
 
@@ -28,7 +28,7 @@ locals {
     "aws-fsx-csi-driver"                      = { phase = "node", default = false, pin = ["controller"], roles = { fsxcsi = { sa = "fsx-csi-controller-sa", policies = ["${local.p}/AmazonFSxFullAccess"] } } }
     "aws-ec2-local-instance-store-csi-driver" = { phase = "node", default = false }
     "snapshot-controller"                     = { phase = "node", default = false, pin = [""] }
-    "amazon-cloudwatch-observability"         = { phase = "node", default = true, roles = { cwagent = { sa = "cloudwatch-agent", policies = ["${local.p}/CloudWatchAgentServerPolicy"] } } }
+    "amazon-cloudwatch-observability"         = { phase = "node", default = true, pin = ["manager"], roles = { cwagent = { sa = "cloudwatch-agent", policies = ["${local.p}/CloudWatchAgentServerPolicy"] } } }
     "eks-node-monitoring-agent"               = { phase = "node", default = true }
     "adot"                                    = { phase = "node", default = false, public_image = true, after = ["cert-manager"], roles = { adotprom = { sa = "adot-col-prom-metrics", policies = ["${local.p}/AmazonPrometheusRemoteWriteAccess", "${local.p}/CloudWatchAgentServerPolicy"] }, adototlp = { sa = "adot-col-otlp-ingest", policies = ["${local.p}/AWSXrayWriteOnlyAccess"] }, adotlogs = { sa = "adot-col-container-logs", policies = ["${local.p}/CloudWatchAgentServerPolicy"] } } }
     "aws-network-flow-monitoring-agent"       = { phase = "node", default = true, roles = { nfm = { sa = "aws-network-flow-monitor-agent-service-account", policies = ["${local.p}/CloudWatchNetworkFlowMonitorAgentPublishPolicy"] } } }
@@ -39,7 +39,7 @@ locals {
     "kube-state-metrics"                      = { phase = "node", default = true, pin = [""] }
     "prometheus-node-exporter"                = { phase = "node", default = false }
     "fluent-bit"                              = { phase = "node", default = true, namespace = "fluent-bit", roles = { fluentbit = { sa = "fluent-bit", policies = [], template = "fluentbit", separate = true } } }
-    "cert-manager"                            = { phase = "node", default = true, pin = ["", "webhook", "cainjector", "startupapicheck"] }
+    "cert-manager"                            = { phase = "node", default = true, pin = ["", "webhook", "cainjector"] }
     "external-dns"                            = { phase = "node", default = false, pin = [""], namespace = "external-dns", roles = { extdns = { sa = "external-dns", policies = [], template = "externaldns", separate = true } } }
   }
 }

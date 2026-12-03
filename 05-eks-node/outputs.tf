@@ -1,5 +1,5 @@
 output "nodes" {
-  description = "노드 정보 (/iac/<site>/05-node/nodes와 같음)"
+  description = "노드 정보 (/iac/<site>/05-eks-node/nodes와 같음)"
   value       = local.nodes_contract
 }
 
@@ -9,7 +9,7 @@ output "addons_enabled" {
 
   precondition {
     condition     = length(local.addons_csv_errors) == 0
-    error_message = "05-node/src/addons.csv 오류: ${join(" / ", local.addons_csv_errors)}"
+    error_message = "05-eks-node/src/addons.csv 오류: ${join(" / ", local.addons_csv_errors)}"
   }
   precondition {
     condition     = length(local.addons_missing_required) == 0
@@ -35,7 +35,7 @@ output "node_groups_csv_check" {
 
   precondition {
     condition     = length(local.ng_csv_errors) == 0
-    error_message = "05-node/src/node_groups.csv 오류: ${join(" / ", local.ng_csv_errors)}"
+    error_message = "05-eks-node/src/node_groups.csv 오류: ${join(" / ", local.ng_csv_errors)}"
   }
 }
 
@@ -61,7 +61,7 @@ output "node_group_check" {
 check "eksadm" {
   assert {
     condition     = !local.enabled || local.eksadm != null
-    error_message = "03-compute에 EKS 관리 서버(eksadm)가 없습니다. kubeconfig를 만들지 않습니다. 03-compute eksadm.enabled = true로 배포한 뒤 05-node를 다시 apply하세요."
+    error_message = "03-compute에 EKS 관리 서버(eksadm)가 없습니다. kubeconfig를 만들지 않습니다. 03-compute eksadm.enabled = true로 배포한 뒤 05-eks-node를 다시 apply하세요."
   }
 }
 

@@ -1,5 +1,5 @@
 ############################################################
-# 04-eks 입력 (클러스터). 노드그룹·addon은 05-node
+# 04-eks 입력 (클러스터). 노드그룹·addon은 05-eks-node
 ############################################################
 
 variable "kms_key_administrators" {
@@ -18,7 +18,7 @@ variable "eks_cluster" {
       admin_role_arns        : 클러스터 관리자로 등록할 IAM 역할 (콘솔 관리자 등). Terraform 실행 역할과 EKS 관리 서버(eksadm)는 자동 등록
       backup_plans           : AWS Backup 플랜 (02-shared). 클러스터 상태(Kubernetes 리소스)와 PV를 백업. 예: ["daily"]
       log_retention_days     : 컨트롤 플레인 로그 보관 일수 (S3에는 계정 정책대로 장기 보관)
-      control_plane_node_group : 컨트롤 플레인 ENI 서브넷. 태그 Use-eks-<값> 서브넷이 있으면 그 서브넷, 없으면 내부 대역 mgmt 칸 (기본 mgmt, 05-node mgmt 노드그룹 이름과 맞춤)
+      control_plane_node_group : 컨트롤 플레인 ENI 서브넷. 태그 Use-eks-<값> 서브넷이 있으면 그 서브넷, 없으면 내부 대역 mgmt 칸 (기본 mgmt, 05-eks-node mgmt 노드그룹 이름과 맞춤)
       vpc_cni_version, kube_proxy_version, pod_identity_agent_version : 노드보다 먼저 까는 addon 버전 (비우면 클러스터 버전의 EKS 기본 버전)
   EOT
   type = object({

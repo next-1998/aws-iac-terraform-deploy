@@ -1,4 +1,4 @@
-# 04-eks (클러스터) 단계 루트 검사 (plan만, mock provider). terraform.tfvars 값을 사용합니다. 노드그룹·addon은 05-node 테스트
+# 04-eks (클러스터) 단계 루트 검사 (plan만, mock provider). terraform.tfvars 값을 사용합니다. 노드그룹·addon은 05-eks-node 테스트
 # 앞 단계가 남긴 Parameter Store 값은 아래 override_data로 대신합니다.
 mock_provider "aws" {
   mock_data "aws_ssm_parameter" {

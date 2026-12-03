@@ -1,6 +1,6 @@
 ############################################################
 # 04-eks (클러스터) — 사이트: simple (예시 값. 실제 값으로 바꿔서 사용)
-#   노드그룹·addon·로그·OpenSearch는 05-node
+#   노드그룹·addon·로그·OpenSearch는 05-eks-node
 #
 # [구축 전 협의 항목]  (★ = 처음에 정하면 이후 변경 어려움)
 #   항목                     협의 대상            값
@@ -14,7 +14,7 @@
 #     삭제 보호              고객 운영팀          operation_mode, deletion_protection.eks, deletion_protection.kms_keys
 #
 # 클러스터 설정은 이 파일(eks_cluster) 또는 src/cluster.csv 중 한 곳 (형식: src/cluster.example.csv, src/README.md)
-# 배포 순서: 01-network(EKS endpoint 포함) → 02-shared → 03-compute(eksadm) → 04-eks → 05-node
+# 배포 순서: 01-network(EKS endpoint 포함) → 02-shared → 03-compute(eksadm) → 04-eks → 05-eks-node
 ############################################################
 site        = "simple"
 environment = "dev"
@@ -22,7 +22,7 @@ region      = "ap-northeast-2"
 common_tags = {}
 
 # ── 클러스터 ──────────────────────────────────────────────────
-# 이름 <접두어>-eks-<key>-01. API는 private만, 접속은 03-compute EKS 관리 서버(eksadm)에서 (kubeconfig는 05-node가 만듦)
+# 이름 <접두어>-eks-<key>-01. API는 private만, 접속은 03-compute EKS 관리 서버(eksadm)에서 (kubeconfig는 05-eks-node가 만듦)
 # 기본은 null(만들지 않음): 필요하면 주석을 풀어 쓰거나 src/cluster.csv에 한 줄
 eks_cluster = null
 # eks_cluster = {
@@ -31,7 +31,7 @@ eks_cluster = null
 #   service_ipv4_cidr  = "172.20.0.0/16"
 #   admin_role_arns    = []          # 콘솔 관리자 역할 ARN
 #   backup_plans       = ["daily"]   # 02-shared 백업 플랜
-#   # control_plane_node_group = "mgmt" # 컨트롤 플레인 서브넷 태그 Use-eks-<값> (05-node mgmt 노드그룹 이름)
+#   # control_plane_node_group = "mgmt" # 컨트롤 플레인 서브넷 태그 Use-eks-<값> (05-eks-node mgmt 노드그룹 이름)
 #   # vpc_cni_version = "v1.20.0-eksbuild.1" # base addon 버전 (비우면 EKS 기본 버전)
 # }
 

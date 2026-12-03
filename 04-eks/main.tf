@@ -1,12 +1,12 @@
 ############################################################
 # 04-eks (클러스터)
-#   EKS 클러스터 하나 (프로젝트당) + 노드보다 먼저 까는 addon 3개 (state 하나). 노드그룹·나머지 addon은 05-node
+#   EKS 클러스터 하나 (프로젝트당) + 노드보다 먼저 까는 addon 3개 (state 하나). 노드그룹·나머지 addon은 05-eks-node
 #   - eks-common    : EKS 서브넷(내부 대역 4칸 + 라우트 테이블), 컨트롤 플레인 서브넷, EKS 키, 클러스터 역할·SG, 컨트롤 플레인 로그 그룹
 #   - eks-pod-roles : vpc-cni Pod Identity 역할 (cni)
 #   - eks-cluster   : 클러스터, OIDC(IRSA), access entry(클러스터 관리자), base addon (vpc-cni, kube-proxy, eks-pod-identity-agent)
 #   읽는 값: /iac/<site>/01-network/*, /iac/<site>/02-shared/shared (백업 태그), /iac/<site>/03-compute/ec2 (eksadm),
 #            /iac/_account/00-bootstrap/kms (logs 키)
-#   결과는 /iac/<site>/04-eks/cluster (05-node가 읽음)
+#   결과는 /iac/<site>/04-eks/cluster (05-eks-node가 읽음)
 #   클러스터 설정은 tfvars eks_cluster 또는 src/cluster.csv (cluster_csv.tf)
 ############################################################
 
@@ -18,7 +18,7 @@ locals {
 data "aws_partition" "current" {}
 data "aws_caller_identity" "current" {}
 
-# Terraform 실행 역할 (assumed-role 세션 → 역할 ARN). 클러스터 관리자로 등록 (06-pod가 Kubernetes 리소스를 만듦)
+# Terraform 실행 역할 (assumed-role 세션 → 역할 ARN). 클러스터 관리자로 등록 (06-eks-pod가 Kubernetes 리소스를 만듦)
 data "aws_iam_session_context" "current" {
   arn = data.aws_caller_identity.current.arn
 }
@@ -139,7 +139,7 @@ module "eks_cluster" {
 }
 
 ############################################################
-# 결과: /iac/<site>/04-eks/cluster (05-node가 읽음)
+# 결과: /iac/<site>/04-eks/cluster (05-eks-node가 읽음)
 ############################################################
 locals {
   cluster_contract = local.cluster_ready ? merge(module.eks_cluster[0].cluster, {

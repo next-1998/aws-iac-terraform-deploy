@@ -17,7 +17,7 @@ variable "cluster_key" {
 variable "control_plane_node_group" {
   description = <<-EOT
     컨트롤 플레인 ENI를 둘 서브넷의 노드그룹 이름. 태그 Use-eks-<이 값> = true (Tier = private) 서브넷이 AZ마다 있으면 그 서브넷 (routable 배치),
-    없으면 내부 대역 EKS mgmt 칸. 05-node의 mgmt 노드그룹 이름과 맞춤 (기본 mgmt)
+    없으면 내부 대역 EKS mgmt 칸. 05-eks-node의 mgmt 노드그룹 이름과 맞춤 (기본 mgmt)
   EOT
   type        = string
   default     = "mgmt"

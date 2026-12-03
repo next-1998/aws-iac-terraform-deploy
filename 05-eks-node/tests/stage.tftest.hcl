@@ -1,4 +1,4 @@
-# 05-node 단계 루트 검사 (plan만, mock provider). terraform.tfvars 값을 사용합니다.
+# 05-eks-node 단계 루트 검사 (plan만, mock provider). terraform.tfvars 값을 사용합니다.
 # 앞 단계가 남긴 Parameter Store 값(04-eks 클러스터 계약 포함)은 아래 override_data로 대신합니다.
 mock_provider "aws" {
   mock_data "aws_ssm_parameter" {
@@ -129,7 +129,7 @@ run "internal_auto_subnets_and_defaults" {
     error_message = "addon·역할: ${jsonencode(output.settings)}"
   }
   assert {
-    # 계약: base addon·cni 역할(04-eks)과 합쳐서 06-pod에 넘김
+    # 계약: base addon·cni 역할(04-eks)과 합쳐서 06-eks-pod에 넘김
     condition = (
       contains(keys(output.nodes.addons), "vpc-cni") && contains(keys(output.nodes.addons), "coredns") &&
       contains(keys(output.nodes.pod_roles), "cni") && contains(keys(output.nodes.pod_roles), "fluentbit")
@@ -410,7 +410,7 @@ run "opensearch_listed_namespace_outside_log_groups" {
 }
 
 run "placement_separated_with_mgmt_and_svc" {
-  # mgmt 칸 + svc 칸 노드그룹이 함께 있으면 관리·서비스 Pod 강제 분리 (06-pod·07-app이 selector를 씀)
+  # mgmt 칸 + svc 칸 노드그룹이 함께 있으면 관리·서비스 Pod 강제 분리 (06-eks-pod·07-eks-app이 selector를 씀)
   command = plan
   assert {
     condition = (
@@ -475,6 +475,8 @@ run "mgmt_taint_and_addon_pinning_when_separated" {
       jsondecode(output.settings.configs["aws-ebs-csi-driver"]).controller.replicaCount == 1 &&
       jsondecode(output.settings.configs["cert-manager"]).webhook.nodeSelector["iac/role"] == "mgmt" &&
       jsondecode(output.settings.configs["metrics-server"]).nodeSelector["iac/role"] == "mgmt" &&
+      jsondecode(output.settings.configs["amazon-cloudwatch-observability"]).manager.nodeSelector["iac/role"] == "mgmt" &&
+      jsondecode(output.settings.configs["amazon-cloudwatch-observability"]).containerLogs.enabled == false &&
       !can(jsondecode(output.settings.configs["fluent-bit"]).nodeSelector)
     )
     error_message = "addon 배치: ${jsonencode(output.settings.configs)}"

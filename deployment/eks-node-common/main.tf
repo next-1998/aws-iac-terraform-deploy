@@ -1,9 +1,9 @@
 ############################################################
-# 05-node 공통: 노드그룹 서브넷 결정 + Pod·노드 로그 그룹
+# 05-eks-node 공통: 노드그룹 서브넷 결정 + Pod·노드 로그 그룹
 #   노드그룹 서브넷 (노드그룹마다)
 #     1) 태그 Use-eks-<노드그룹> = true + Tier = private 서브넷이 AZ마다 있으면 → 그 서브넷 (routable 배치)
 #     2) 없으면 → 04-eks가 만든 내부 대역 EKS 칸 서브넷 (계약 slot_subnet_ids. 같은 칸 노드그룹은 같이 씀)
-#     3) 둘 다 없으면 → 05-node가 plan에서 막음
+#     3) 둘 다 없으면 → 05-eks-node가 plan에서 막음
 #   로그 그룹 (Terraform이 미리 만듦: CMK, 보관 기간. 수집기에는 로그 그룹 생성 권한을 주지 않음)
 #     Container Insights /aws/containerinsights/<클러스터>/performance (AWS 고정 이름, amazon-cloudwatch-observability 지표)
 #     Pod 로그         /<VPC>/eks/<클러스터>/pod/<namespace> (log_namespaces마다, fluent-bit), /pod/_others (목록에 없는 namespace)

@@ -1,4 +1,4 @@
-# 05-node CSV
+# 05-eks-node CSV
 
 ## 노드그룹 `src/node_groups.csv`
 

@@ -1,6 +1,6 @@
 ############################################################
 # OpenSearch 전송 권한 (eks_logs_to_opensearch = true일 때)
-#   03-opensearch는 이 단계의 fluent-bit 역할을 알 수 없으므로(뒤 번호), 로그를 넣는 이 단계(05-node)가 자기 data access 정책을 만듦
+#   03-opensearch는 이 단계의 fluent-bit 역할을 알 수 없으므로(뒤 번호), 로그를 넣는 이 단계(05-eks-node)가 자기 data access 정책을 만듦
 #   정책 <접두어>-os-eks<클러스터 키>: fluent-bit Pod Identity 역할 → 인덱스 <클러스터 이름>-* 생성·쓰기만
 #   IAM 쪽 권한(aoss:APIAccessAll)은 eks-common fluentbit 역할 인라인 정책 (policies/pod-fluentbit.json.tftpl)
 ############################################################

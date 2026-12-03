@@ -13,9 +13,9 @@ locals {
   # EKS 노드 서브넷 (사용자 결정: 클러스터 단계가 내부 대역 4칸을 모두 만듦)
   #   내부 대역 EKS 칸(01-network subnets.internal_groups.eks, AZ당 /21)의 고정 자리
   #     [0] mgmt /24, [1] 예비 /24, [2-3] svc1 /23, [4-5] svc2 /23, [6-7] svc3 /23
-  #   노드그룹은 05-node가 계약 값(slot_subnet_ids)으로 받음. 같은 칸을 쓰는 노드그룹은 서브넷을 같이 씀
-  #   routable 배치(태그 Use-eks-<노드그룹> 서브넷)는 05-node가 노드그룹마다 조회
-  #   내부 대역이 없으면 칸 서브넷이 없음 → 05-node가 태그 서브넷이 없는 노드그룹을 plan에서 막음
+  #   노드그룹은 05-eks-node가 계약 값(slot_subnet_ids)으로 받음. 같은 칸을 쓰는 노드그룹은 서브넷을 같이 씀
+  #   routable 배치(태그 Use-eks-<노드그룹> 서브넷)는 05-eks-node가 노드그룹마다 조회
+  #   내부 대역이 없으면 칸 서브넷이 없음 → 05-eks-node가 태그 서브넷이 없는 노드그룹을 plan에서 막음
   #
   # 컨트롤 플레인 ENI 서브넷
   #   1) 태그 Use-eks-<control_plane_node_group> = true + Tier = private 서브넷이 AZ마다 있으면 → 그 서브넷 (routable)
@@ -42,7 +42,7 @@ locals {
     }
   ]...)
 
-  # 칸 → AZ → 서브넷 ID·CIDR (05-node 계약)
+  # 칸 → AZ → 서브넷 ID·CIDR (05-eks-node 계약)
   slot_subnet_ids   = { for s, b in local.slot_bits : s => { for az in local.azs : az => module.subnet["${s}_${az}"].vpc_subnet[0].id if contains(keys(local.own_subnets), "${s}_${az}") } }
   slot_subnet_cidrs = { for s, b in local.slot_bits : s => { for az in local.azs : az => local.own_subnets["${s}_${az}"].cidr if contains(keys(local.own_subnets), "${s}_${az}") } }
 

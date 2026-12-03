@@ -1,4 +1,4 @@
-# 05-node — EKS 노드·addon
+# 05-eks-node — EKS 노드·addon
 
 04-eks 클러스터에 노드그룹, 나머지 addon, Pod·노드 로그를 붙입니다. state 하나. (2026-12-03 04-eks에서 분리: 노드·addon 변경이 클러스터 state를 건드리지 않게)
 
@@ -10,10 +10,10 @@
 | `deployment/eks-addons` | 나머지 addon, Network Flow Monitor, EKS 관리 서버 kubeconfig |
 
 읽는 값: `/iac/<site>/04-eks/cluster`, `/iac/<site>/01-network/*`, `/iac/<site>/03-compute/ec2`(eksadm), `/iac/<site>/03-opensearch/opensearch`(`eks_logs_to_opensearch`일 때), `/iac/_account/00-bootstrap/kms`(logs, ebs 키)
-결과: `/iac/<site>/05-node/nodes` (노드그룹, 배치, addon 버전(base 포함), 로그 그룹, Pod Identity 역할(`cni` 포함), kubeconfig) → 06-pod
+결과: `/iac/<site>/05-eks-node/nodes` (노드그룹, 배치, addon 버전(base 포함), 로그 그룹, Pod Identity 역할(`cni` 포함), kubeconfig) → 06-eks-pod
 
-배포 순서: **04-eks → 05-node**. 04-eks 값이 없으면 `ParameterNotFound`로 plan 실패. 노드그룹이 하나도 없으면 아무것도 만들지 않음.
-삭제는 반대 순서 (05-node destroy → 04-eks destroy).
+배포 순서: **04-eks → 05-eks-node**. 04-eks 값이 없으면 `ParameterNotFound`로 plan 실패. 노드그룹이 하나도 없으면 아무것도 만들지 않음.
+삭제는 반대 순서 (05-eks-node destroy → 04-eks destroy).
 
 ## 설정
 
@@ -52,7 +52,7 @@ CSV 열 설명은 [src/README.md](src/README.md). 잘못된 행은 줄 번호와
 | 분리 판단 | mgmt + svc 노드그룹이 **함께** 있으면 분리 (`placement.separated = true`), mgmt만 있으면 같은 노드 공유 (아무것도 안 함) |
 | 관리 노드 taint (분리일 때 자동) | `CriticalAddonsOnly=true:NoSchedule` (같은 key 사이트 taint 대체). 서비스 노드는 자동 taint 없음 (서비스별 전용 노드가 필요하면 사이트 `taints`) |
 | 관리용 addon (Deployment) | catalog `pin` 위치에 nodeSelector `iac/role = mgmt` + toleration을 코드가 넣음 (사이트 `eks_addon_configs`의 같은 위치와 합침). DaemonSet은 넣지 않음 |
-| 계약 | `nodes.placement` (separated, label_key, mgmt_selector, svc_selector, mgmt_tolerations, mgmt_taint), `nodes.node_groups.<키>.{slot, role, labels, taints}` → 06-pod(관리용: selector + toleration), 07-app(서비스용: selector만) |
+| 계약 | `nodes.placement` (separated, label_key, mgmt_selector, svc_selector, mgmt_tolerations, mgmt_taint), `nodes.node_groups.<키>.{slot, role, labels, taints}` → 06-eks-pod(관리용: selector + toleration), 07-eks-app(서비스용: selector만) |
 
 - custom AMI 노드그룹은 라벨·taint가 nodeadm에 들어가므로 바뀌면 노드 순차 교체
 - ⚠️ 실계정 확인 필요: addon별 pin 키 위치, DaemonSet(eks-node-monitoring-agent, NFM agent, CloudWatch agent)이 관리 노드 taint를 허용해 뜨는지
@@ -79,7 +79,7 @@ CSV 열 설명은 [src/README.md](src/README.md). 잘못된 행은 줄 번호와
 | external-dns | 끔 | | `extdns` (01-network private zone 레코드만) |
 
 - 필수 addon을 끄거나, adot를 켜고 cert-manager를 끄면 plan 에러
-- AWS Load Balancer Controller는 addon이 아니라 06-pod에서 helm으로 설치 (보류 중)
+- AWS Load Balancer Controller는 addon이 아니라 06-eks-pod에서 helm으로 설치 (보류 중)
 - 설정 합치는 순서: 코드 기본값 → `eks_addon_configs` → 배치(nodeSelector·toleration) → 코드 강제값(fluent-bit config·tolerations, cloudwatch-observability containerLogs). 최상위 키 단위로 덮어씀
 
 ## 로그
@@ -121,4 +121,4 @@ CSV 열 설명은 [src/README.md](src/README.md). 잘못된 행은 줄 번호와
 
 ## 이미 배포된 사이트 이전 (분리 전 04-eks state)
 
-분리 전 04-eks state에 있던 노드 쪽 리소스(노드그룹, addon, Pod 역할, 로그 그룹)는 05-node로 옮겨야 합니다 (04-eks `removed` 블록으로 state에서만 빼고, 05-node `import` 블록으로 가져옴). 지금은 테스트 계정뿐이고 지운 상태라 절차는 실제 배포 사이트가 생길 때 작성합니다.
+분리 전 04-eks state에 있던 노드 쪽 리소스(노드그룹, addon, Pod 역할, 로그 그룹)는 05-eks-node로 옮겨야 합니다 (04-eks `removed` 블록으로 state에서만 빼고, 05-eks-node `import` 블록으로 가져옴). 지금은 테스트 계정뿐이고 지운 상태라 절차는 실제 배포 사이트가 생길 때 작성합니다.

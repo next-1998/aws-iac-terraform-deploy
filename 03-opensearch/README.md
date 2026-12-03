@@ -25,8 +25,8 @@ fluent-bit (Pod 로그) ──┤
 
 | 하고 싶은 것 | 설정 |
 |---|---|
-| OpenSearch를 쓰지 않음 (기본) | `opensearch = null` (또는 배포 안 함), 05-node `eks_logs_to_opensearch = false` |
-| OpenSearch 사용 | 03-opensearch `opensearch = { ... }` 배포 → 05-node `eks_logs_to_opensearch = true` |
+| OpenSearch를 쓰지 않음 (기본) | `opensearch = null` (또는 배포 안 함), 05-eks-node `eks_logs_to_opensearch = false` |
+| OpenSearch 사용 | 03-opensearch `opensearch = { ... }` 배포 → 05-eks-node `eks_logs_to_opensearch = true` |
 | 일부 namespace만 보냄 | 04-eks `eks_opensearch_namespaces = ["app1", "app2"]` (비우면 모든 Pod 로그) |
 
 ## 4. 이 단계가 만드는 것
@@ -92,7 +92,7 @@ homenic에서 가져오지 않는 것:
 
 1. 01-network (interface endpoint가 하나 이상 있어야 함. 변경 없음)
 2. **03-opensearch** (03-compute·03-database·03-cache와 병렬)
-3. 04-eks → 05-node (`eks_logs_to_opensearch = true`)
+3. 04-eks → 05-eks-node (`eks_logs_to_opensearch = true`)
 
 ## 9. 구현 전 확인할 것
 
@@ -104,7 +104,7 @@ homenic에서 가져오지 않는 것:
 
 ## 10. 실계정 검증 결과 (2026-12-02)
 
-테스트 계정, 폐쇄망 VPC(`enable_public = false`), 00-bootstrap → 01-network → 02-shared → 03-compute → **03-opensearch** → **04-eks → 05-node(`eks_logs_to_opensearch = true`)** 배포 후 확인, 전체 destroy까지 완료.
+테스트 계정, 폐쇄망 VPC(`enable_public = false`), 00-bootstrap → 01-network → 02-shared → 03-compute → **03-opensearch** → **04-eks → 05-eks-node(`eks_logs_to_opensearch = true`)** 배포 후 확인, 전체 destroy까지 완료.
 
 | 확인 | 결과 |
 |---|---|
@@ -168,7 +168,7 @@ Pod 로그를 CloudWatch 대신 **S3에 바로 저장**해 CloudWatch 수집 비
 |---|---|
 | module repo | `module/analytics/aws-opensearchserverless-workload/` 아래 collection, security-policy, access-policy, lifecycle-policy, vpc-endpoint |
 | 03-opensearch | 이 단계 (`deployment/opensearch-core`) |
-| 05-node (분리 전 04-eks) | 변수 2개(`eks_logs_to_opensearch`, `eks_opensearch_namespaces`), fluent-bit 출력, fluentbit 역할 IAM 권한, data access 정책 (`opensearch.tf`) |
+| 05-eks-node (분리 전 04-eks) | 변수 2개(`eks_logs_to_opensearch`, `eks_opensearch_namespaces`), fluent-bit 출력, fluentbit 역할 IAM 권한, data access 정책 (`opensearch.tf`) |
 | 모든 단계 `common_variables.tf` | `central_kms_key_arns`에 `opensearch` 용도 추가 |
 | NAMING.md, README.md | 유형 코드 `os`, 단계 표 |
 

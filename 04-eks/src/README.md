@@ -17,4 +17,4 @@
 | `memo` | 메모 (Terraform은 쓰지 않음) | |
 
 - 잘못된 값은 이유를 보여 주고 plan에서 막습니다.
-- 노드그룹·나머지 addon은 05-node의 `src/node_groups.csv`, `src/addons.csv`.
+- 노드그룹·나머지 addon은 05-eks-node의 `src/node_groups.csv`, `src/addons.csv`.

@@ -1,5 +1,5 @@
 ############################################################
-# 05-node (노드)
+# 05-eks-node (노드)
 #   EKS 노드그룹 + 노드 뒤에 까는 addon + 로그 (state 하나). 클러스터·base addon은 04-eks
 #   - eks-node-common : 노드그룹 서브넷 결정(태그 Use-eks-<노드그룹> → 04-eks 내부 대역 칸), Pod·노드·Container Insights 로그 그룹
 #   - eks-pod-roles   : addon Pod Identity 역할
@@ -7,7 +7,7 @@
 #   - eks-addons      : 나머지 addon, Network Flow Monitor, EKS 관리 서버 kubeconfig
 #   읽는 값: /iac/<site>/04-eks/cluster, /iac/<site>/01-network/*, /iac/<site>/03-compute/ec2 (eksadm kubeconfig),
 #            /iac/<site>/03-opensearch/opensearch (eks_logs_to_opensearch), /iac/_account/00-bootstrap/kms (logs, ebs 키)
-#   결과는 /iac/<site>/05-node/nodes (06-pod가 읽음)
+#   결과는 /iac/<site>/05-eks-node/nodes (06-eks-pod가 읽음)
 #   노드그룹은 tfvars eks_node_groups 또는 src/node_groups.csv, addon은 src/addons.csv
 ############################################################
 
@@ -178,7 +178,7 @@ module "eks_addons" {
 }
 
 ############################################################
-# 결과: /iac/<site>/05-node/nodes (06-pod가 읽음)
+# 결과: /iac/<site>/05-eks-node/nodes (06-eks-pod가 읽음)
 ############################################################
 locals {
   nodes_contract = local.enabled ? {
@@ -196,14 +196,14 @@ module "contract" {
   source = "../../aws-iac-terraform-module/module/management/aws-ssm-parameter-workload"
   count  = local.enabled ? 1 : 0
 
-  path_prefix = "/iac/${var.site}/05-node"
-  description = "05-node 묶음 (노드그룹·배치·addon·로그 그룹·Pod Identity 역할)"
+  path_prefix = "/iac/${var.site}/05-eks-node"
+  description = "05-eks-node 묶음 (노드그룹·배치·addon·로그 그룹·Pod Identity 역할)"
   parameters = {
     nodes = local.nodes_contract
   }
 
   common_tags = var.common_tags
   site        = var.site
-  stack       = "05-node"
+  stack       = "05-eks-node"
   key_target  = "contract"
 }

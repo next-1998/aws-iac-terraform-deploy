@@ -1,6 +1,6 @@
 ############################################################
 # 컨트롤 플레인 로그 그룹 /aws/eks/<클러스터>/cluster (AWS 고정 이름, 클러스터보다 먼저: CMK, 보관 기간)
-#   Pod·노드·Container Insights 로그 그룹은 05-node (eks-node-common)
+#   Pod·노드·Container Insights 로그 그룹은 05-eks-node (eks-node-common)
 #   S3로 보내는 것은 00-bootstrap 계정 구독
 ############################################################
 locals {

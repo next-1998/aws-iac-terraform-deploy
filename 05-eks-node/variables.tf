@@ -1,5 +1,5 @@
 ############################################################
-# 05-node 입력 (노드그룹·addon·로그). 클러스터는 04-eks
+# 05-eks-node 입력 (노드그룹·addon·로그). 클러스터는 04-eks
 #   노드그룹은 tfvars eks_node_groups 또는 src/node_groups.csv (node_groups_csv.tf), addon은 src/addons.csv
 ############################################################
 

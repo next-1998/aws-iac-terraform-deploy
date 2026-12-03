@@ -56,7 +56,7 @@ variable "private_zone_id" {
 }
 
 variable "opensearch_arn" {
-  description = "fluentbit 템플릿: OpenSearch Serverless 컬렉션 ARN (05-node eks_logs_to_opensearch). null이면 권한 없음"
+  description = "fluentbit 템플릿: OpenSearch Serverless 컬렉션 ARN (05-eks-node eks_logs_to_opensearch). null이면 권한 없음"
   type        = string
   default     = null
 }

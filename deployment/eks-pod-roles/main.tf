@@ -1,7 +1,7 @@
 ############################################################
 # Pod Identity 역할 <np>-role-pod<키>-01 (addon·앱 Pod 권한)
 #   노드 IMDS를 쓰지 않고 Pod마다 필요한 권한만 줌. 연결(서비스 계정 ↔ 역할)은 addon 모듈의 pod_identity_associations
-#   04-eks(클러스터: vpc-cni `cni`)와 05-node(노드 addon 역할)가 같이 씀
+#   04-eks(클러스터: vpc-cni `cni`)와 05-eks-node(노드 addon 역할)가 같이 씀
 ############################################################
 data "aws_partition" "current" {}
 
@@ -11,7 +11,7 @@ locals {
     log_group_arns  = jsonencode([for a in var.log_group_arns : "${a}:*"]) # fluentbit: Pod·노드 로그 그룹에 쓰기만
     ebs_kms_key_arn = coalesce(var.ebs_kms_key_arn, "-")
     zone_id         = coalesce(var.private_zone_id, "-")
-    opensearch_arn  = coalesce(var.opensearch_arn, "-") # fluentbit: OpenSearch 쓰기 (IAM aoss:APIAccessAll + 05-node data access 정책)
+    opensearch_arn  = coalesce(var.opensearch_arn, "-") # fluentbit: OpenSearch 쓰기 (IAM aoss:APIAccessAll + 05-eks-node data access 정책)
   }
 }
 

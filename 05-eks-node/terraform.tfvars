@@ -1,5 +1,5 @@
 ############################################################
-# 05-node (노드) — 사이트: simple (예시 값. 실제 값으로 바꿔서 사용)
+# 05-eks-node (노드) — 사이트: simple (예시 값. 실제 값으로 바꿔서 사용)
 #   클러스터·base addon은 04-eks (먼저 배포)
 #
 # [구축 전 협의 항목]  (★ = 처음에 정하면 이후 변경 어려움)
@@ -14,7 +14,7 @@
 #     OpenSearch 전송        고객 (서비스·운영)   eks_logs_to_opensearch (기본 false. 켜려면 03-opensearch 먼저), eks_opensearch_namespaces (비우면 모든 Pod)
 #
 # 노드그룹은 이 파일(eks_node_groups) 또는 src/node_groups.csv (한 노드그룹은 한 곳에만. 형식: src/node_groups.example.csv, src/README.md)
-# 배포 순서: 04-eks → 05-node
+# 배포 순서: 04-eks → 05-eks-node
 ############################################################
 site        = "simple"
 environment = "dev"

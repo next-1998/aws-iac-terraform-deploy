@@ -344,7 +344,7 @@ run "reject_small_routable" {
 }
 
 run "reject_bad_eks_purpose_use" {
-  # use의 eks-<노드그룹>은 05-node 노드그룹 키 규칙(소문자로 시작, 소문자·숫자 10자)
+  # use의 eks-<노드그룹>은 05-eks-node 노드그룹 키 규칙(소문자로 시작, 소문자·숫자 10자)
   command = plan
   module { source = "../deployment/network-base" }
   variables {

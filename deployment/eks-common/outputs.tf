@@ -1,5 +1,5 @@
 ############################################################
-# eks-cluster가 받는 값 + 04-eks 계약(05-node가 읽음) + 04-eks가 plan에서 검사하는 값
+# eks-cluster가 받는 값 + 04-eks 계약(05-eks-node가 읽음) + 04-eks가 plan에서 검사하는 값
 ############################################################
 locals {
   usable_ips = { for p in range(16, 29) : tostring(p) => pow(2, 32 - p) - 5 } # AWS가 서브넷마다 5개 예약
@@ -26,7 +26,7 @@ output "contract" {
     log_groups              = { for k, m in module.log_group : k => { name = m.name, arn = m.arn } }
     control_plane_subnets   = local.control_plane_subnets
     control_plane_tagged    = local.cp_tagged
-    # 칸 → AZ → 서브넷 ID·CIDR·쓸 수 있는 IP 수 (05-node가 노드그룹 서브넷·노드 수 검사에 씀)
+    # 칸 → AZ → 서브넷 ID·CIDR·쓸 수 있는 IP 수 (05-eks-node가 노드그룹 서브넷·노드 수 검사에 씀)
     slot_subnet_ids   = local.slot_subnet_ids
     slot_subnet_cidrs = local.slot_subnet_cidrs
     slot_usable_ips   = { for s, cs in local.slot_subnet_cidrs : s => { for az, c in cs : az => lookup(local.usable_ips, split("/", c)[1], 0) } }

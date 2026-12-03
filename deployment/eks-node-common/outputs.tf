@@ -1,5 +1,5 @@
 ############################################################
-# eks-nodegroup, eks-addons가 받는 값 (예전 eks-common contract와 같은 이름) + 05-node가 plan에서 검사하는 값
+# eks-nodegroup, eks-addons가 받는 값 (예전 eks-common contract와 같은 이름) + 05-eks-node가 plan에서 검사하는 값
 ############################################################
 output "contract" {
   value = {

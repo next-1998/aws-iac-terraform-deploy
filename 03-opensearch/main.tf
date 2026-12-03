@@ -3,7 +3,7 @@
 #   OpenSearch Serverless 컬렉션 하나 (로그 검색용, 선택 기능. state 하나)
 #   - opensearch-core : VPC endpoint(01-network VPC endpoint 서브넷·공용 SG), 암호화·네트워크·보관 정책, 컬렉션, 관리자 data access 정책
 #   읽는 값: /iac/<site>/01-network/* 만 (03-compute·03-database·03-cache와 서로 읽지 않음 → 병렬 가능)
-#   결과는 /iac/<site>/03-opensearch/opensearch (05-node fluent-bit가 읽어 직접 전송)
+#   결과는 /iac/<site>/03-opensearch/opensearch (05-eks-node fluent-bit가 읽어 직접 전송)
 #   로그를 넣는 쪽 권한(data access 정책)은 넣는 단계가 만듦 (뒤 번호 단계의 역할을 여기서 알 수 없음)
 ############################################################
 
