@@ -13,30 +13,33 @@ locals {
   # public_image: 이미지를 ECR Public(public.ecr.aws, 인터넷)에서 받음 → 인터넷이 없는 VPC(enable_public = false)에서는 설치 안 됨 (plan에서 막음)
   # separate: addon이 Pod Identity 연결 파라미터를 받지 않음 (community addon) → 따로 연결 (namespace = addon 기본 namespace)
   # default : CSV가 없을 때 켤지 (협의된 기본 설치 목록)
+  # pin     : 관리 노드가 따로 있을 때(placement.separated) nodeSelector(iac/role = mgmt)·toleration(CriticalAddonsOnly)을 넣을 설정 위치
+  #           "" = 최상위, "controller" = controller 아래 등. 관리용 Deployment만 (DaemonSet은 모든 노드에 떠야 하므로 넣지 않음)
+  #           ⚠️ 키 위치는 addon 설정 스키마(aws eks describe-addon-configuration)로 실계정 확인 필요 — placement.tf 참고
   addon_catalog = {
     "vpc-cni"                                 = { phase = "base", default = true, required = true, roles = { cni = { sa = "aws-node", policies = ["${local.p}/AmazonEKS_CNI_Policy"] } } }
     "kube-proxy"                              = { phase = "base", default = true, required = true }
     "eks-pod-identity-agent"                  = { phase = "base", default = true, required = true }
-    "coredns"                                 = { phase = "node", default = true, required = true }
-    "aws-ebs-csi-driver"                      = { phase = "node", default = true, roles = { ebscsi = { sa = "ebs-csi-controller-sa", policies = ["${local.p}/AmazonEBSCSIDriverPolicyV2"], template = "ebs-kms" } } }
-    "aws-efs-csi-driver"                      = { phase = "node", default = true, roles = { efscsi = { sa = "efs-csi-controller-sa", policies = ["${local.p}/service-role/AmazonEFSCSIDriverPolicy"] }, efsnode = { sa = "efs-csi-node-sa", policies = ["${local.p}/AmazonElasticFileSystemsUtils"] } } }
+    "coredns"                                 = { phase = "node", default = true, required = true, pin = [""] }
+    "aws-ebs-csi-driver"                      = { phase = "node", default = true, pin = ["controller"], roles = { ebscsi = { sa = "ebs-csi-controller-sa", policies = ["${local.p}/AmazonEBSCSIDriverPolicyV2"], template = "ebs-kms" } } }
+    "aws-efs-csi-driver"                      = { phase = "node", default = true, pin = ["controller"], roles = { efscsi = { sa = "efs-csi-controller-sa", policies = ["${local.p}/service-role/AmazonEFSCSIDriverPolicy"] }, efsnode = { sa = "efs-csi-node-sa", policies = ["${local.p}/AmazonElasticFileSystemsUtils"] } } }
     "aws-mountpoint-s3-csi-driver"            = { phase = "node", default = false, roles = { s3csi = { sa = "s3-csi-driver-sa", policies = [] } } } # 버킷 권한은 eks_addon_policy_arns.s3csi
-    "aws-fsx-csi-driver"                      = { phase = "node", default = false, roles = { fsxcsi = { sa = "fsx-csi-controller-sa", policies = ["${local.p}/AmazonFSxFullAccess"] } } }
+    "aws-fsx-csi-driver"                      = { phase = "node", default = false, pin = ["controller"], roles = { fsxcsi = { sa = "fsx-csi-controller-sa", policies = ["${local.p}/AmazonFSxFullAccess"] } } }
     "aws-ec2-local-instance-store-csi-driver" = { phase = "node", default = false }
-    "snapshot-controller"                     = { phase = "node", default = false }
+    "snapshot-controller"                     = { phase = "node", default = false, pin = [""] }
     "amazon-cloudwatch-observability"         = { phase = "node", default = true, roles = { cwagent = { sa = "cloudwatch-agent", policies = ["${local.p}/CloudWatchAgentServerPolicy"] } } }
     "eks-node-monitoring-agent"               = { phase = "node", default = true }
     "adot"                                    = { phase = "node", default = false, public_image = true, after = ["cert-manager"], roles = { adotprom = { sa = "adot-col-prom-metrics", policies = ["${local.p}/AmazonPrometheusRemoteWriteAccess", "${local.p}/CloudWatchAgentServerPolicy"] }, adototlp = { sa = "adot-col-otlp-ingest", policies = ["${local.p}/AWSXrayWriteOnlyAccess"] }, adotlogs = { sa = "adot-col-container-logs", policies = ["${local.p}/CloudWatchAgentServerPolicy"] } } }
     "aws-network-flow-monitoring-agent"       = { phase = "node", default = true, roles = { nfm = { sa = "aws-network-flow-monitor-agent-service-account", policies = ["${local.p}/CloudWatchNetworkFlowMonitorAgentPublishPolicy"] } } }
     "aws-secrets-store-csi-driver-provider"   = { phase = "node", default = false }
     "aws-guardduty-agent"                     = { phase = "node", default = false }
-    "aws-privateca-connector-for-kubernetes"  = { phase = "node", default = false, roles = { pca = { sa = "aws-privateca-issuer", policies = ["${local.p}/AWSPrivateCAConnectorForKubernetesPolicy"] } } }
-    "metrics-server"                          = { phase = "node", default = true }
-    "kube-state-metrics"                      = { phase = "node", default = true }
+    "aws-privateca-connector-for-kubernetes"  = { phase = "node", default = false, pin = [""], roles = { pca = { sa = "aws-privateca-issuer", policies = ["${local.p}/AWSPrivateCAConnectorForKubernetesPolicy"] } } }
+    "metrics-server"                          = { phase = "node", default = true, pin = [""] }
+    "kube-state-metrics"                      = { phase = "node", default = true, pin = [""] }
     "prometheus-node-exporter"                = { phase = "node", default = false }
     "fluent-bit"                              = { phase = "node", default = true, namespace = "fluent-bit", roles = { fluentbit = { sa = "fluent-bit", policies = [], template = "fluentbit", separate = true } } }
-    "cert-manager"                            = { phase = "node", default = true }
-    "external-dns"                            = { phase = "node", default = false, namespace = "external-dns", roles = { extdns = { sa = "external-dns", policies = [], template = "externaldns", separate = true } } }
+    "cert-manager"                            = { phase = "node", default = true, pin = ["", "webhook", "cainjector", "startupapicheck"] }
+    "external-dns"                            = { phase = "node", default = false, pin = [""], namespace = "external-dns", roles = { extdns = { sa = "external-dns", policies = [], template = "externaldns", separate = true } } }
   }
 }
 

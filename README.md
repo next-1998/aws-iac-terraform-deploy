@@ -26,7 +26,8 @@ workspace/
 | `03-cache` | 사이트 | 캐시 유형: `cache-common` + `cache-core` (캐시마다). ElastiCache Valkey·Redis, TLS + 이름 규칙 AUTH 토큰, 자체 스냅샷 백업 | 구현 |
 | `03-opensearch` | 사이트 | **선택**. 로그 검색용 OpenSearch Serverless 컬렉션 (`opensearch-core`): VPC 안에서만, 보관 기간 정책. 04-eks fluent-bit가 Pod 로그를 직접 보냄 | 구현 (실계정 검증 전) |
 | `04-eks` | 사이트 | EKS | 예정 (README에 설계) |
-| `05-pod` | 사이트 | 애드온, Helm, 워크로드 | 예정 |
+| `05-pod` | 사이트 | **관리용(플랫폼) Pod**: StorageClass, AWS LB Controller, (선택) NGINX·Istio. 관리 노드가 따로 있으면 컨트롤러는 mgmt 노드, 데이터 플레인은 svc 노드 | 설계 중 |
+| `06-app` | 사이트 | **서비스용 Pod** (업무 워크로드). 05-pod 기반 사용, 관리 노드가 따로 있으면 svc 노드에만 | 설계 중 |
 
 - 단계마다 state가 따로 있고(`<site>/<단계>/terraform.tfstate`), 값은 **Parameter Store**로 넘깁니다.
 - **번호 규칙: 같은 번호는 서로 의존하지 않아 병렬로 apply해도 되는 단계**입니다. 앞 번호 단계의 값을 읽는 단계는 번호를 하나 올립니다.

@@ -39,6 +39,18 @@ variable "config" {
   })
 }
 
+variable "role_labels" {
+  description = "코드가 정하는 노드 라벨 (04-eks: 칸에 따라 iac/role = mgmt | svc). 사이트 labels보다 우선"
+  type        = map(string)
+  default     = {}
+}
+
+variable "role_taints" {
+  description = "코드가 더하는 taint (04-eks: 관리 노드가 따로 있을 때 mgmt 칸에 CriticalAddonsOnly=true:NoSchedule). 같은 key의 사이트 taint는 이 값으로 대체"
+  type        = list(object({ key = string, value = optional(string), effect = string }))
+  default     = []
+}
+
 variable "ebs_kms_key_arn" {
   description = "노드 디스크 암호화 키 (00-bootstrap ebs 키). null이면 계정 기본 EBS 키"
   type        = string

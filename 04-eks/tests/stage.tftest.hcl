@@ -373,3 +373,98 @@ run "opensearch_listed_namespace_outside_log_groups" {
     error_message = "인덱스: ${jsonencode(output.opensearch_check)}"
   }
 }
+
+run "placement_separated_with_mgmt_and_svc" {
+  # mgmt 칸 + svc 칸 노드그룹이 함께 있으면 관리·서비스 Pod 강제 분리 (05-pod·06-app이 selector를 씀)
+  command = plan
+  assert {
+    condition = (
+      output.settings.placement.separated == true &&
+      output.settings.node_roles.mgmt == "mgmt" && output.settings.node_roles.app == "svc" &&
+      output.settings.node_labels.mgmt["iac/role"] == "mgmt" && output.settings.node_labels.app["iac/role"] == "svc" &&
+      output.settings.placement.mgmt_selector["iac/role"] == "mgmt" && output.settings.placement.svc_selector["iac/role"] == "svc"
+    )
+    error_message = "배치: ${jsonencode(output.settings.placement)} 라벨: ${jsonencode(output.settings.node_labels)}"
+  }
+}
+
+run "placement_shared_when_only_mgmt" {
+  # mgmt 칸 노드그룹만 있으면 같은 노드 공유 (selector 없음)
+  command = plan
+  variables {
+    eks_node_groups = {
+      mgmt = { slot = "mgmt", instance_types = ["t3.large"] }
+    }
+  }
+  assert {
+    condition     = output.settings.placement.separated == false && length(output.settings.placement.mgmt_selector) == 0 && length(output.settings.placement.svc_selector) == 0
+    error_message = "배치: ${jsonencode(output.settings.placement)}"
+  }
+}
+
+run "role_label_code_wins" {
+  # 사이트 labels에 iac/role을 넣어도 칸에 따른 코드 값이 우선, 다른 사이트 라벨은 유지
+  command = plan
+  variables {
+    eks_node_groups = {
+      mgmt = { slot = "mgmt", instance_types = ["t3.large"], labels = { "iac/role" = "svc", team = "ops" } }
+      app  = { slot = "svc1", instance_types = ["t3.large"], labels = { role = "app" } }
+    }
+  }
+  assert {
+    condition     = output.settings.node_labels.mgmt["iac/role"] == "mgmt" && output.settings.node_labels.mgmt.team == "ops" && output.settings.node_labels.app.role == "app"
+    error_message = "라벨: ${jsonencode(output.settings.node_labels)}"
+  }
+}
+
+run "mgmt_taint_and_addon_pinning_when_separated" {
+  # 분리: 관리 노드에만 taint CriticalAddonsOnly, 서비스 노드는 사이트 taint만.
+  # 관리용 addon(Deployment)은 pin 위치에 nodeSelector + toleration, DaemonSet(fluent-bit)은 넣지 않음. 사이트 설정과 같은 위치에서 합침
+  command = plan
+  variables {
+    eks_addon_configs = { "aws-ebs-csi-driver" = "{\"controller\":{\"replicaCount\":1}}" }
+  }
+  assert {
+    condition = (
+      length([for t in output.settings.node_taints.mgmt : t if t.key == "CriticalAddonsOnly" && t.effect == "NO_SCHEDULE"]) == 1 &&
+      length([for t in output.settings.node_taints.app : t if t.key == "CriticalAddonsOnly"]) == 0 &&
+      length([for t in output.settings.node_taints.app : t if t.key == "role"]) == 1
+    )
+    error_message = "taint: ${jsonencode(output.settings.node_taints)}"
+  }
+  assert {
+    condition = (
+      jsondecode(output.settings.configs["coredns"]).nodeSelector["iac/role"] == "mgmt" &&
+      jsondecode(output.settings.configs["coredns"]).tolerations[0].key == "CriticalAddonsOnly" &&
+      jsondecode(output.settings.configs["aws-ebs-csi-driver"]).controller.nodeSelector["iac/role"] == "mgmt" &&
+      jsondecode(output.settings.configs["aws-ebs-csi-driver"]).controller.replicaCount == 1 &&
+      jsondecode(output.settings.configs["cert-manager"]).webhook.nodeSelector["iac/role"] == "mgmt" &&
+      jsondecode(output.settings.configs["metrics-server"]).nodeSelector["iac/role"] == "mgmt" &&
+      !can(jsondecode(output.settings.configs["fluent-bit"]).nodeSelector)
+    )
+    error_message = "addon 배치: ${jsonencode(output.settings.configs)}"
+  }
+  assert {
+    condition     = output.settings.placement.mgmt_tolerations[0].key == "CriticalAddonsOnly" && output.settings.placement.mgmt_taint == "CriticalAddonsOnly=true:NoSchedule"
+    error_message = "계약 배치: ${jsonencode(output.settings.placement)}"
+  }
+}
+
+run "no_taint_or_pinning_when_shared" {
+  # mgmt 노드그룹만: taint·nodeSelector·toleration 모두 없음 (addon 기본 설정 그대로)
+  command = plan
+  variables {
+    eks_node_groups = {
+      mgmt = { slot = "mgmt", instance_types = ["t3.large"] }
+    }
+  }
+  assert {
+    condition = (
+      length(output.settings.node_taints.mgmt) == 0 &&
+      !contains(keys(output.settings.configs), "coredns") &&
+      !contains(keys(output.settings.configs), "metrics-server") &&
+      length(output.settings.placement.mgmt_tolerations) == 0
+    )
+    error_message = "공유: taint ${jsonencode(output.settings.node_taints)} configs ${jsonencode(keys(output.settings.configs))}"
+  }
+}

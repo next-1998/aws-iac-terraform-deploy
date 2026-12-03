@@ -99,5 +99,9 @@ output "settings" {
     admins          = length(local.cluster_admins)
     backup_tags     = local.backup_tags
     configs         = { for n, c in local.addon_configs : n => c if c != null }
+    node_roles      = local.node_roles
+    node_labels     = { for k, m in module.eks_nodegroup : k => m.node_group.labels }
+    node_taints     = { for k, m in module.eks_nodegroup : k => m.node_group.taints }
+    placement       = local.placement
   } : null
 }

@@ -46,6 +46,8 @@ EKS 클러스터 하나(프로젝트당)와 노드그룹, addon을 만듭니다.
 | 노드 수 검사 | `max_size` × 노드당 최대 IP(ENI 수 × ENI당 IP, VPC CNI 최악) ≤ 서브넷 IP 합. 넘으면 plan 에러 ("최대 N대") |
 | 자동 복구 | node repair 켬 (eks-node-monitoring-agent와 같이) |
 | mgmt 칸 | 노드그룹 중 하나는 `slot = "mgmt"` (컨트롤 플레인 ENI, 시스템 Pod) |
+| 역할 라벨 (자동) | `iac/role = mgmt` (mgmt 칸) / `iac/role = svc` (svc1~3 칸). 사이트 `labels`와 합치고 코드 값 우선. custom AMI 노드그룹은 라벨이 nodeadm에 들어가므로 바뀌면 노드 순차 교체 |
+| 관리·서비스 Pod 배치 | mgmt + svc 노드그룹이 함께 있으면 `placement.separated = true` → 05-pod(관리용)는 `iac/role = mgmt`, 06-app(서비스용)은 `iac/role = svc` 노드에만. mgmt만 있으면 같은 노드 공유. 계약 `cluster.placement`, `cluster.node_groups.<키>.{slot, role, labels, taints}` (`placement.tf`) |
 
 ## addon
 

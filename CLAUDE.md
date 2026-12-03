@@ -45,6 +45,31 @@ bash tests/nested_checks.sh
 
 ## 작업 현황
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
+- **2026-12-03 (05-pod 설계 시작 + 04-eks 보완 완료)**
+  - **사용자 결정**
+    - Pod를 **관리용(05-pod, 플랫폼)**과 **서비스용(06-app, 업무 워크로드)** 단계로 분리 (서비스용이 관리용 기반을 쓰므로 뒤 번호)
+    - 노드 배치: **관리 노드가 따로 있으면 강제 분리, 없으면 같은 노드 공유**
+    - L7 입구: 사이트별 **ALB만(기본) 또는 Istio** 중 선택. NGINX는 나중에 추가
+  - 배치 기준 (05-pod README 3장): 설치는 모두 05-pod. 컨트롤러(AWS LB Controller, istiod)는 mgmt 노드, 트래픽이 지나가는 데이터 플레인(Istio gateway, 나중 NGINX)은 svc 노드, sidecar는 서비스 Pod와 함께
+  - 04-eks 보완 구현 (`04-eks/placement.tf`), 실계정 apply 전:
+    - 칸에 따라 노드 라벨 `iac/role = mgmt|svc` 자동 (eks-nodegroup `role_labels`, 사이트 labels보다 우선)
+    - **사용자 결정: taint·nodeSelector 방식** — 관리 노드가 따로 있으면(mgmt + svc 노드그룹) 관리 노드에 taint `CriticalAddonsOnly=true:NoSchedule` 자동 (eks-nodegroup `role_taints`, 같은 key 사이트 taint 대체). 서비스 노드는 자동 taint 없음 (서비스별 전용 노드가 필요할 때만 사이트 `taints`). 관리용 Pod = nodeSelector(mgmt) + toleration, 서비스용 Pod = nodeSelector(svc)만. mgmt만 있으면 아무것도 안 함
+    - 관리용 EKS addon(Deployment)에 nodeSelector + toleration: catalog `pin` 위치(`""`=최상위, `controller`, cert-manager는 webhook·cainjector·startupapicheck)에 코드가 넣음, 사이트 eks_addon_configs의 같은 위치와 합침. DaemonSet은 넣지 않음
+    - 계약 `cluster.placement`(separated, label_key, mgmt_selector, svc_selector, mgmt_tolerations, mgmt_taint)·`node_groups.<키>.{slot, role, labels, taints}`
+    - 04-eks 테스트 22개 통과 (새 5개)
+    - ⚠️ 실계정 확인 필요: addon별 pin 키 위치(describe-addon-configuration), DaemonSet(eks-node-monitoring-agent, NFM agent, CloudWatch agent)이 관리 노드 taint를 허용해 뜨는지. custom AMI 노드그룹은 라벨·taint 변경 시 노드 순차 교체
+  - **다음 작업 (사용자 결정, 미착수): EKS 클러스터·노드 분리 + CSV**
+    - 04-eks = 클러스터 (EKS 서브넷, KMS, 클러스터 역할·SG, 클러스터, OIDC, access entry, base addon 3개, 컨트롤 플레인 로그) + `src/cluster.csv`
+    - 05-node (신규) = 노드그룹, 라벨·taint·배치, node addon, addon Pod Identity 역할, Pod 로그 그룹, OpenSearch 전송, eksadm kubeconfig + `src/node_groups.csv`, `src/addons.csv`(04-eks에서 이동)
+    - 보류 중인 05-pod → 06-pod, 06-app → 07-app (번호만)
+    - 계약 분리: `/iac/<site>/04-eks/cluster`, `/iac/<site>/05-node/nodes`. 배포된 사이트는 state 이전 필요(`removed`·`import` 블록), 지금은 테스트 계정뿐이고 지운 상태
+    - 사용자에게 분리안 최종 확인 받은 뒤 시작 (단계 이름·경계)
+  - 설계 초안: `05-pod/README.md`, `06-app/README.md` (코드 없음). 루트 README 단계 표 갱신
+  - **05-pod·06-app은 사용자 요청으로 보류** (2026-12-03). 다시 시작할 때 이어갈 논의:
+    - Helm 차트는 코드에 넣는 안 제안 (`05-pod/charts/<차트>-<버전>.tgz`, 출처·버전·SHA256 기록, Terraform helm provider가 로컬 경로로 설치) — 사용자 확정 전
+    - 이미지는 git 불가 → AWS LB Controller는 리전 ECR(추가 작업 없음), Istio는 사설 ECR로 반입 필요 (pull-through cache 또는 직접 push) — 미정
+    - Terraform 실행 위치: EKS API가 VPC 안 전용 → VPC 안 실행 서버 필요 (test-iac는 기본 VPC라 닿지 않음) — 미정
+  - 로컬 테스트 팁: 이 PC Terraform 1.17은 scratchpad 임시 폴더(`tf117/`), provider는 `-plugin-dir`로 다른 단계 `.terraform/providers` 재사용 (새로 받으면 791MB라 느림)
 - **2026-12-02 (OpenSearch 남은 확인, 완료)**: 테스트 계정에 00~04 재배포 → 확인 → 전체 destroy.
   - **Dashboards 접속 확인함**: 사용자가 브라우저로 로그인. PC에 AWS 자격 증명이 없어 test-iac SSM 포트 포워딩(8443) + PC `ssh -L 443:localhost:8443` + hosts 방식. 절차는 `03-opensearch/README.md` 10장
   - **문서 거부 원인 확인**: 앱끼리 같은 JSON 필드를 다른 형식으로 쓰면 `mapper_parsing_exception`으로 거부. 앱 `@timestamp`가 수집 시각을 덮어씀

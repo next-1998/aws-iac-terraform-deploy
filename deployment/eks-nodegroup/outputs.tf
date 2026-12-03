@@ -6,6 +6,9 @@ output "node_group" {
     role_arn        = module.role.arn
     sg_id           = module.sg.securitygroup_id
     launch_template = module.launch_template.id
+    slot            = var.config.slot
+    labels          = local.labels # 사이트 labels + iac/role
+    taints          = local.taints # 사이트 taints + 코드 taint
   }
 }
 

@@ -125,7 +125,11 @@ module "sg_egress" {
 # launch template
 ############################################################
 locals {
-  node_labels = merge(var.config.labels, { "eks.amazonaws.com/nodegroup" = local.ng_name })
+  # 노드 라벨: 사이트 labels + 코드 라벨(iac/role, 코드 값 우선)
+  labels = merge(var.config.labels, var.role_labels)
+  # taint: 사이트 taints + 코드 taint (같은 key는 코드 값)
+  taints      = concat([for t in var.config.taints : t if !contains([for r in var.role_taints : r.key], t.key)], var.role_taints)
+  node_labels = merge(local.labels, { "eks.amazonaws.com/nodegroup" = local.ng_name })
   # custom AMI: nodeadm 설정 (AL2023 계열). 라벨·taint도 여기서 kubelet에 넘김
   user_data = local.custom_ami ? base64encode(templatefile("${path.module}/src/nodeadm.yaml.tftpl", {
     cluster_name = var.cluster.ready_name
@@ -133,7 +137,7 @@ locals {
     ca           = var.cluster.certificate_authority
     service_cidr = var.cluster.service_ipv4_cidr
     labels       = join(",", [for k in sort(keys(local.node_labels)) : "${k}=${local.node_labels[k]}"])
-    taints       = join(",", [for t in var.config.taints : "${t.key}=${coalesce(t.value, "")}:${replace(title(lower(replace(t.effect, "_", " "))), " ", "")}"])
+    taints       = join(",", [for t in local.taints : "${t.key}=${coalesce(t.value, "")}:${replace(title(lower(replace(t.effect, "_", " "))), " ", "")}"])
   })) : null
   root_device = local.custom_ami ? data.aws_ami.custom[0].root_device_name : "/dev/xvda"
 }
@@ -185,8 +189,8 @@ module "node_group" {
   kubernetes_version         = var.cluster.version
   capacity_type              = var.config.capacity_type
   instance_types             = var.config.instance_types
-  labels                     = var.config.labels
-  taints                     = var.config.taints
+  labels                     = local.labels
+  taints                     = local.taints
   launch_template_id         = module.launch_template.id
   launch_template_version    = tostring(module.launch_template.latest_version)
   min_size                   = var.config.min_size

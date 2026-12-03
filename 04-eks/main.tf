@@ -114,8 +114,8 @@ locals {
 
   addon_configs = {
     for n, v in local.addons_enabled : n => (
-      contains(keys(local.addon_code_configs), n) || contains(keys(local.addon_default_configs), n) || contains(keys(var.eks_addon_configs), n) ?
-      jsonencode(merge(lookup(local.addon_default_configs, n, {}), try(jsondecode(var.eks_addon_configs[n]), {}), lookup(local.addon_code_configs, n, {}))) : null
+      contains(keys(local.addon_code_configs), n) || contains(keys(local.addon_default_configs), n) || contains(keys(var.eks_addon_configs), n) || contains(keys(local.addon_placement_configs), n) ?
+      jsonencode(merge(lookup(local.addon_default_configs, n, {}), try(jsondecode(var.eks_addon_configs[n]), {}), lookup(local.addon_placement_configs, n, {}), lookup(local.addon_code_configs, n, {}))) : null
     )
   }
 
@@ -169,9 +169,11 @@ module "eks_nodegroup" {
   source   = "../deployment/eks-nodegroup"
   for_each = local.enabled ? var.eks_node_groups : {}
 
-  common     = module.eks_common[0].contract
-  node_group = each.key
-  config     = each.value
+  common      = module.eks_common[0].contract
+  node_group  = each.key
+  config      = each.value
+  role_labels = { (local.role_label_key) = local.node_roles[each.key] }
+  role_taints = local.role_taints[each.key]
   cluster = {
     ready_name                = module.eks_cluster[0].ready_cluster_name
     version                   = module.eks_cluster[0].cluster.version
@@ -203,7 +205,8 @@ module "eks_addons" {
 ############################################################
 locals {
   cluster_contract = local.enabled ? merge(module.eks_cluster[0].cluster, {
-    node_groups = { for k, m in module.eks_nodegroup : k => m.node_group }
+    node_groups = { for k, m in module.eks_nodegroup : k => merge(m.node_group, { role = local.node_roles[k] }) }
+    placement   = local.placement
     addons      = merge(module.eks_cluster[0].addons, module.eks_addons[0].addons)
     log_groups  = module.eks_common[0].contract.log_groups
     pod_roles   = module.eks_common[0].contract.pod_role_arns
