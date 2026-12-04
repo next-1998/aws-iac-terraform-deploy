@@ -1,7 +1,7 @@
 ############################################################
 # EBS 자동 증설 (고정 서버의 root_auto_grow, ebs_volumes[].auto_grow)
 #   CloudWatch Agent: 대상 마운트 경로의 디스크 사용률 (disk_used_percent, 차원 InstanceId·path)
-#   알람(사용률 > threshold) → ec2-common 증설 Lambda: 볼륨 크기 늘림 → 파일시스템 확장 → SNS 알림
+#   알람(사용률 > threshold) → 02-shared 증설 Lambda (deployment/ec2-ops): 볼륨 크기 늘림 → 파일시스템 확장 → SNS 알림
 #   켠 볼륨은 태그 EBS_AUTO_GROW = "true" (Lambda IAM 조건). 서버에도 붙임 (SSM 명령 허용 조건)
 #
 #   Terraform과 크기 맞추기: 자동으로 늘어난 볼륨은 tfvars보다 큼 → 실제 크기를 읽어 큰 값을 씀
@@ -99,6 +99,6 @@ module "grow_alarm" {
 check "auto_grow_requirements" {
   assert {
     condition     = !local.grow_any || (var.common.ebs_grow.enabled && local.cwagent_enabled)
-    error_message = "EBS 자동 증설은 ec2-common 증설 Lambda(enable_ebs_auto_grow)와 CloudWatch Agent(enable_cloudwatch_agent, agent_log_groups의 messages·secure)가 필요합니다."
+    error_message = "EBS 자동 증설은 02-shared 증설 Lambda(ebs_auto_grow.enabled)와 CloudWatch Agent(enable_cloudwatch_agent, agent_log_groups의 messages·secure)가 필요합니다."
   }
 }

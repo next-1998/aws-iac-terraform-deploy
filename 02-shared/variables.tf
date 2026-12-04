@@ -64,3 +64,38 @@ variable "backup_vault_lock" {
   })
   default = null
 }
+
+############################################################
+# EC2 운영 Lambda (deployment/ec2-ops, 2026-12-04 03-compute에서 이동)
+#   서비스용 EC2(03-compute)와 EKS 관리 서버(04-eks)가 같이 씀. 대상은 서버마다 켬 (auto_grow, weekend_stop_enable)
+#   01-network VPC endpoint 서브넷에서 실행 → 켜면 AZ마다 IP 1개 사용 (01-network vpce_reserved_ips에 1을 더함. OpenSearch도 쓰면 2)
+############################################################
+variable "ebs_auto_grow" {
+  description = <<-EOT
+    EBS 자동 증설 Lambda (디스크 사용률 알람 → 볼륨 크기 늘림 → 파일시스템 확장 → 알림 토픽). 서버 볼륨의 auto_grow가 이 Lambda를 씀
+    01-network interface_endpoints에 ec2, ssm, monitoring(+ alarm_emails가 있으면 sns)이 있어야 함
+  EOT
+  type = object({
+    enabled            = optional(bool, false)
+    retry_schedule     = optional(string, "rate(1 hour)") # 6시간 대기 등으로 못 늘린 알람을 다시 확인하는 주기
+    log_retention_days = optional(number, 14)
+  })
+  default = {}
+}
+
+variable "ec2_weekend_stop" {
+  description = <<-EOT
+    EC2 주말 중지 Lambda (태그 WEEKEND_STOP_ENABLE = true 서버를 중지·시작). 서버마다 weekend_stop_enable로 켬
+    schedule_enabled가 true가 되기 전까지는 실행되지 않음 (협의 전 임시 값). 01-network interface_endpoints에 "ec2" 필요
+  EOT
+  type = object({
+    enabled            = optional(bool, false)
+    schedule_enabled   = optional(bool, false)
+    stop_schedule      = optional(string, "cron(0 21 ? * FRI *)")
+    start_schedule     = optional(string, "cron(0 7 ? * MON *)")
+    timezone           = optional(string, "Asia/Seoul")
+    dry_run            = optional(bool, false)
+    log_retention_days = optional(number, 14)
+  })
+  default = {}
+}

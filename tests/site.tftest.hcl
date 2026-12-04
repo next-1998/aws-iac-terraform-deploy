@@ -488,13 +488,18 @@ run "weekend_stop_prepared_but_disabled" {
 }
 
 run "reject_weekend_stop_without_ec2_endpoint" {
+  # ec2-ops(02-shared): ec2 endpoint가 없으면 errors에 이유 (02-shared output ec2_ops가 막음)
   command = plan
-  module { source = "../deployment/ec2-common" }
+  module { source = "../deployment/ec2-ops" }
   variables {
-    network             = run.layout_v1_2az.network_contract
-    enable_weekend_stop = true
+    network      = run.layout_v1_2az.network_contract
+    subnet_ids   = { "ap-northeast-2a" = "subnet-va" }
+    weekend_stop = { enabled = true }
   }
-  expect_failures = [output.weekend_stop]
+  assert {
+    condition     = length([for e in output.errors : e if strcontains(e, "ec2")]) == 1
+    error_message = "errors: ${jsonencode(output.errors)}"
+  }
 }
 
 ############################################################

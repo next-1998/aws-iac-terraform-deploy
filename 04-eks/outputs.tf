@@ -68,6 +68,10 @@ output "eksadm" {
     error_message = "eksadm.project_access를 정하지 않았습니다. 프로젝트 수행자(project_adm, project_dev)가 EKS 관리 서버에 SSH로 접근하는지 협의해 true 또는 false로 넣으세요."
   }
   precondition {
+    condition     = !local.eksadm_wanted || !local.eksadm_grow || (local.ebs_grow.enabled && try(local.ebs_grow.lambda_arn, null) != null)
+    error_message = "eksadm 볼륨에 auto_grow가 있는데 02-shared EBS 자동 증설 Lambda가 꺼져 있습니다. 02-shared ebs_auto_grow.enabled = true로 apply한 뒤 다시 plan하세요."
+  }
+  precondition {
     condition     = length(local.eksadm_errors) == 0
     error_message = "EKS 관리 서버: ${join(" / ", local.eksadm_errors)}"
   }
@@ -98,4 +102,12 @@ output "settings" {
     backup_tags       = local.backup_tags
     log_groups        = sort([for k, v in module.eks_common[0].contract.log_groups : v.name])
   } : null
+}
+
+# 경고만: eksadm 주말 중지를 켰는데 02-shared 주말 중지 Lambda가 꺼져 있으면 태그만 붙고 중지되지 않음
+check "eksadm_weekend_stop" {
+  assert {
+    condition     = !local.eksadm_on || !var.eksadm.weekend_stop_enable || local.weekend_stop_on
+    error_message = "eksadm.weekend_stop_enable = true이지만 02-shared ec2_weekend_stop.enabled = false입니다. 태그만 붙고 중지되지 않습니다."
+  }
 }

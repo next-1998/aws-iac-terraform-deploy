@@ -10,7 +10,7 @@
 #     SG 규칙 (접근 경로)    고객 보안팀          deployment/ec2-*/src/sg_rules.csv (포트, 출발지 prefix list)
 #     서버 이미지 (AMI)      고객 보안/플랫폼     was/webide.ami (커스텀 이미지, 공유·암호화 키, 루트 볼륨 크기)
 #     서버 사양              고객 (서비스 담당)   was/webide.instance_type, root_volume_size, ebs_volumes
-#     디스크 자동 증설       고객 운영팀          root_auto_grow, ebs_volumes[].auto_grow (기준 %, 증가량, 상한)
+#     디스크 자동 증설       고객 운영팀          root_auto_grow, ebs_volumes[].auto_grow (기준 %, 증가량, 상한. Lambda는 02-shared ebs_auto_grow.enabled)
 #     SSH 포트               고객 보안팀          ssh_port (사이트 전체 하나, 기본 22). 서버는 처음 만들 때 user_data로 적용, 이후 변경은 서버에서 직접. SG CSV 포트 칸에 ssh
 #     수행자 접근 여부       고객 PM·보안팀       <항목>.project_access (필수, true | false). true면 프로젝트 수행자 접근자 목록(project_adm, project_dev)을 이 리소스 접근자 SG에 붙임. 비우면 plan에서 막힘
 #     서버 접속 키           고객 보안팀          was/webide.key_pair_name (사용 여부, 담당자가 만든 key pair 이름. pem 전달은 담당자. 기본은 Session Manager만)
@@ -18,7 +18,7 @@
 #     LB 공개 범위           고객 보안팀          enable_alb, alb_internal (외부용은 01-network enable_public 필요)
 #     서비스 도메인 이름     고객 DNS 담당        alb_record_name
 #     WAF                    고객 보안팀          외부용 LB에 붙일 Web ACL (필요 시 main.tf에서 ec2-<용도>의 waf_acl_arn으로 넘김)
-#     주말 중지 대상·시간    고객 운영팀          ec2_weekend_stop, was/webide.weekend_stop_enable
+#     주말 중지 대상         고객 운영팀          was/webide.weekend_stop_enable (시간·켜기는 02-shared ec2_weekend_stop)
 #     접근 로그              고객 보안팀          ALB 접근·연결 로그는 항상 저장 (00-bootstrap 로그 버킷, 중앙화하면 central_log_bucket_arn)
 #     로그 최종 보관 기간    고객 보안팀          00-bootstrap log_retention_days (S3, 기본 365일. CloudWatch는 14일)
 #     삭제 보호 (운영 모드)  고객 운영팀          operation_mode, deletion_protection
@@ -98,7 +98,7 @@ was = {
     # { device_name = "/dev/sdi", volume_size = 30 },                                             # 붙이기만 (마운트 안 함)
     # { device_name = "/dev/sdj", volume_size = 100, mount_point = "/app/data", auto_grow = { max_size = 500 } }, # 자동 증설
   ]
-  weekend_stop_enable = false # 주말 중지 대상 (ec2_weekend_stop.enabled일 때 동작. 태그 WEEKEND_STOP_ENABLE)
+  weekend_stop_enable = false # 주말 중지 대상 (02-shared ec2_weekend_stop.enabled일 때 동작. 태그 WEEKEND_STOP_ENABLE)
   enable_alb          = true  # ALB 생성 (기본 true)
   alb_internal        = true  # 내부용(기본). 외부용(false)은 01-network enable_public = true 필요
   alb_record_name     = "web" # 서비스 도메인 <이름>.<site>.<root_domain> (기본 web)
@@ -149,20 +149,6 @@ webide = {
 # 22면 아무것도 넣지 않음. 바꾸면 자동 확장 서버는 launch template이 바뀌어 순차 교체됨
 # SG 규칙 CSV의 포트 칸에 ssh라고 쓰면 이 값 (예: common,1,ingress,tcp,ssh,ssh,pl:access_ctl,...)
 ssh_port = 22
-
-# ── EC2 주말 중지 (협의 후 적용) ───────────────────────────────
-# enabled = true      : Lambda와 스케줄 생성 (01-network interface_endpoints에 "ec2" 필요)
-# schedule_enabled    : 협의가 끝나기 전에는 false (스케줄이 실행되지 않음). 아래 시간은 임시 값
-# 대상 서버는 태그로 켜고 끔: was/webide의 weekend_stop_enable = true → WEEKEND_STOP_ENABLE = "true"
-# dry_run = true      : 실제로 중지하지 않고 대상만 로그로 확인
-ec2_weekend_stop = {
-  enabled          = false
-  schedule_enabled = false
-  stop_schedule    = "cron(0 21 ? * FRI *)" # 중지 시각 (기본 금요일 21:00)
-  start_schedule   = "cron(0 7 ? * MON *)"  # 시작 시각 (기본 월요일 07:00)
-  timezone         = "Asia/Seoul"           # 스케줄 시간대 (기본 Asia/Seoul)
-  dry_run          = false                  # true면 중지하지 않고 대상만 로그로 확인
-}
 
 # ── 암호화 키 (CMK) ───────────────────────────────────────────
 # EC2 볼륨은 계정 EBS 기본 키(00-bootstrap의 ebs)로 암호화되므로 이 단계에서 만드는 키는 없습니다.

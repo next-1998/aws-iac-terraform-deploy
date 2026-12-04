@@ -43,10 +43,14 @@ locals {
   backup_plans_known   = keys(try(local.shared.backup_tag_keys, {}))
   backup_plans_unknown = distinct([for p in flatten([for s in [var.was, var.webide] : s.enabled ? s.backup_plans : []]) : p if !contains(local.backup_plans_known, p)])
 
-  # EBS 자동 증설 대상이 하나라도 있는지 (켜진 용도만)
+  # EBS 자동 증설·주말 중지 대상이 하나라도 있는지 (켜진 용도만). Lambda는 02-shared (ec2-ops)
   ebs_auto_grow = anytrue([
     for p in [var.was, var.webide] : p.enabled && (p.root_auto_grow != null || anytrue([for v in p.ebs_volumes : v.auto_grow != null]))
   ])
+  weekend_stop_any = anytrue([for p in [var.was, var.webide] : p.enabled && p.weekend_stop_enable])
+  # 02-shared 계약의 EC2 운영 Lambda (예전 02-shared 계약에는 없음 → 꺼짐)
+  ebs_grow        = try(local.shared.ebs_grow, { enabled = false, lambda_arn = null, tag_key = "EBS_AUTO_GROW", alarm_mark = "-ebsgrow-" })
+  weekend_stop_on = try(local.shared.weekend_stop.enabled, false)
 
   # ALB 접근·연결 로그 버킷 이름 (로그는 항상 구성: 끄는 옵션 없음)
   access_log_bucket = (
@@ -74,18 +78,8 @@ module "ec2_common" {
   # 암호화: 로그 그룹은 00-bootstrap의 logs 키(또는 중앙 키). EC2 볼륨은 계정 EBS 기본 키(00-bootstrap ebs)
   logs_kms_key_arn = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms.insecure_value).key_arns.logs, null)
 
-  # EBS 자동 증설: 어느 서버든 auto_grow 볼륨이 있으면 Lambda 생성. 결과는 02-shared 알림 토픽으로
-  enable_ebs_auto_grow = local.ebs_auto_grow
-  ebs_auto_grow        = { alarm_topic_arn = local.shared.alarm_topic_arn }
-
-  enable_weekend_stop = var.ec2_weekend_stop.enabled
-  weekend_stop = {
-    schedule_enabled = var.ec2_weekend_stop.schedule_enabled
-    stop_schedule    = var.ec2_weekend_stop.stop_schedule
-    start_schedule   = var.ec2_weekend_stop.start_schedule
-    timezone         = var.ec2_weekend_stop.timezone
-    dry_run          = var.ec2_weekend_stop.dry_run
-  }
+  # EBS 자동 증설: 02-shared(ec2-ops) Lambda를 서버 볼륨 알람이 호출. 주말 중지는 02-shared Lambda가 태그로 찾음
+  ebs_grow    = local.ebs_grow
   common_tags = var.common_tags
 }
 

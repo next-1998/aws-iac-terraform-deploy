@@ -328,3 +328,36 @@ run "reject_unknown_tool" {
   }
   expect_failures = [var.eksadm]
 }
+
+run "eksadm_auto_grow_and_weekend_stop" {
+  # 02-shared EC2 운영 Lambda(자동 증설·주말 중지)를 eksadm도 씀: 데이터 디스크 알람 → 02-shared 증설 Lambda
+  command = plan
+  variables {
+    eksadm = {
+      ami                 = "ami-0123456789abcdef0"
+      project_access      = false
+      weekend_stop_enable = true
+      ebs_volumes         = [{ device_name = "/dev/sdf", volume_size = 100, mount_point = "/data", auto_grow = { max_size = 300 } }]
+    }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.shared[0]
+    values = { insecure_value = "{\"backup_tag_keys\":{\"daily\":\"Backup-daily\"},\"ebs_grow\":{\"enabled\":true,\"lambda_arn\":\"arn:aws:lambda:ap-northeast-2:111111111111:function:hw-iac-dev-an2-lbd-ebsgrow-01\",\"tag_key\":\"EBS_AUTO_GROW\",\"alarm_mark\":\"-ebsgrow-\"},\"weekend_stop\":{\"enabled\":true,\"tag_key\":\"WEEKEND_STOP_ENABLE\"}}" }
+  }
+  override_data {
+    target = module.ec2_eksadm[0].data.aws_ebs_volumes.grow[0]
+    values = { ids = [] }
+  }
+  assert {
+    condition     = module.ec2_eksadm[0].auto_grow.alarms == ["hw-iac-dev-an2-alm-eksadm-ebsgrow-sdf-01"] && module.ec2_eksadm[0].auto_grow.tag_enabled
+    error_message = "자동 증설: ${jsonencode(module.ec2_eksadm[0].auto_grow)}"
+  }
+}
+
+run "reject_eksadm_auto_grow_without_shared_lambda" {
+  command = plan
+  variables {
+    eksadm = { ami = "ami-0123456789abcdef0", project_access = false, root_auto_grow = { max_size = 100 } }
+  }
+  expect_failures = [output.eksadm]
+}

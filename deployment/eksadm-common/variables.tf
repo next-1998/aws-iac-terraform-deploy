@@ -44,3 +44,14 @@ variable "sg_rule_limit" {
   type        = number
   default     = 60
 }
+
+variable "ebs_grow" {
+  description = "02-shared 계약 shared.ebs_grow { enabled, lambda_arn, tag_key, alarm_mark } (EBS 자동 증설 Lambda, deployment/ec2-ops). 없으면 꺼짐"
+  type = object({
+    enabled    = bool
+    lambda_arn = optional(string)
+    tag_key    = optional(string, "EBS_AUTO_GROW")
+    alarm_mark = optional(string, "-ebsgrow-")
+  })
+  default = { enabled = false }
+}

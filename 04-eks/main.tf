@@ -14,9 +14,9 @@
 locals {
   network_bundles = ["base", "subnets", "routing", "endpoints", "dns"]
   enabled         = local.eks_cluster != null
-  # eksadm: 켜져 있고(eksadm_wanted) 필수값(ami, project_access)·서브넷(eksadm-common errors)이 있을 때만 만듦. 빠졌으면 output eksadm이 이유를 보여 주며 막음
+  # eksadm: 켜져 있고(eksadm_wanted) 필수값(ami, project_access)·서브넷(eksadm-common errors)·자동 증설 Lambda(auto_grow를 쓸 때)가 있을 때만 만듦. 빠졌으면 output eksadm이 이유를 보여 주며 막음
   eksadm_wanted = local.enabled && var.eksadm.enabled
-  eksadm_on     = local.eksadm_wanted && var.eksadm.ami != null && var.eksadm.project_access != null && length(local.eksadm_errors) == 0
+  eksadm_on     = local.eksadm_wanted && var.eksadm.ami != null && var.eksadm.project_access != null && length(local.eksadm_errors) == 0 && (!local.eksadm_grow || local.ebs_grow.enabled)
 }
 
 data "aws_partition" "current" {}
@@ -55,6 +55,10 @@ locals {
   bootstrap_kms   = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms[0].insecure_value), {})
   logs_kms_key    = try(local.bootstrap_kms.key_arns.logs, null)
   backup_tag_keys = try(local.shared.backup_tag_keys, {})
+  # 02-shared EC2 운영 Lambda (예전 02-shared 계약에는 없음 → 꺼짐)
+  ebs_grow        = try(local.shared.ebs_grow, { enabled = false, lambda_arn = null, tag_key = "EBS_AUTO_GROW", alarm_mark = "-ebsgrow-" })
+  weekend_stop_on = try(local.shared.weekend_stop.enabled, false)
+  eksadm_grow     = var.eksadm.root_auto_grow != null || anytrue([for v in var.eksadm.ebs_volumes : v.auto_grow != null])
   backup_tags     = local.enabled ? { for p in local.eks_cluster.backup_plans : lookup(local.backup_tag_keys, p, "Backup-${p}") => "true" } : {}
 
   p = "arn:${data.aws_partition.current.partition}:iam::aws:policy"
@@ -75,6 +79,7 @@ module "eksadm_common" {
 
   network          = local.network
   ssh_port         = var.ssh_port
+  ebs_grow         = local.ebs_grow # 02-shared EBS 자동 증설 Lambda (deployment/ec2-ops)
   operation        = var.operation_mode == "enable"
   logs_kms_key_arn = local.logs_kms_key
   common_tags      = var.common_tags
@@ -94,7 +99,8 @@ module "ec2_eksadm" {
   key_pair_name       = var.eksadm.key_pair_name
   project_access      = var.eksadm.project_access
   ebs_volumes         = var.eksadm.ebs_volumes
-  weekend_stop_enable = false # 주말 중지는 서비스용 EC2만 (03-compute)
+  weekend_stop_enable = var.eksadm.weekend_stop_enable
+  root_auto_grow      = var.eksadm.root_auto_grow
 
   tools_bucket      = jsondecode(data.aws_ssm_parameter.bootstrap_tools[0].insecure_value).bucket
   tools_kms_key_arn = try(local.bootstrap_kms.key_arns.s3, null) # 도구 버킷 키 (00-bootstrap s3 키, 중앙 키 포함)

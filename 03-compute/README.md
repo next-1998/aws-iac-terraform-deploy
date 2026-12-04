@@ -4,7 +4,7 @@ EC2 유형 전체를 하나의 state로 만듭니다. 사이트마다 구성이 
 
 | 모듈 | 조합 코드 | 단계 |
 |---|---|---|
-| `ec2_common` | `deployment/ec2-common` (서브넷, 라우트, 공통 SG, 주말 중지) | 1차 조합 |
+| `ec2_common` | `deployment/ec2-common` (서브넷, 라우트, 공통 SG). EBS 자동 증설·주말 중지 Lambda는 02-shared (`ec2-ops`) | 1차 조합 |
 | `ec2_was`, `ec2_webide` | `deployment/ec2-was`, `deployment/ec2-webide` | 2차 조합 (용도별) |
 
 - 입력: `/iac/<site>/01-network/*`, `/iac/<site>/02-shared/shared` (인증서)

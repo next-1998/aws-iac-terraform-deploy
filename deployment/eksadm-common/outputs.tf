@@ -7,7 +7,7 @@ output "errors" {
 }
 
 output "contract" {
-  description = "ec2-eksadm common 입력 (ec2-common contract와 같은 모양. EBS 자동 증설은 서비스용 EC2만 대상이라 끔)"
+  description = "ec2-eksadm common 입력 (ec2-common contract와 같은 모양. EBS 자동 증설은 02-shared Lambda)"
   value = {
     network          = var.network
     subnet_ids       = local.subnet_ids
@@ -17,6 +17,6 @@ output "contract" {
     ssh_user_data    = var.ssh_port == 22 ? null : templatefile("${path.module}/../ec2-common/src/ssh_port.sh", { ssh_port = var.ssh_port })
     common_sg_id     = module.common_sg.securitygroup_id
     logs_kms_key_arn = var.logs_kms_key_arn
-    ebs_grow         = { enabled = false, lambda_arn = null, tag_key = "EBS_AUTO_GROW", alarm_mark = "-ebsgrow-" }
+    ebs_grow         = var.ebs_grow
   }
 }

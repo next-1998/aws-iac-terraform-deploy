@@ -324,7 +324,7 @@ variable "autoscale" {
 ############################################################
 # EBS 자동 증설 (autogrow.tf) — 고정 서버만 (확장 서버는 교체되므로 제외)
 #   디스크 사용률(CloudWatch Agent) > threshold% → 크기 + max(increase_percent%, min_increase GiB), max_size까지
-#   ec2-common의 증설 Lambda가 늘리고 파일시스템까지 확장. 같은 볼륨은 6시간에 한 번만 (AWS 제한)
+#   02-shared 증설 Lambda(deployment/ec2-ops)가 늘리고 파일시스템까지 확장. 같은 볼륨은 6시간에 한 번만 (AWS 제한)
 #   켠 볼륨은 실제 크기가 tfvars보다 크면 실제 크기를 유지 (줄이려다 실패하지 않음). tfvars를 더 크게 하면 그 값으로 늘어남
 ############################################################
 variable "root_auto_grow" {

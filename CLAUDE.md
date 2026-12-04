@@ -45,6 +45,18 @@ bash tests/nested_checks.sh
 
 ## 작업 현황
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
+- **2026-12-04 (EBS 자동 증설·주말 중지 Lambda를 02-shared로 이동, 실계정 검증 전)**
+  - **사용자 결정 (2번안)**: 두 Lambda를 03-compute(ec2-common)에서 **02-shared 새 조합 `deployment/ec2-ops`**로 옮김 → 서비스용 EC2(03-compute)와 eksadm(04-eks)이 같이 씀, 03-compute 없이 EKS만 만드는 사이트에서도 eksadm에 쓸 수 있음. (앞서 "eksadm은 대상 아님"으로 했던 것을 바꿈: 기본 꺼짐, 켜는 것은 선택)
+  - 02-shared: 입력 `ebs_auto_grow`(enabled 기본 false, retry_schedule), `ec2_weekend_stop`(03-compute에서 이동, enabled 추가). Lambda는 **01-network VPC endpoint 서브넷**에서 실행 (02에는 EC2 서브넷이 없음), 두 Lambda 공용 SG `<np>-sg-ec2ops-01` → AZ마다 IP 1개 (vpce_reserved_ips에 +1). 01-network `subnets`·`endpoints`, Lambda를 켜면 00-bootstrap kms를 읽음. 계약 `shared.ebs_grow`(enabled, lambda_arn, tag_key, alarm_mark)·`shared.weekend_stop`. output `ec2_ops`가 endpoint·vpce 자리 검사. 테스트 12개 통과
+  - 03-compute: `ec2_weekend_stop` 입력 제거, ec2-common은 `ebs_grow`(02-shared 계약)만 받음. auto_grow 볼륨이 있는데 02 Lambda가 꺼져 있으면 output `ebs_grow_check`가 막음, 주말 중지는 check 경고. 테스트 13개 통과
+  - 04-eks: eksadm에 `root_auto_grow`, `ebs_volumes[].auto_grow`, `weekend_stop_enable` 다시 추가 (02-shared Lambda 사용, 기본 꺼짐). auto_grow인데 Lambda 꺼짐이면 eksadm을 만들지 않고 output `eksadm`이 막음. 테스트 17개 통과
+  - 이름 변경: Lambda SG `<np>-sg-ebsgrow-01`·`<np>-sg-wkstop-01` → 공용 `<np>-sg-ec2ops-01` (Lambda·역할·스케줄 이름은 그대로). 배포된 사이트는 state 이전 필요 (지금은 테스트 계정뿐, 지운 상태)
+  - 테스트: `tests/main.tf`·`site.tftest.hcl`도 ec2-ops로 바꿈 (주말 중지 run 2개). `nested_checks.sh` 4개 통과. **`tests/` 전체(77개)는 push 시점에 실행 중** → 다음 작업 시작 때 결과 확인 (`terraform -chdir=tests test`)  - **남은 일 (다음 순서)**    1. `tests/` 전체 결과 확인 (위)    2. 문서: 루트 README 단계 표(02-shared에 EC2 운영 Lambda), "배포 순서"(04-eks·05-eks-node 추가, 03-compute 없이도 EKS 가능), Parameter Store 목록(04-eks/cluster, 05-eks-node/nodes), `03-compute/DESIGN-ec2-app.md`의 옛 "ec2-common 주말 중지", NAMING.md 새 SG(`sg-ec2ops`, `sg-eksadmcommon`)    3. 실계정 테스트 전(서버를 켤 때): 서버 pull, 시험 tfvars 이동 (eksadm·ssh_port 03-compute → 04-eks, 주말 중지 03-compute → 02-shared), 01-network `vpce_reserved_ips`(OpenSearch 1 + Lambda 1 = 2), eksadm 서브넷(`app` use ec2 그대로 또는 `use = ["eksadm"]`), `~/deploy-split.sh`·`~/destroy-all.sh` 순서 확인    4. 결정 대기: eksadm terraform 설치(2번), 06-eks-pod 내용, 07-eks-app 범위(앱 정의 형식, 이미지 출처)
+  - **남은 일 (다음 순서)**
+    1. `tests/` 전체 결과 확인 (위)
+    2. 문서: 루트 README 단계 표(02-shared에 EC2 운영 Lambda), "배포 순서"(04-eks·05-eks-node 추가, 03-compute 없이도 EKS 가능), Parameter Store 목록(04-eks/cluster, 05-eks-node/nodes), `03-compute/DESIGN-ec2-app.md`의 옛 "ec2-common 주말 중지", NAMING.md 새 SG(`sg-ec2ops`, `sg-eksadmcommon`)
+    3. 실계정 테스트 전(서버를 켤 때): 서버 pull, 시험 tfvars 이동 (eksadm·ssh_port 03-compute → 04-eks, 주말 중지 03-compute → 02-shared), 01-network `vpce_reserved_ips`(OpenSearch 1 + Lambda 1 = 2), eksadm 서브넷(`app` use ec2 그대로 또는 `use = ["eksadm"]`), `~/deploy-split.sh`·`~/destroy-all.sh` 순서 확인
+    4. 결정 대기: eksadm terraform 설치(2번), 06-eks-pod 내용, 07-eks-app 범위(앱 정의 형식, 이미지 출처)
 - **2026-12-04 (eksadm을 04-eks로 이동, 실계정 검증 전)**
   - **사용자 결정**: eksadm은 EKS 전용 (EKS가 없는 프로젝트의 bastion은 따로 만듦). **EC2(03-compute) 없이 EKS만 만들 수 있게** 04-eks가 클러스터와 함께 만듦. EC2 서버는 routable 서브넷을 쓴다고 봄
   - 03-compute: `eksadm` 입력·모듈·출력·도구 버킷 조회·SG 이름표 `eksadm.*`·계약 `ec2.eksadm` 제거 (테스트 14개 통과)
@@ -53,7 +65,7 @@ bash tests/nested_checks.sh
   - 05-eks-node: eksadm을 04-eks 계약 `cluster.eksadm`에서 읽음 (03-compute 안 읽음). 테스트 24개 통과
   - 01-network(network-base): `purpose_subnets` use에 `eksadm` 허용, 그 서브넷에도 NAT·S3 경로. 01-network 테스트 6개, `nested_checks.sh` 통과
   - ⚠️ 실계정 검증 때: 서버 시험 tfvars에서 eksadm을 `03-compute/test.tfvars` → `04-eks/test.tfvars`로 옮기고(`ssh_port`도), 01-network 시험 서브넷 `app`(use ec2)을 그대로 쓰거나 `use = ["eksadm"]` 서브넷 추가. `~/deploy-split.sh`는 03-compute 없이도 04-eks가 돼야 함
-  - **사용자 결정**: EBS 자동 증설·주말 중지는 서비스용 EC2만 대상 → eksadm은 대상 아님 (`weekend_stop_enable` 입력 없음). eksadm은 내부망 연결이 주 용도 → routable 서브넷만, EKS 대역 안 씀
+  - **사용자 결정**: eksadm은 내부망 연결이 주 용도 → routable 서브넷만, EKS 대역 안 씀. (자동 증설·주말 중지는 위 항목에서 02-shared Lambda로 선택 가능하게 바뀜)
 - **2026-12-04 (06·07 EKS 접속 공용 코드, 실계정 검증 전)**
   - **사용자 결정 (실행 위치)**: 06·07은 같은 코드로 ① eksadm(VPC 안) 또는 ② VPC 밖 실행 서버(DevOps 계정 runner, TGW) 모두 지원. 모드 스위치 없음. **지금은 공용 코드만** 만들고, 테스트는 ①로 함. ②는 문서만 (06-eks-pod README 0장), 필요한 사이트가 생길 때 Resolver inbound endpoint(중앙 네트워크팀 / 01-network 선택 항목) 결정
   - 새 공용 모듈 `deployment/eks-k8s-access` (리소스 없음): 04-eks 계약 → 접속 값(endpoint, CA, `aws eks get-token` exec, 선택 `--role-arn`), 05-eks-node placement → `placement.mgmt`·`placement.svc`, 계약 오류는 `errors` 출력 → 단계 output precondition

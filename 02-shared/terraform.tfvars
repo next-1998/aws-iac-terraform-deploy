@@ -9,6 +9,7 @@
 #     알림 받는 사람         고객 운영팀          alarm_emails
 #     백업 정책              고객 운영팀          backup_plans (주기·보관 기간), backup_vault_lock (보관 기간 전 삭제 금지 여부)
 #     백업 대상              고객 운영팀·개발팀   리소스 태그 Backup = <플랜 이름> (구성 후 대상 리소스에 태그를 붙임)
+#     EBS 자동 증설·주말 중지 고객 운영팀         ebs_auto_grow.enabled, ec2_weekend_stop (Lambda. 대상은 서버마다 auto_grow, weekend_stop_enable)
 ############################################################
 site        = "simple"
 environment = "dev"
@@ -80,4 +81,25 @@ deletion_protection = {
   # ec2_volumes = true # 서버 삭제 후 EBS 볼륨 유지 (03-compute)
   # rds         = true # RDS 삭제 보호 + 삭제 시 최종 스냅샷 (03-database)
   # backups     = true # 백업 볼트 삭제 불가·남은 백업 보존 (02-shared)
+}
+
+# ── EC2 운영 Lambda (EBS 자동 증설, 주말 중지) ─────────────────
+# 서비스용 EC2(03-compute)와 EKS 관리 서버(04-eks eksadm)가 같이 씀 (deployment/ec2-ops). 기본 꺼짐
+#   켜면 01-network VPC endpoint 서브넷 IP를 AZ마다 1개 씀 → 01-network vpce_reserved_ips에 1을 더함 (OpenSearch도 쓰면 2)
+#   EBS 자동 증설: 01-network interface_endpoints에 ec2, ssm, monitoring (+ alarm_emails가 있으면 sns) 필요. 대상은 서버 볼륨의 auto_grow
+ebs_auto_grow = {
+  enabled = false
+  # retry_schedule = "rate(1 hour)" # 6시간 제한 등으로 못 늘린 알람을 다시 확인하는 주기
+}
+
+# 주말 중지: 01-network interface_endpoints에 "ec2" 필요. 대상은 서버마다 weekend_stop_enable = true (태그 WEEKEND_STOP_ENABLE)
+#   schedule_enabled: 협의가 끝나기 전에는 false (스케줄이 실행되지 않음). 아래 시간은 임시 값
+#   dry_run = true: 실제로 중지하지 않고 대상만 로그로 확인
+ec2_weekend_stop = {
+  enabled          = false
+  schedule_enabled = false
+  stop_schedule    = "cron(0 21 ? * FRI *)" # 중지 시각 (기본 금요일 21:00)
+  start_schedule   = "cron(0 7 ? * MON *)"  # 시작 시각 (기본 월요일 07:00)
+  timezone         = "Asia/Seoul"
+  dry_run          = false
 }

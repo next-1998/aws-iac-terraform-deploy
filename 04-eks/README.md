@@ -64,7 +64,8 @@ EKS 클러스터 하나(프로젝트당)를 만듭니다. state 하나. **노드
 | 서버 접근 | 서버 접근 SG(`ec2-common/src/sg_rules.csv`, 모든 EC2와 같은 규칙) + 접근자 SG(01-network `access_lists` → SSH) |
 | 클러스터 | 클러스터 SG에 eksadm SG → 443 허용, eksadm 역할을 관리자로 등록 (키 `eksadm`. 실행 역할이 eksadm 역할이면 한 번만) |
 | 끄기 | `eksadm.enabled = false` → 서버·443 허용·관리자 등록 없음, 경고만. 클러스터 접속 경로는 사이트가 따로 (`sg_rules.csv`, `admin_role_arns`) |
-| 대상 아님 | EBS 자동 증설·주말 중지 (서비스용 EC2만 대상, 03-compute). eksadm은 내부망 연결이 주 용도 → routable 서브넷만, EKS 대역(100.64) 안 씀 |
+| 자동 증설·주말 중지 | 02-shared Lambda(`ec2-ops`)를 씀: `eksadm.root_auto_grow`·`ebs_volumes[].auto_grow`(02-shared `ebs_auto_grow.enabled` 필요, 없으면 plan 에러), `eksadm.weekend_stop_enable`(02-shared `ec2_weekend_stop.enabled`일 때 동작). 기본 꺼짐 |
+| 네트워크 | 내부망 연결이 주 용도 → routable 서브넷만, EKS 대역(100.64) 안 씀 |
 - kubeconfig는 05-eks-node가 만듦 (SSM 연결 `<np>-ssa-eksadmkube-01` → `/etc/iac/kube/config`)
 
 ## 폐쇄망 VPC endpoint

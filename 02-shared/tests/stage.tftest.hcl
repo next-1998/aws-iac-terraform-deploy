@@ -23,6 +23,14 @@ override_data {
   target = data.aws_ssm_parameter.network["dns"]
   values = { insecure_value = "{\"zone_name\":\"simple.example.com\",\"private_zone_id\":\"ZPRIV\",\"public_zone_id\":null,\"parent_zone_id\":\"ZPARENT\"}" }
 }
+override_data {
+  target = data.aws_ssm_parameter.network["subnets"]
+  values = { insecure_value = "{\"ids\":{\"vpce\":{\"ap-northeast-2a\":\"subnet-va\",\"ap-northeast-2b\":\"subnet-vb\"}},\"cidrs\":{},\"manual\":{}}" }
+}
+override_data {
+  target = data.aws_ssm_parameter.network["endpoints"]
+  values = { insecure_value = "{\"ids\":{},\"gateway\":{\"s3\":\"vpce-s3\"},\"interface\":[\"ssm\",\"ec2\",\"logs\",\"monitoring\"],\"vpce_sg_id\":\"sg-vpce\",\"vpce_capacity\":11,\"vpce_reserved_ips\":1}" }
+}
 
 override_resource {
   target          = module.shared_common.module.acm[0].aws_acm_certificate.this
@@ -137,3 +145,68 @@ run "backup_protected_keeps_vault" {
   }
 }
 
+
+############################################################
+# EC2 운영 Lambda (EBS 자동 증설, 주말 중지): 2026-12-04 03-compute에서 이동
+############################################################
+run "ec2_ops_off_by_default" {
+  command = plan
+  assert {
+    condition     = output.ec2_ops == null && module.ec2_ops.status.ebs_grow == null && module.ec2_ops.contract.ebs_grow.enabled == false && module.ec2_ops.contract.weekend_stop.enabled == false
+    error_message = "기본은 꺼짐: ${jsonencode(module.ec2_ops.contract)}"
+  }
+}
+
+run "ec2_ops_lambdas_in_vpce_subnets" {
+  # 켜면 Lambda 두 개가 VPC endpoint 서브넷에서 SG 하나를 같이 씀. 계약에 Lambda ARN·태그 키
+  command = plan
+  variables {
+    ebs_auto_grow    = { enabled = true }
+    ec2_weekend_stop = { enabled = true }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_kms[0]
+    values = { insecure_value = "{\"key_arns\":{\"logs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/logs\"}}" }
+  }
+  assert {
+    condition     = output.ec2_ops.ebs_grow == "hw-iac-dev-an2-lbd-ebsgrow-01" && output.ec2_ops.weekend_stop.function_name == "hw-iac-dev-an2-lbd-wkstop-01"
+    error_message = "Lambda: ${jsonencode(output.ec2_ops)}"
+  }
+  assert {
+    condition     = module.ec2_ops.contract.ebs_grow.enabled && module.ec2_ops.contract.ebs_grow.tag_key == "EBS_AUTO_GROW" && module.ec2_ops.contract.ebs_grow.alarm_mark == "-ebsgrow-" && module.ec2_ops.contract.weekend_stop.tag_key == "WEEKEND_STOP_ENABLE"
+    error_message = "계약: ${jsonencode(module.ec2_ops.contract)}"
+  }
+}
+
+run "reject_ec2_ops_without_endpoints" {
+  command = plan
+  variables {
+    ebs_auto_grow = { enabled = true }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network["endpoints"]
+    values = { insecure_value = "{\"ids\":{},\"gateway\":{},\"interface\":[\"logs\"],\"vpce_sg_id\":\"sg-vpce\"}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_kms[0]
+    values = { insecure_value = "{\"key_arns\":{}}" }
+  }
+  expect_failures = [output.ec2_ops]
+}
+
+run "reject_ec2_ops_without_vpce_room" {
+  # interface endpoint가 vpce 서브넷 용량을 다 쓰면 Lambda ENI 자리가 없음
+  command = plan
+  variables {
+    ec2_weekend_stop = { enabled = true }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network["endpoints"]
+    values = { insecure_value = "{\"ids\":{},\"gateway\":{},\"interface\":[\"ssm\",\"ec2\",\"logs\",\"monitoring\"],\"vpce_sg_id\":\"sg-vpce\",\"vpce_capacity\":4,\"vpce_reserved_ips\":0}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_kms[0]
+    values = { insecure_value = "{\"key_arns\":{}}" }
+  }
+  expect_failures = [output.ec2_ops]
+}

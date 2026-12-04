@@ -1,19 +1,19 @@
 ############################################################
-# EBS 자동 증설 (사이트에 하나, ec2-<용도>의 auto_grow 볼륨이 있을 때)
+# EBS 자동 증설 (사이트에 하나, 02-shared ebs_auto_grow.enabled)
 #   - ec2-<용도>가 볼륨마다 디스크 사용률 알람을 만들고, 알람이 이 Lambda를 호출
 #   - Lambda: 볼륨 크기 늘림 → SSM으로 파일시스템 확장 → 알람 OK로 되돌림 → SNS 알림
 #   - 6시간 제한(AWS) 등으로 못 늘린 알람은 스케줄(retry_schedule)로 다시 확인
 #   - 권한: 태그 EBS_AUTO_GROW = "true"인 볼륨·서버만 변경 (IAM 조건)
 #   코드: ./src/ebs_grow.py
 #
-#   조합: log group → role(+정책) → SG → Lambda → 알람 호출 권한 → scheduler role(+정책) → 스케줄
+#   조합: log group → role(+정책) → Lambda (SG는 main.tf 공용) → 알람 호출 권한 → scheduler role(+정책) → 스케줄
 ############################################################
 
 data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
 
 data "archive_file" "ebs_grow" {
-  count       = var.enable_ebs_auto_grow ? 1 : 0
+  count       = var.ebs_auto_grow.enabled ? 1 : 0
   type        = "zip"
   source_file = "${path.module}/src/ebs_grow.py"
   output_path = "${path.module}/.build/ebs_grow.zip"
@@ -22,15 +22,15 @@ data "archive_file" "ebs_grow" {
 locals {
   eg_name = "${local.np}-lbd-ebsgrow-01"
   eg_key  = "${local.key}_ebs_grow"
-  eg      = var.enable_ebs_auto_grow ? { this = true } : {}
+  eg      = var.ebs_auto_grow.enabled ? { this = true } : {}
 
-  # ec2-<용도>가 쓰는 이름 규칙 (알람: <site>-<용도>-ebs-grow-<볼륨>)
+  # ec2-<용도>가 쓰는 이름 규칙 (알람: <np>-alm-<용도>-ebsgrow-<볼륨>-01). 03-compute·04-eks가 02-shared 계약으로 받음
   eg_tag        = "EBS_AUTO_GROW"
   eg_alarm_mark = "-ebsgrow-"
   eg_alarm_arn  = "arn:${data.aws_partition.current.partition}:cloudwatch:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:alarm:${local.np}-alm-*${local.eg_alarm_mark}*"
 
   # AWS API는 VPC endpoint로만 (public을 켜도 워크로드는 private 기본, public subnet은 제한적 용도)
-  eg_endpoints         = concat(["ec2", "ssm", "monitoring"], var.ebs_auto_grow.alarm_topic_arn == null ? [] : ["sns"])
+  eg_endpoints         = concat(["ec2", "ssm", "monitoring"], var.alarm_topic_arn == null ? [] : ["sns"])
   eg_missing_endpoints = setsubtract(local.eg_endpoints, var.network.endpoints.interface)
   eg_egress_cidrs      = local.base.vpc_cidrs
 }
@@ -85,37 +85,8 @@ module "eg_role_target" {
       account_id    = data.aws_caller_identity.current.account_id
       tag_key       = local.eg_tag
       alarm_pattern = "${local.np}-alm-*${local.eg_alarm_mark}*"
-      topic_arn     = var.ebs_auto_grow.alarm_topic_arn == null ? "" : var.ebs_auto_grow.alarm_topic_arn
+      topic_arn     = var.alarm_topic_arn == null ? "" : var.alarm_topic_arn
     })
-  }
-}
-
-module "eg_sg" {
-  source   = "../../../aws-iac-terraform-module/module/security/aws-securitygroup-workload/security-group"
-  for_each = local.eg
-
-  name        = "${local.np}-sg-ebsgrow-01"
-  description = "EBS auto grow lambda (egress 443 to VPC endpoints only)"
-  vpc_id      = local.base.vpc_id
-
-  common_tags   = var.common_tags
-  resource_tags = local.resource_tags
-  site          = local.site
-  stack         = var.name
-  key_target    = local.eg_key
-}
-
-module "eg_sg_egress" {
-  source = "../../../aws-iac-terraform-module/module/security/aws-securitygroup-workload/egress-rule"
-  rules = {
-    for pair in setproduct(keys(local.eg), local.eg_egress_cidrs) : "${pair[0]}|aws|${pair[1]}" => {
-      security_group_id = module.eg_sg[pair[0]].securitygroup_id
-      ip_protocol       = "tcp"
-      from_port         = 443
-      to_port           = 443
-      cidr_ipv4         = pair[1]
-      description       = "to VPC endpoints"
-    }
   }
 }
 
@@ -135,12 +106,12 @@ module "eg_lambda" {
     TAG_KEY           = local.eg_tag
     ALARM_NAME_PREFIX = "${local.np}-alm-"
     ALARM_NAME_MARK   = local.eg_alarm_mark
-    SNS_TOPIC_ARN     = var.ebs_auto_grow.alarm_topic_arn == null ? "" : var.ebs_auto_grow.alarm_topic_arn
+    SNS_TOPIC_ARN     = var.alarm_topic_arn == null ? "" : var.alarm_topic_arn
     DRY_RUN           = "false"
   }
 
-  subnet_ids         = values(local.ec2_subnet_ids)
-  security_group_ids = [module.eg_sg[each.key].securitygroup_id]
+  subnet_ids         = values(var.subnet_ids)
+  security_group_ids = [module.ops_sg[0].securitygroup_id]
   log_group_name     = module.eg_log[each.key].name
 
   common_tags   = var.common_tags

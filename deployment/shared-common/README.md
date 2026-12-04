@@ -9,4 +9,4 @@
 
 KMS 키는 기본적으로 각 리소스의 `<유형>-common`이 만듭니다. 고객사가 공용 키를 요구할 때만 여기에 추가합니다.
 
-주말 중지 Lambda는 대상 서비스의 `-common`에 둡니다(EC2: `ec2-common`, RDS: `rds-common`). Lambda는 필요한 서비스의 `-common`에 두는 것이 원칙입니다.
+EC2 운영 Lambda(EBS 자동 증설, 주말 중지)는 여러 단계 서버(03-compute EC2, 04-eks eksadm)가 같이 쓰므로 02-shared `ec2-ops`에 둡니다 (2026-12-04). RDS 주말 중지가 생기면 같은 기준으로 정합니다.

@@ -10,7 +10,7 @@ EKS 관리 서버를 만듭니다. **bastion 역할을 겸합니다** (운영자
 | `iam.tf` | 역할 `<np>-role-eksadm-01`. 필수 정책(SSM, CloudWatch Agent, **AdministratorAccess**: EKS 외 다른 리소스도 이 서버에서 관리하므로 가장 높은 권한) + `policies/eksadm.json.tftpl`(도구 버킷 읽기·복호화, EKS 조회: 관리자 권한을 줄이더라도 도구 설치가 되도록 남겨 둠) + 로그 그룹 생성 거부(EC2 공통) |
 | `ec2.tf` IMDS | **hop limit 1**: 서버 안 컨테이너(docker)는 인스턴스 역할(관리자 권한) 자격 증명을 가져갈 수 없음. 컨테이너에서 AWS를 쓰려면 자격 증명을 따로 넘김 |
 | `tools.tf` | SSM 문서 `<np>-ssd-eksadmtools-01` + 연결 `<np>-ssa-eksadmtools-01` → 도구 설치 (아래) |
-| `volumes.tf`, `autogrow.tf`, `logs.tf` | 데이터 볼륨, EBS 자동 증설(04-eks는 쓰지 않음), CloudWatch Agent 로그(messages, secure) — `ec2-webide`와 같음 |
+| `volumes.tf`, `autogrow.tf`, `logs.tf` | 데이터 볼륨, EBS 자동 증설(02-shared Lambda), CloudWatch Agent 로그(messages, secure) — `ec2-webide`와 같음 |
 
 ## 도구 설치
 
@@ -84,7 +84,7 @@ sha256sum kubectl
 
 ## EKS와의 연결 (04-eks에서)
 
-**04-eks가 클러스터와 함께 이 서버를 만듭니다** (2026-12-04 03-compute에서 이동: EC2 단계 없이 EKS만 만들 수 있게). 1차 조합은 `ec2-common` 대신 `deployment/eksadm-common` (서브넷: 태그 `Use-eksadm` → `Use-ec2`, routable. 서버 접근 SG: `ec2-common/src/sg_rules.csv`와 같은 규칙). EBS 자동 증설·주말 중지 대상 아님 (서비스용 EC2만, 03-compute). 내부망 연결이 주 용도라 routable 서브넷만 씀 (EKS 대역 안 씀).
+**04-eks가 클러스터와 함께 이 서버를 만듭니다** (2026-12-04 03-compute에서 이동: EC2 단계 없이 EKS만 만들 수 있게). 1차 조합은 `ec2-common` 대신 `deployment/eksadm-common` (서브넷: 태그 `Use-eksadm` → `Use-ec2`, routable. 서버 접근 SG: `ec2-common/src/sg_rules.csv`와 같은 규칙). EBS 자동 증설·주말 중지는 02-shared Lambda(`ec2-ops`)를 씀 (기본 꺼짐). 내부망 연결이 주 용도라 routable 서브넷만 씀 (EKS 대역 안 씀).
 - EKS API(443): 클러스터 SG에 이 서버 SG를 출발지로 허용
 - 클러스터 권한: 이 서버 역할을 access entry로 클러스터 관리자 등록
 - kubeconfig: 05-eks-node가 SSM 연결로 만듦

@@ -44,3 +44,22 @@ output "project_access_check" {
 locals {
   project_access_missing = [for n, s in { was = var.was, webide = var.webide } : n if s.enabled && s.project_access == null]
 }
+
+# EBS 자동 증설: 서버 볼륨에 auto_grow가 있으면 02-shared 증설 Lambda가 켜져 있어야 함 (알람이 호출할 대상)
+output "ebs_grow_check" {
+  description = "02-shared EBS 자동 증설 Lambda (켜졌는지, ARN)"
+  value       = { enabled = local.ebs_grow.enabled, lambda_arn = try(local.ebs_grow.lambda_arn, null), used = local.ebs_auto_grow }
+
+  precondition {
+    condition     = !local.ebs_auto_grow || (local.ebs_grow.enabled && try(local.ebs_grow.lambda_arn, null) != null)
+    error_message = "서버 볼륨에 auto_grow가 있는데 02-shared EBS 자동 증설 Lambda가 꺼져 있습니다. 02-shared ebs_auto_grow.enabled = true로 apply한 뒤 다시 plan하세요."
+  }
+}
+
+# 경고만: 주말 중지 대상 서버가 있는데 02-shared 주말 중지 Lambda가 꺼져 있으면 태그만 붙고 중지되지 않음
+check "weekend_stop" {
+  assert {
+    condition     = !local.weekend_stop_any || local.weekend_stop_on
+    error_message = "weekend_stop_enable = true인 서버가 있지만 02-shared ec2_weekend_stop.enabled = false입니다. 태그만 붙고 중지되지 않습니다."
+  }
+}

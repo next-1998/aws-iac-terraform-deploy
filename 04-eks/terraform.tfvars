@@ -54,7 +54,10 @@ eksadm = {
     { device_name = "/dev/sdf", volume_size = 100, mount_point = "/data" },
   ]
   docker_data_root = "/data/docker" # docker 이미지·컨테이너를 데이터 디스크에 (기본 /var/lib/docker)
-  packages         = ["git"]        # OS 패키지로 설치 (정적 바이너리가 없는 도구). AL2023은 폐쇄망에서도 됨
+  # 자동 증설·주말 중지 (02-shared Lambda를 씀, 기본 꺼짐)
+  #   데이터 디스크 auto_grow = { max_size = 300 } / root_auto_grow = { max_size = 100 } → 02-shared ebs_auto_grow.enabled = true 필요
+  #   weekend_stop_enable = true → 02-shared ec2_weekend_stop.enabled일 때 동작
+  packages = ["git"] # OS 패키지로 설치 (정적 바이너리가 없는 도구). AL2023은 폐쇄망에서도 됨
   tools = {
     # 넣은 것만 설치. version: x.y.z (v 없이), sha256: 버킷에 올린 파일의 값 (서버 아키텍처용)
     kubectl = { version = "1.37.3", sha256 = "0000000000000000000000000000000000000000000000000000000000000000" } # EKS 버전 ±1 minor

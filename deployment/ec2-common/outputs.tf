@@ -33,24 +33,8 @@ output "contract" {
     # 로그 그룹 암호화 CMK (00-bootstrap의 logs 키). ec2-<용도>가 Agent 로그 그룹에 씀
     logs_kms_key_arn = var.logs_kms_key_arn
 
-    # EBS 자동 증설 (켜지 않으면 lambda_arn = null). ec2-<용도>가 알람 이름·태그에 씀
-    ebs_grow = {
-      enabled    = var.enable_ebs_auto_grow
-      lambda_arn = try(module.eg_lambda["this"].arn, null)
-      tag_key    = local.eg_tag
-      alarm_mark = local.eg_alarm_mark
-    }
-  }
-}
-
-output "ebs_grow" {
-  description = "EBS 자동 증설 Lambda (켜지 않으면 null)"
-  value       = try(module.eg_lambda["this"].function_name, null)
-
-  # Lambda는 VPC endpoint로만 AWS API를 호출 (public 사용 여부와 무관)
-  precondition {
-    condition     = !var.enable_ebs_auto_grow || length(local.eg_missing_endpoints) == 0
-    error_message = "EBS 자동 증설 Lambda용 VPC endpoint가 없습니다: ${join(", ", local.eg_missing_endpoints)}. 01-network의 interface_endpoints에 추가하세요."
+    # EBS 자동 증설 (02-shared ec2-ops Lambda, 켜지 않으면 lambda_arn = null). ec2-<용도>가 알람 이름·태그에 씀
+    ebs_grow = var.ebs_grow
   }
 }
 
@@ -71,18 +55,5 @@ output "sg_rules" {
   value = {
     ingress = module.sg_ingress.rules
     egress  = module.sg_egress.rules
-  }
-}
-
-output "weekend_stop" {
-  description = "주말 중지 Lambda와 스케줄 상태 (켜지 않았으면 null)"
-  value = var.enable_weekend_stop ? {
-    function_name = module.ws_lambda["this"].function_name
-    schedules     = module.ws_schedule["this"].schedules
-  } : null
-
-  precondition {
-    condition     = !var.enable_weekend_stop || contains(var.network.endpoints.interface, "ec2")
-    error_message = "주말 중지 Lambda는 VPC 안에서 실행되므로 01-network의 interface_endpoints에 \"ec2\"가 필요합니다."
   }
 }

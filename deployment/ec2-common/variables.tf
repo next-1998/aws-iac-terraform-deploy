@@ -25,32 +25,6 @@ variable "common_tags" {
 
 
 ############################################################
-# 주말 중지 (weekend_stop.tf) — 협의 후 적용
-#   enable_weekend_stop = true면 Lambda와 스케줄을 만듭니다.
-#   스케줄은 schedule_enabled = true가 되기 전까지 실행되지 않습니다 (임시 값).
-#   대상은 EC2 태그 WEEKEND_STOP_ENABLE = "true" (ec2-<용도>의 weekend_stop_enable)
-#   VPC 안에서 실행하므로 01-network interface_endpoints에 "ec2"가 있어야 합니다.
-############################################################
-variable "enable_weekend_stop" {
-  description = "EC2 주말 중지 Lambda 생성 여부"
-  type        = bool
-  default     = false
-}
-
-variable "weekend_stop" {
-  description = "주말 중지 설정 (스케줄은 임시 값, 협의 후 변경)"
-  type = object({
-    schedule_enabled   = optional(bool, false)
-    stop_schedule      = optional(string, "cron(0 21 ? * FRI *)")
-    start_schedule     = optional(string, "cron(0 7 ? * MON *)")
-    timezone           = optional(string, "Asia/Seoul")
-    dry_run            = optional(bool, false)
-    log_retention_days = optional(number, 14) # CloudWatch 보관 (장기 보관은 S3로 내보냄: 00-bootstrap)
-  })
-  default = {}
-}
-
-############################################################
 # 공통 SG 규칙 (sg.tf) — src/sg_rules.csv에서 읽음
 ############################################################
 variable "sg_rules_csv" {
@@ -75,24 +49,18 @@ variable "logs_kms_key_arn" {
 }
 
 ############################################################
-# EBS 자동 증설 (ebs_grow.tf) — ec2-<용도>의 auto_grow 볼륨이 있을 때 03-compute가 켬
-#   디스크 사용률 알람 → Lambda: 볼륨 크기 늘림 → SSM: 파일시스템 확장 → SNS 알림
-#   VPC 안에서 실행하므로 01-network interface_endpoints에 ec2, ssm, monitoring(+ 알림 시 sns)이 있어야 합니다 (public 사용 여부와 무관, VPC endpoint로만).
+# EBS 자동 증설·주말 중지 Lambda는 02-shared (deployment/ec2-ops, 2026-12-04 이동)
+#   여기서는 02-shared 계약 값만 받아 ec2-<용도>에 넘김 (알람이 호출할 Lambda ARN, 태그 키)
 ############################################################
-variable "enable_ebs_auto_grow" {
-  description = "EBS 자동 증설 Lambda 생성 여부"
-  type        = bool
-  default     = false
-}
-
-variable "ebs_auto_grow" {
-  description = "EBS 자동 증설 공통 설정"
+variable "ebs_grow" {
+  description = "02-shared 계약 shared.ebs_grow { enabled, lambda_arn, tag_key, alarm_mark }. 없으면 꺼짐"
   type = object({
-    alarm_topic_arn    = optional(string)                 # 결과 알림 SNS (02-shared 알림 토픽). null이면 알림 없음
-    retry_schedule     = optional(string, "rate(1 hour)") # 6시간 대기 등으로 못 늘린 알람을 다시 확인하는 주기
-    log_retention_days = optional(number, 14)
+    enabled    = bool
+    lambda_arn = optional(string)
+    tag_key    = optional(string, "EBS_AUTO_GROW")
+    alarm_mark = optional(string, "-ebsgrow-")
   })
-  default = {}
+  default = { enabled = false }
 }
 
 variable "subnet_access" {

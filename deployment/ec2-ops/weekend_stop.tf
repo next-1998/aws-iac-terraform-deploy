@@ -1,18 +1,18 @@
 ############################################################
 # EC2 주말 중지 (선택, 기본값 끔) — 협의 후 적용
 #   - 대상: EC2 태그 WEEKEND_STOP_ENABLE = "true" (인스턴스마다 자기 태그로 판단)
-#   - EC2 서브넷(VPC 안)에서 실행. AWS API는 01-network의 ec2 endpoint로 호출
+#   - VPC 안(01-network VPC endpoint 서브넷)에서 실행. AWS API는 01-network의 ec2 endpoint로 호출
 #   - 스케줄: EventBridge Scheduler. 협의 전에는 schedule_enabled = false (만들어지지만 실행 안 됨)
 #   - 권한: 태그가 true인 인스턴스만 중지·시작 (IAM 조건)
 #   코드: ./src/weekend_stop.py
 #
-#   조합: log group → role(+정책) → SG → Lambda → scheduler role(+정책) → 스케줄
+#   조합: log group → role(+정책) → Lambda (SG는 main.tf 공용) → scheduler role(+정책) → 스케줄
 ############################################################
 
 data "aws_partition" "current" {}
 
 data "archive_file" "weekend_stop" {
-  count       = var.enable_weekend_stop ? 1 : 0
+  count       = var.weekend_stop.enabled ? 1 : 0
   type        = "zip"
   source_file = "${path.module}/src/weekend_stop.py"
   output_path = "${path.module}/.build/weekend_stop.zip"
@@ -22,7 +22,7 @@ locals {
   ws_name = "${local.np}-lbd-wkstop-01"
   ws_key  = "${local.key}_weekend_stop"
   ws_tag  = "WEEKEND_STOP_ENABLE"
-  ws      = var.enable_weekend_stop ? { this = true } : {}
+  ws      = var.weekend_stop.enabled ? { this = true } : {}
 
   ws_tags = {
     common_tags   = var.common_tags
@@ -82,37 +82,6 @@ module "ws_role_target" {
   }
 }
 
-# 아웃바운드는 VPC endpoint(443)로만
-module "ws_sg" {
-  source   = "../../../aws-iac-terraform-module/module/security/aws-securitygroup-workload/security-group"
-  for_each = local.ws
-
-  name        = "${local.np}-sg-wkstop-01"
-  description = "weekend stop lambda (egress to VPC endpoints only)"
-  vpc_id      = local.base.vpc_id
-
-  common_tags   = local.ws_tags.common_tags
-  resource_tags = local.ws_tags.resource_tags
-  site          = local.ws_tags.site
-  stack         = local.ws_tags.stack
-  key_target    = local.ws_key
-}
-
-# 아웃바운드는 VPC endpoint(443)로만
-module "ws_sg_egress" {
-  source = "../../../aws-iac-terraform-module/module/security/aws-securitygroup-workload/egress-rule"
-  rules = {
-    for pair in setproduct(keys(local.ws), local.base.vpc_cidrs) : "${pair[0]}|vpce|${pair[1]}" => {
-      security_group_id = module.ws_sg[pair[0]].securitygroup_id
-      ip_protocol       = "tcp"
-      from_port         = 443
-      to_port           = 443
-      cidr_ipv4         = pair[1]
-      description       = "to VPC endpoints"
-    }
-  }
-}
-
 module "ws_lambda" {
   source   = "../../../aws-iac-terraform-module/module/devtools/aws-lambda-workload"
   for_each = local.ws
@@ -131,8 +100,8 @@ module "ws_lambda" {
     DRY_RUN = tostring(var.weekend_stop.dry_run)
   }
 
-  subnet_ids         = values(local.ec2_subnet_ids)
-  security_group_ids = [module.ws_sg[each.key].securitygroup_id]
+  subnet_ids         = values(var.subnet_ids)
+  security_group_ids = [module.ops_sg[0].securitygroup_id]
   log_group_name     = module.ws_log[each.key].name
 
   common_tags   = local.ws_tags.common_tags

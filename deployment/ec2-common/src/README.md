@@ -6,7 +6,6 @@
 |---|---|
 | `sg_rules.csv` | **실제 적용되는 규칙.** 고객사와 협의한 규칙만 넣습니다 (기본: 헤더만 = 규칙 없음) |
 | `sg_rules.example.csv` | 예제. 적용되지 않습니다. 필요한 행만 `sg_rules.csv`로 옮겨 씁니다 |
-| `weekend_stop.py` | 주말 중지 Lambda 코드 (SG와 무관) |
 
 ## 1. 규칙을 붙일 수 있는 SG
 

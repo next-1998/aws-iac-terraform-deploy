@@ -93,6 +93,11 @@ run "reject_placeholder_ami" {
 run "ebs_auto_grow" {
   # 루트·데이터 볼륨 자동 증설: 증설 Lambda 생성, 볼륨마다 알람, 늘어난 실제 크기는 유지 (줄이지 않음)
   command = plan
+  # 02-shared에 EBS 자동 증설 Lambda가 켜져 있음
+  override_data {
+    target = data.aws_ssm_parameter.shared
+    values = { insecure_value = "{\"certificate_arn\":\"arn:aws:acm:ap-northeast-2:111111111111:certificate/mock\",\"alarm_topic_arn\":null,\"backup_tag_keys\":{},\"ebs_grow\":{\"enabled\":true,\"lambda_arn\":\"arn:aws:lambda:ap-northeast-2:111111111111:function:hw-iac-dev-an2-lbd-ebsgrow-01\",\"tag_key\":\"EBS_AUTO_GROW\",\"alarm_mark\":\"-ebsgrow-\"},\"weekend_stop\":{\"enabled\":false,\"tag_key\":\"WEEKEND_STOP_ENABLE\"}}" }
+  }
   variables {
     was = {
       ami            = "ami-0123456789abcdef0"
@@ -115,8 +120,8 @@ run "ebs_auto_grow" {
     values = { size = 60, tags = { ResourceKey = "ec2_was_data_sdf_vol" } }
   }
   assert {
-    condition     = module.ec2_common.ebs_grow == "hw-iac-dev-an2-lbd-ebsgrow-01"
-    error_message = "증설 Lambda: ${jsonencode(module.ec2_common.ebs_grow)}"
+    condition     = output.ebs_grow_check.used && output.ebs_grow_check.lambda_arn == "arn:aws:lambda:ap-northeast-2:111111111111:function:hw-iac-dev-an2-lbd-ebsgrow-01"
+    error_message = "증설 Lambda (02-shared): ${jsonencode(output.ebs_grow_check)}"
   }
   assert {
     condition     = toset(module.ec2_was[0].auto_grow.alarms) == toset(["hw-iac-dev-an2-alm-was-ebsgrow-root-01", "hw-iac-dev-an2-alm-was-ebsgrow-sdf-01"])
@@ -131,7 +136,7 @@ run "ebs_auto_grow" {
 run "ebs_auto_grow_off_by_default" {
   command = plan
   assert {
-    condition     = module.ec2_common.ebs_grow == null && length(module.ec2_was[0].auto_grow.alarms) == 0
+    condition     = !output.ebs_grow_check.used && length(module.ec2_was[0].auto_grow.alarms) == 0
     error_message = "기본은 자동 증설 꺼짐이어야 합니다."
   }
 }
@@ -235,4 +240,5 @@ run "access_sg_project_true" {
     error_message = "접근자 SG 한도 계산: ${module.ec2_was[0].access_sg_check} / ALB ${module.ec2_was[0].alb_access_sg_check}"
   }
 }
+
 

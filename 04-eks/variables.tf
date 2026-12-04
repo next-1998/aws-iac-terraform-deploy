@@ -66,18 +66,21 @@ variable "eksadm" {
       서브넷: routable. 01-network 태그 Use-eksadm 서브넷 → 없으면 Use-ec2 서브넷 (둘 다 없으면 plan 에러)
       클러스터 SG에 이 서버 SG → API 443 허용, 이 서버 역할을 클러스터 관리자로 등록, kubeconfig는 05-eks-node가 만듦
       enabled = false면 만들지 않음 (클러스터 API에 접속할 곳은 사이트가 따로 마련: 04-eks sg_rules.csv, admin_role_arns)
-      EBS 자동 증설·주말 중지 대상 아님 (서비스용 EC2만 대상, 03-compute). 내부망 연결이 주 용도라 routable 서브넷만 씀 (EKS 대역 안 씀)
+      EBS 자동 증설·주말 중지: 02-shared Lambda를 씀 (root_auto_grow·ebs_volumes[].auto_grow·weekend_stop_enable, 기본 꺼짐)
+      내부망 연결이 주 용도라 routable 서브넷만 씀 (EKS 대역 안 씀)
   EOT
   type = object({
     enabled          = optional(bool, true)
     ami              = optional(string) # (켜면 필수) 커스텀 이미지 AMI ID
     instance_type    = optional(string, "t3.small")
     root_volume_size = optional(number, 30)
-    backup_plans     = optional(list(string), []) # AWS Backup 플랜 목록 (02-shared)
-    key_pair_name    = optional(string)           # 미리 만든 key pair 이름 (null이면 Session Manager로만 접속)
-    project_access   = optional(bool)             # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지. 비우면 plan에서 막힘
+    root_auto_grow   = optional(object({ max_size = number, threshold = optional(number, 80), increase_percent = optional(number, 20), min_increase = optional(number, 10) })) # 루트 볼륨 자동 증설 (null이면 끔. 02-shared ebs_auto_grow.enabled 필요)
+    backup_plans     = optional(list(string), [])                                                                                                                              # AWS Backup 플랜 목록 (02-shared)
+    key_pair_name    = optional(string)                                                                                                                                        # 미리 만든 key pair 이름 (null이면 Session Manager로만 접속)
+    project_access   = optional(bool)                                                                                                                                          # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지. 비우면 plan에서 막힘
 
-    ebs_volumes = optional(list(object({ device_name = string, volume_size = number, volume_type = optional(string, "gp3"), mount_point = optional(string), fs_type = optional(string, "xfs"), mount_options = optional(string, "defaults,nofail") })), []) # 데이터 디스크 (예: [{ device_name = "/dev/sdf", volume_size = 100, mount_point = "/data" }]). 자동 증설 없음
+    ebs_volumes         = optional(list(object({ device_name = string, volume_size = number, volume_type = optional(string, "gp3"), mount_point = optional(string), fs_type = optional(string, "xfs"), mount_options = optional(string, "defaults,nofail"), auto_grow = optional(object({ max_size = number, threshold = optional(number, 80), increase_percent = optional(number, 20), min_increase = optional(number, 10) })) })), []) # 데이터 디스크 (예: [{ device_name = "/dev/sdf", volume_size = 100, mount_point = "/data" }]). auto_grow는 02-shared Lambda 필요
+    weekend_stop_enable = optional(bool, false)                                                                                                                                                                                                                                                                                                                                                                                          # 주말 중지 대상 (태그 WEEKEND_STOP_ENABLE. 02-shared ec2_weekend_stop.enabled일 때 동작)
 
     # 설치할 도구 (kubectl, helm, k9s, docker, awscli 중 넣은 것만). 파일은 00-bootstrap 도구 버킷 (deployment/ec2-eksadm/README.md)
     tools            = optional(map(object({ version = string, sha256 = string })), {})
