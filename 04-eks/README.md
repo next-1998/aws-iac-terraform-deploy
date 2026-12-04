@@ -7,11 +7,13 @@ EKS 클러스터 하나(프로젝트당)를 만듭니다. state 하나. **노드
 | `deployment/eks-common` | 내부 대역 EKS 칸 서브넷 4개(mgmt, svc1~3)·라우트 테이블, EKS 키 `<np>-kms-eks-01`, 클러스터 역할 `<np>-role-eks<키>-01`, 클러스터 SG `<np>-sg-eks<키>-01`, 컨트롤 플레인 로그 그룹 |
 | `deployment/eks-pod-roles` | vpc-cni Pod Identity 역할 `<np>-role-podcni-01` (05-eks-node도 같은 모듈로 addon 역할을 만듦) |
 | `deployment/eks-cluster` | 클러스터 `<np>-eks-<키>-01`, OIDC provider(IRSA), access entry(클러스터 관리자), 노드보다 먼저 까는 addon 3개 |
+| `deployment/eksadm-common` | EKS 관리 서버 1차 조합: 서브넷 결정(태그 `Use-eksadm` → `Use-ec2`), 서버 접근 SG `<np>-sg-eksadmcommon-01`(규칙은 `ec2-common/src/sg_rules.csv`), 접근자 목록·SSH 포트 |
+| `deployment/ec2-eksadm` | EKS 관리 서버 `<np>-ec2-eksadm-01-<az>`, 역할, SG, 도구 설치 ([README](../deployment/ec2-eksadm/README.md)) |
 
-읽는 값: `/iac/<site>/01-network/*`, `/iac/<site>/02-shared/shared`(백업 태그), `/iac/<site>/03-compute/ec2`(eksadm), `/iac/_account/00-bootstrap/kms`(logs 키)
-결과: `/iac/<site>/04-eks/cluster` (주소, CA, OIDC, 버전, 클러스터 SG, 칸 서브넷 ID·CIDR, base addon 버전, `cni` 역할) → 05-eks-node, 06-eks-pod
+읽는 값: `/iac/<site>/01-network/*`, `/iac/<site>/02-shared/shared`(백업 태그), `/iac/_account/00-bootstrap/kms`(logs 키), `/iac/_account/00-bootstrap/tools`(eksadm 도구 버킷). **03-compute는 읽지 않음** (EC2 없이 EKS만 가능)
+결과: `/iac/<site>/04-eks/cluster` (주소, CA, OIDC, 버전, 클러스터 SG, 칸 서브넷 ID·CIDR, base addon 버전, `cni` 역할, `eksadm`) → 05-eks-node, 06-eks-pod
 
-배포 순서: 01-network(EKS endpoint) → 02-shared → 03-compute(eksadm) → **04-eks** → 05-eks-node
+배포 순서: 01-network(EKS endpoint, eksadm 서브넷) → 02-shared → **04-eks** (eksadm 포함) → 05-eks-node. 03-compute는 필요 없음
 
 ## 설정: tfvars 또는 `src/cluster.csv`
 
@@ -22,7 +24,7 @@ EKS 클러스터 하나(프로젝트당)를 만듭니다. state 하나. **노드
 
 | 항목 | 값 |
 |---|---|
-| API endpoint | private만 (`endpoint_public_access = false`). 접속은 03-compute EKS 관리 서버(eksadm) |
+| API endpoint | private만 (`endpoint_public_access = false`). 접속은 EKS 관리 서버(eksadm, 이 단계가 만듦) |
 | 인증 | access entry만 (`API`). aws-auth ConfigMap 안 씀. 만든 주체에게 자동 관리자 권한 없음 |
 | 클러스터 관리자 | Terraform 실행 역할(05-eks-node·06-eks-pod가 Kubernetes 리소스를 만듦) + eksadm 역할 + `admin_role_arns` → AmazonEKSClusterAdminPolicy. **다른 역할로 apply하면 이전 실행 역할 등록은 빠짐** (코드 = 환경) |
 | secrets 암호화 | EKS 키 (`central_kms_key_arns.eks`면 중앙 키) |
@@ -53,8 +55,16 @@ EKS 클러스터 하나(프로젝트당)를 만듭니다. state 하나. **노드
 
 ## EKS 관리 서버 (eksadm)
 
-- 03-compute contract `ec2.eksadm`(instance_id, role_arn, sg_id)를 읽음. 없으면 경고만 (API 허용·관리자 등록 없음)
-- 04-eks: 클러스터 SG에 eksadm SG → 443 허용, eksadm 역할 access entry
+**2026-12-04 03-compute에서 이동 (사용자 결정)**: EC2 단계 없이 EKS만 만들 수 있게 클러스터와 함께 만듭니다. EKS가 없는 프로젝트의 bastion은 따로 만듭니다.
+
+| 항목 | 값 |
+|---|---|
+| 설정 | tfvars `eksadm` (`enabled` 기본 true, `ami`·`project_access` 필수, `tools`, `packages`, 데이터 디스크 `ebs_volumes`(예시 `/data` 100GB, `docker_data_root = "/data/docker"`) 등), `ssh_port` (사이트 전체, 03-compute와 같은 값) |
+| 서브넷 (routable) | 01-network 태그 `Use-eksadm` 서브넷(`purpose_subnets` `use = ["eksadm"]`) → 없으면 `Use-ec2` 서브넷 → 둘 다 없으면 plan 에러. 내부 대역(100.64)에는 두지 않음 |
+| 서버 접근 | 서버 접근 SG(`ec2-common/src/sg_rules.csv`, 모든 EC2와 같은 규칙) + 접근자 SG(01-network `access_lists` → SSH) |
+| 클러스터 | 클러스터 SG에 eksadm SG → 443 허용, eksadm 역할을 관리자로 등록 (키 `eksadm`. 실행 역할이 eksadm 역할이면 한 번만) |
+| 끄기 | `eksadm.enabled = false` → 서버·443 허용·관리자 등록 없음, 경고만. 클러스터 접속 경로는 사이트가 따로 (`sg_rules.csv`, `admin_role_arns`) |
+| 대상 아님 | EBS 자동 증설·주말 중지 (서비스용 EC2만 대상, 03-compute). eksadm은 내부망 연결이 주 용도 → routable 서브넷만, EKS 대역(100.64) 안 씀 |
 - kubeconfig는 05-eks-node가 만듦 (SSM 연결 `<np>-ssa-eksadmkube-01` → `/etc/iac/kube/config`)
 
 ## 폐쇄망 VPC endpoint

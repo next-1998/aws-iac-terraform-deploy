@@ -358,11 +358,11 @@ module "resolver_rule" {
 }
 
 ############################################################
-# 용도 지정 서브넷 중 use에 ec2·eks-*가 있는 서브넷: EC2·EKS 노드가 쓰므로 인터넷(NAT, enable_public)·S3 게이트웨이 엔드포인트 경로를 붙임
+# 용도 지정 서브넷 중 use에 ec2·eksadm·eks-*가 있는 서브넷: EC2·EKS 관리 서버·EKS 노드가 쓰므로 인터넷(NAT, enable_public)·S3 게이트웨이 엔드포인트 경로를 붙임
 #   (EC2 자기 서브넷은 03-compute ec2-common이 같은 경로를 붙임)
 ############################################################
 locals {
-  purpose_ec2_rts = { for k, s in local.purpose_map : k => s if contains(s.use, "ec2") || anytrue([for u in s.use : startswith(u, "eks-")]) }
+  purpose_ec2_rts = { for k, s in local.purpose_map : k => s if contains(s.use, "ec2") || contains(s.use, "eksadm") || anytrue([for u in s.use : startswith(u, "eks-")]) }
 }
 
 module "route_purpose_internet" {

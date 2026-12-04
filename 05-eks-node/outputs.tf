@@ -57,11 +57,11 @@ output "node_group_check" {
   }
 }
 
-# 경고만: EKS 관리 서버(03-compute eksadm)가 없으면 kubeconfig를 만들 곳이 없음
+# 경고만: EKS 관리 서버(04-eks eksadm)가 없으면 kubeconfig를 만들 곳이 없음
 check "eksadm" {
   assert {
     condition     = !local.enabled || local.eksadm != null
-    error_message = "03-compute에 EKS 관리 서버(eksadm)가 없습니다. kubeconfig를 만들지 않습니다. 03-compute eksadm.enabled = true로 배포한 뒤 05-eks-node를 다시 apply하세요."
+    error_message = "04-eks에 EKS 관리 서버(eksadm)가 없습니다 (eksadm.enabled = false). kubeconfig를 만들지 않습니다."
   }
 }
 

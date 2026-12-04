@@ -24,7 +24,7 @@ variable "control_plane_node_group" {
 }
 
 variable "eksadm" {
-  description = "03-compute contract의 EKS 관리 서버 { instance_id, role_arn, sg_id }. 없으면 null"
+  description = "EKS 관리 서버 { instance_id, role_arn, sg_id } (04-eks가 같은 state에서 만듦, 값은 apply 전까지 모를 수 있음). 없으면 null"
   type        = any
   default     = null
 }

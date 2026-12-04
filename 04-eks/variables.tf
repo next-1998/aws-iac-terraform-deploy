@@ -58,3 +58,51 @@ variable "eks_cluster" {
     error_message = "eks_cluster의 addon 버전은 vX.Y.Z-eksbuild.N 형식이거나 비워야 합니다."
   }
 }
+
+# ── eksadm (EKS 관리 서버, 2026-12-04 03-compute에서 이동) ───────
+variable "eksadm" {
+  description = <<-EOT
+    EKS 관리 서버 (deployment/ec2-eksadm). 클러스터와 함께 만듦 (EC2 단계 없이 EKS만 만들 수 있게). 클러스터를 만들 때만 생성
+      서브넷: routable. 01-network 태그 Use-eksadm 서브넷 → 없으면 Use-ec2 서브넷 (둘 다 없으면 plan 에러)
+      클러스터 SG에 이 서버 SG → API 443 허용, 이 서버 역할을 클러스터 관리자로 등록, kubeconfig는 05-eks-node가 만듦
+      enabled = false면 만들지 않음 (클러스터 API에 접속할 곳은 사이트가 따로 마련: 04-eks sg_rules.csv, admin_role_arns)
+      EBS 자동 증설·주말 중지 대상 아님 (서비스용 EC2만 대상, 03-compute). 내부망 연결이 주 용도라 routable 서브넷만 씀 (EKS 대역 안 씀)
+  EOT
+  type = object({
+    enabled          = optional(bool, true)
+    ami              = optional(string) # (켜면 필수) 커스텀 이미지 AMI ID
+    instance_type    = optional(string, "t3.small")
+    root_volume_size = optional(number, 30)
+    backup_plans     = optional(list(string), []) # AWS Backup 플랜 목록 (02-shared)
+    key_pair_name    = optional(string)           # 미리 만든 key pair 이름 (null이면 Session Manager로만 접속)
+    project_access   = optional(bool)             # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지. 비우면 plan에서 막힘
+
+    ebs_volumes = optional(list(object({ device_name = string, volume_size = number, volume_type = optional(string, "gp3"), mount_point = optional(string), fs_type = optional(string, "xfs"), mount_options = optional(string, "defaults,nofail") })), []) # 데이터 디스크 (예: [{ device_name = "/dev/sdf", volume_size = 100, mount_point = "/data" }]). 자동 증설 없음
+
+    # 설치할 도구 (kubectl, helm, k9s, docker, awscli 중 넣은 것만). 파일은 00-bootstrap 도구 버킷 (deployment/ec2-eksadm/README.md)
+    tools            = optional(map(object({ version = string, sha256 = string })), {})
+    docker_data_root = optional(string)           # docker 데이터 위치 (null이면 /var/lib/docker)
+    packages         = optional(list(string), []) # OS 패키지로 설치할 도구 (git). AL2023은 폐쇄망에서도 OS 저장소(S3) 사용
+  })
+  default = {}
+
+  validation {
+    condition     = var.eksadm.ami == null || can(regex("^ami-[0-9a-f]{8,17}$", coalesce(var.eksadm.ami, "x")))
+    error_message = "eksadm.ami는 AMI ID(ami-로 시작) 형식이어야 합니다. 커스텀 이미지는 이 계정·리전에 공유된 AMI ID를 넣습니다."
+  }
+  validation {
+    condition     = alltrue([for k in keys(var.eksadm.tools) : contains(["kubectl", "helm", "k9s", "docker", "awscli"], k)])
+    error_message = "eksadm.tools에 쓸 수 있는 도구는 kubectl, helm, k9s, docker, awscli입니다 (git은 eksadm.packages)."
+  }
+}
+
+variable "ssh_port" {
+  description = "SSH 포트 (사이트 전체 하나, 03-compute ssh_port와 같은 값). EKS 관리 서버를 처음 만들 때 user_data로 sshd 포트를 바꿈. SG CSV 포트 칸의 ssh"
+  type        = number
+  default     = 22
+
+  validation {
+    condition     = var.ssh_port == 22 || (var.ssh_port >= 1024 && var.ssh_port <= 65535)
+    error_message = "ssh_port는 22 또는 1024~65535여야 합니다 (잘 알려진 포트와 겹치지 않게)."
+  }
+}

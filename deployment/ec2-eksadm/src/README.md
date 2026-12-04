@@ -57,7 +57,7 @@ app,2,egress,tcp,22,22,cidr:10.185.20.0/24,git over ssh,사내 Git 서버
 | `cidr:<CIDR>` | IP 대역 | `cidr:10.185.10.0/24` |
 | `sg:app` | 이 폴더의 SG | `sg:app` |
 | `sg:common` | ec2-common의 공통 SG | `sg:common` |
-| `sg:<용도>.<sg>` | **같은 단계(03-compute)의 다른 용도 SG**. ID를 몰라도 이름으로 참조 (처음 배포에도 한 번에 적용). 켜지지 않은 용도를 참조하면 plan에서 막힘 | `sg:webide.app`, `sg:was.alb` |
+| `sg:<용도>.<sg>` | (04-eks에서는 쓸 수 없음: eksadm이 03-compute를 떠나 같은 단계 다른 용도 SG가 없음. 다른 서버로 가는 규칙은 `cidr:` 또는 `pl:`로) | - |
 | `sg:sg-xxxx` | 우리 코드 밖의 SG ID (기존 레거시 DB, 다른 계정 등). 다른 단계의 SG는 아직 이름 참조 없음 → ID | `sg:sg-0123abcd` |
 | `self` | 같은 SG끼리 (예: 같은 용도 서버끼리) | `self` |
 

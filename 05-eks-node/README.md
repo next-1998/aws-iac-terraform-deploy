@@ -9,7 +9,7 @@
 | `deployment/eks-nodegroup` | 노드그룹마다 노드 역할 `<np>-role-ng<키>-01`, SG `<np>-sg-ng<키>-01`, launch template `<np>-lt-ng<키>-01`, 노드그룹 `<np>-ng-<키>-01` |
 | `deployment/eks-addons` | 나머지 addon, Network Flow Monitor, EKS 관리 서버 kubeconfig |
 
-읽는 값: `/iac/<site>/04-eks/cluster`, `/iac/<site>/01-network/*`, `/iac/<site>/03-compute/ec2`(eksadm), `/iac/<site>/03-opensearch/opensearch`(`eks_logs_to_opensearch`일 때), `/iac/_account/00-bootstrap/kms`(logs, ebs 키)
+읽는 값: `/iac/<site>/04-eks/cluster`, `/iac/<site>/01-network/*`, `/iac/<site>/03-opensearch/opensearch`(`eks_logs_to_opensearch`일 때), `/iac/_account/00-bootstrap/kms`(logs, ebs 키)
 결과: `/iac/<site>/05-eks-node/nodes` (노드그룹, 배치, addon 버전(base 포함), 로그 그룹, Pod Identity 역할(`cni` 포함), kubeconfig) → 06-eks-pod
 
 배포 순서: **04-eks → 05-eks-node**. 04-eks 값이 없으면 `ParameterNotFound`로 plan 실패. 노드그룹이 하나도 없으면 아무것도 만들지 않음.
@@ -115,7 +115,7 @@ CSV 열 설명은 [src/README.md](src/README.md). 잘못된 행은 줄 번호와
 
 ## EKS 관리 서버 (eksadm) kubeconfig
 
-- 03-compute contract `ec2.eksadm`을 읽음. 없으면 경고만 (kubeconfig 없음)
+- 04-eks 계약 `cluster.eksadm`을 읽음 (04-eks가 클러스터와 함께 만듦). 없으면 경고만 (kubeconfig 없음)
 - SSM 연결 `<np>-ssa-eksadmkube-01`이 `/etc/iac/kube/config` + `/etc/profile.d/iac-kubeconfig.sh` → 모든 사용자가 바로 `kubectl` (토큰은 인스턴스 역할로 `aws eks get-token`)
 - API 443 허용·관리자 등록은 04-eks
 

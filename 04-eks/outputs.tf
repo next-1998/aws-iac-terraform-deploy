@@ -49,11 +49,39 @@ output "endpoint_check" {
   }
 }
 
-# 경고만: EKS 관리 서버(03-compute eksadm)가 없으면 클러스터 API(private)에 접속할 곳이 없음
+# EKS 관리 서버 (eksadm)
+output "eksadm" {
+  description = "EKS 관리 서버 (서버 ID, IP, 서브넷 태그 종류, 설치 도구). 끄면 null"
+  value = local.eksadm_on ? {
+    instance_id = module.ec2_eksadm[0].instance_id
+    private_ip  = module.ec2_eksadm[0].private_ip
+    subnet_use  = module.eksadm_common[0].contract.subnet_use
+    tools       = module.ec2_eksadm[0].tools.versions
+  } : null
+
+  precondition {
+    condition     = !local.eksadm_wanted || var.eksadm.ami != null
+    error_message = "eksadm.ami가 없습니다. EKS 관리 서버 AMI ID를 넣거나 eksadm.enabled = false로 끄세요."
+  }
+  precondition {
+    condition     = !local.eksadm_wanted || var.eksadm.project_access != null
+    error_message = "eksadm.project_access를 정하지 않았습니다. 프로젝트 수행자(project_adm, project_dev)가 EKS 관리 서버에 SSH로 접근하는지 협의해 true 또는 false로 넣으세요."
+  }
+  precondition {
+    condition     = length(local.eksadm_errors) == 0
+    error_message = "EKS 관리 서버: ${join(" / ", local.eksadm_errors)}"
+  }
+  precondition {
+    condition     = !local.eksadm_on || length(setsubtract(var.eksadm.backup_plans, keys(local.backup_tag_keys))) == 0
+    error_message = "eksadm.backup_plans에 02-shared에 없는 백업 플랜이 있습니다: ${join(", ", setsubtract(var.eksadm.backup_plans, keys(local.backup_tag_keys)))}."
+  }
+}
+
+# 경고만: EKS 관리 서버를 끄면 클러스터 API(private)에 접속할 곳은 사이트가 따로 마련해야 함
 check "eksadm" {
   assert {
-    condition     = !local.enabled || local.eksadm != null
-    error_message = "03-compute에 EKS 관리 서버(eksadm)가 없습니다. API 443 허용을 만들지 않습니다. 03-compute eksadm.enabled = true로 배포한 뒤 04-eks를 다시 apply하세요."
+    condition     = !local.enabled || var.eksadm.enabled
+    error_message = "EKS 관리 서버(eksadm)를 껐습니다. 클러스터 API(private)에 접속할 곳(04-eks sg_rules.csv 허용, admin_role_arns 등록)을 사이트가 따로 마련해야 합니다."
   }
 }
 

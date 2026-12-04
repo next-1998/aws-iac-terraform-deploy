@@ -9,7 +9,7 @@
 - 모듈을 추가·수정해야 하면 module repo에서 하고, 조합은 이 repo의 `deployment/`에서 한다.
 
 ## 구조 요약
-- 단계 폴더: `00-bootstrap` → `01-network` → `02-*` → `03-*` → `04-eks`(클러스터) → `05-eks-node`(노드·addon) → `06-eks-pod` → `07-eks-app` (06·07은 설계만, 보류)
+- 단계 폴더: `00-bootstrap` → `01-network` → `02-*` → `03-*` → `04-eks`(클러스터) → `05-eks-node`(노드·addon) → `06-eks-pod` → `07-eks-app` (06·07은 EKS 접속 골격만 있고 나머지는 설계·보류)
   - 같은 번호끼리는 서로 의존하지 않는다 (병렬 apply 가능). 앞 단계 값은 **Parameter Store**(`/iac/<site>/<단계>/...`)로 읽는다.
   - 삭제는 번호의 반대 순서.
 - `deployment/`: 조합 코드. `<유형>-common`(1차: 서브넷·공통 SG·IAM 등) + `<유형>-<용도>`(2차: 목적 리소스).
@@ -45,8 +45,27 @@ bash tests/nested_checks.sh
 
 ## 작업 현황
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
-- **2026-12-03 (EKS 클러스터·노드 분리 + CSV, 완료 · 실계정 apply 전)**
-  - **단계 이름 변경 (사용자 결정, 2026-12-03)**: `05-node` → **`05-eks-node`**, `06-pod` → **`06-eks-pod`**, `07-app` → **`07-eks-app`**. 계약 경로 `/iac/<site>/05-eks-node/nodes`, state 키 `<site>/05-eks-node/terraform.tfstate`. 이 파일의 이전 기록도 새 이름으로 바꿔 둠. ⚠️ 테스트 계정에는 옛 이름(`05-node`) state가 있으므로 **서버 pull 전에 옛 코드로 destroy**할 것
+- **2026-12-04 (eksadm을 04-eks로 이동, 실계정 검증 전)**
+  - **사용자 결정**: eksadm은 EKS 전용 (EKS가 없는 프로젝트의 bastion은 따로 만듦). **EC2(03-compute) 없이 EKS만 만들 수 있게** 04-eks가 클러스터와 함께 만듦. EC2 서버는 routable 서브넷을 쓴다고 봄
+  - 03-compute: `eksadm` 입력·모듈·출력·도구 버킷 조회·SG 이름표 `eksadm.*`·계약 `ec2.eksadm` 제거 (테스트 14개 통과)
+  - 새 `deployment/eksadm-common` (04-eks): 서브넷 = 01-network 태그 `Use-eksadm` → 없으면 `Use-ec2` (routable, 자기 서브넷 안 만듦, 둘 다 없으면 plan 에러), 서버 접근 SG `<np>-sg-eksadmcommon-01`(규칙은 `ec2-common/src/sg_rules.csv`), 접근자 목록·SSH 포트 스크립트. 오류는 `errors` 출력 → 04-eks output `eksadm` precondition
+  - 04-eks: `eksadm`(기본 켜짐, `ami`·`project_access` 필수, 데이터 디스크 `ebs_volumes` 예시 `/data` + docker 데이터 `/data/docker`, EBS 자동 증설·주말 중지 없음), `ssh_port` 입력. 03-compute 안 읽음. 클러스터 SG 443·관리자 등록이 같은 state (eks-common은 `var.eksadm != null`로 분기, 관리자 키 `eksadm`. 실행 역할이 eksadm 역할이면 한 번만). eks-common 출력 `sg_base_rules` 추가. 테스트 15개 통과 (새 eksadm 7개)
+  - 05-eks-node: eksadm을 04-eks 계약 `cluster.eksadm`에서 읽음 (03-compute 안 읽음). 테스트 24개 통과
+  - 01-network(network-base): `purpose_subnets` use에 `eksadm` 허용, 그 서브넷에도 NAT·S3 경로. 01-network 테스트 6개, `nested_checks.sh` 통과
+  - ⚠️ 실계정 검증 때: 서버 시험 tfvars에서 eksadm을 `03-compute/test.tfvars` → `04-eks/test.tfvars`로 옮기고(`ssh_port`도), 01-network 시험 서브넷 `app`(use ec2)을 그대로 쓰거나 `use = ["eksadm"]` 서브넷 추가. `~/deploy-split.sh`는 03-compute 없이도 04-eks가 돼야 함
+  - **사용자 결정**: EBS 자동 증설·주말 중지는 서비스용 EC2만 대상 → eksadm은 대상 아님 (`weekend_stop_enable` 입력 없음). eksadm은 내부망 연결이 주 용도 → routable 서브넷만, EKS 대역 안 씀
+- **2026-12-04 (06·07 EKS 접속 공용 코드, 실계정 검증 전)**
+  - **사용자 결정 (실행 위치)**: 06·07은 같은 코드로 ① eksadm(VPC 안) 또는 ② VPC 밖 실행 서버(DevOps 계정 runner, TGW) 모두 지원. 모드 스위치 없음. **지금은 공용 코드만** 만들고, 테스트는 ①로 함. ②는 문서만 (06-eks-pod README 0장), 필요한 사이트가 생길 때 Resolver inbound endpoint(중앙 네트워크팀 / 01-network 선택 항목) 결정
+  - 새 공용 모듈 `deployment/eks-k8s-access` (리소스 없음): 04-eks 계약 → 접속 값(endpoint, CA, `aws eks get-token` exec, 선택 `--role-arn`), 05-eks-node placement → `placement.mgmt`·`placement.svc`, 계약 오류는 `errors` 출력 → 단계 output precondition
+  - `06-eks-pod`·`07-eks-app` 골격: kubernetes 3.6.0·helm 3.3.0 provider, 스위치 `eks_pod_enabled`·`eks_app_enabled`(기본 false), `eks_exec_role_arn`, 접속 확인 `data kubernetes_server_version`(출력 `cluster.server_version`), `backend.hcl.example`. 테스트 각 6개 통과 (로컬 Terraform 1.17.2 mock)
+  - ⚠️ **실계정 검증 전 필요**: eksadm에 terraform 없음 → 04-eks eksadm 도구 목록에 terraform + provider 미러(aws·kubernetes·helm) 추가 ("2번", 사용자 요청 시). eksadm 역할에 state 버킷·Parameter Store 읽기 권한 확인. 꺼진 상태(enabled=false)에서 빈 host provider가 문제없는지도 실계정 plan으로 확인
+  - 실계정 검증 때 test-iac 서버를 사용자가 켬
+- **2026-12-04 (07-eks-app 용도 결정)**
+  - **사용자 결정**: 07-eks-app은 업무 앱을 **컨테이너 이미지로 만들어 EKS에 올리는 프로젝트**에서 쓰는 선택 단계 (그런 프로젝트가 아니면 배포 안 함). `07-eks-app/README.md`, 루트 README 단계 표에 반영
+  - **사용자 결정**: 실제 앱은 CI/CD 파이프라인으로 배포 (Terraform이 앱을 배포하지 않음). 07-eks-app이 맡을 범위는 미정
+  - 07-eks-app 정할 것에 추가: 이미지 저장소(ECR 리포지토리를 이 단계에서 만들지 / 고객 레지스트리), 이미지 빌드·push 주체와 경로(폐쇄망이면 ECR VPC endpoint). 06-eks-pod·07-eks-app은 계속 보류
+- **2026-12-03 (EKS 클러스터·노드 분리 + CSV, 완료 · 실계정 검증·정리 완료)**
+  - **단계 이름 변경 (사용자 결정, 2026-12-03)**: `05-node` → **`05-eks-node`**, `06-pod` → **`06-eks-pod`**, `07-app` → **`07-eks-app`**. 계약 경로 `/iac/<site>/05-eks-node/nodes`, state 키 `<site>/05-eks-node/terraform.tfstate`. 이 파일의 이전 기록도 새 이름으로 바꿔 둠. 테스트 계정은 옛 이름 state로 destroy한 뒤 서버를 pull하고 시험 파일·스크립트를 새 이름으로 옮김 (완료)
   - **사용자 결정**: 04-eks = 클러스터, 05-eks-node = 노드 (state·CSV 따로). 내부 대역 EKS 4칸 서브넷은 **04-eks가 모두** 만듦, base addon 버전은 **cluster.csv 열로**
   - 새 공용 모듈: `deployment/eks-pod-roles` (Pod Identity 역할, 04·05 공용. 정책 템플릿 이동), `deployment/eks-node-common` (노드그룹 서브넷 결정 + Pod·노드·Container Insights 로그 그룹). `eks-common`은 클러스터 전용 (4칸 서브넷, 컨트롤 플레인 서브넷 `cp_subnet_use`, 컨트롤 플레인 로그만)
   - **04-eks**: `eks_cluster`(tfvars) 또는 `src/cluster.csv` 한 줄 (둘 다면 plan 에러), 새 열 `control_plane_node_group`, `vpc_cni_version`·`kube_proxy_version`·`pod_identity_agent_version`. base addon 3개 + `cni` 역할. 계약 `/iac/<site>/04-eks/cluster`에 `slot_subnet_ids`·`slot_subnet_cidrs`·`base_addons`·`pod_roles` 추가. addons.tf·addon_configs.tf·opensearch.tf·placement.tf는 05-eks-node로 이동. 테스트 8개 통과
@@ -58,7 +77,8 @@ bash tests/nested_checks.sh
     - 배치 확인: 관리용 Deployment(coredns, ebs/efs controller, metrics-server, kube-state-metrics, cloudwatch manager, cert-manager·webhook·cainjector)는 mgmt 노드 2대에만, DaemonSet(fluent-bit, NFM, node-monitoring, CSI node, cloudwatch-agent)은 관리 노드 포함 3대 모두. 라벨 `iac/role`, 관리 노드 taint 정상
     - **실계정에서 고친 것** (`05-eks-node/addons.tf`): cloudwatch-observability `pin = ["manager"]` 추가 (없어서 manager Pod가 Pending → addon DEGRADED), cert-manager pin에서 `startupapicheck` 제거 (스키마에 없어 CreateAddon 400). 테스트에 cloudwatch manager 검사 추가 (05-eks-node 24개 통과)
     - **CSV 실계정 확인**: 서버에서 클러스터 값을 `04-eks/src/cluster.csv`, 노드그룹을 `05-eks-node/src/node_groups.csv`로 옮기고 tfvars에서 뺀 뒤 plan → 두 단계 모두 리소스 변경 0 (출력 `from_csv`만 바뀜). 확인 후 CSV는 서버에서 뺌 (`~/csvtest/run.sh`)
-  - ⚠️ 남은 일: 05-eks-node destroy → 04-eks destroy 순서 확인 (`~/destroy-all.sh`), 이미 배포된 사이트 state 이전 절차(`removed`·`import`)는 실제 사이트가 생길 때
+  - **정리 (2026-12-03 완료)**: `~/destroy-all.sh`로 05 → 00 역순 destroy 성공 (05: 51, 04: 42, 03-opensearch: 9, 03-compute: 24, 02-shared: 15, 01-network: 59, 00-bootstrap: 46). 남은 리소스 0 확인 (KMS 키만 7일 삭제 대기). 서버 pull(`7b6b680`) 후 시험 파일·`backend.hcl`·스크립트를 `05-eks-node`로 옮김 (옛 폴더 잔여물 `~/old-05-node/`). **test-iac 서버 중지함**
+  - ⚠️ 남은 일: 이미 배포된 사이트 state 이전 절차(`removed`·`import`)는 실제 사이트가 생길 때
   - **eksadm 도구 바이너리 (사용자 결정)**: 코드(repo)에 넣고 00-bootstrap이 Terraform으로 업로드하는 안을 검토했으나 **기존안 유지** (담당자가 도구 버킷에 직접 업로드). 이유: deploy repo가 공개, GitHub 파일당 100MB 제한(k9s 실행 파일 132MB), 버전 한 벌 약 230~390MB가 이력에 계속 쌓임
     - 테스트 때만 임시로: test-iac 서버 `~/tools-prepare.sh download`(공식 배포처에서 받고 공식 체크섬 + 03-compute test.tfvars sha256 확인, `~/toolsdl/linux-amd64/`) / `upload <버킷>`. 5개(kubectl 1.37.3, helm 3.22.1, k9s 0.51.0, docker 29.10.1, awscli 2.42.5) 모두 sha256 일치 확인함
     - 실계정 검증 스크립트 `~/deploy-split.sh` (00 → 도구 업로드 → 01 → 02 → 03-compute(도구 5개) → 03-opensearch → 04-eks → 05-eks-node, 진행 `~/deploy-split.status`), 정리 `~/destroy-all.sh` (05-eks-node부터). 서버 시험 tfvars는 04-eks/05-eks-node로 나눔 (원본 `*.pre-split`)

@@ -25,16 +25,16 @@ workspace/
 | `03-database` | 사이트 | DB 유형: `rds-common` + 엔진 조합(`rds-postgres`·`rds-mysql`·`rds-mariadb` → `rds-core`, DB마다). RDS PostgreSQL·MySQL·MariaDB, 비밀번호는 Secrets Manager 관리 | 구현 (RDS) |
 | `03-cache` | 사이트 | 캐시 유형: `cache-common` + `cache-core` (캐시마다). ElastiCache Valkey·Redis, TLS + 이름 규칙 AUTH 토큰, 자체 스냅샷 백업 | 구현 |
 | `03-opensearch` | 사이트 | **선택**. 로그 검색용 OpenSearch Serverless 컬렉션 (`opensearch-core`): VPC 안에서만, 보관 기간 정책. 05-eks-node fluent-bit가 Pod 로그를 직접 보냄 | 구현 (실계정 검증 전) |
-| `04-eks` | 사이트 | **EKS 클러스터**: 내부 대역 EKS 서브넷(4칸), KMS, 클러스터 역할·SG, 클러스터, access entry, 노드보다 먼저 까는 addon 3개(vpc-cni·kube-proxy·eks-pod-identity-agent), 컨트롤 플레인 로그. tfvars 또는 `src/cluster.csv` | 구현 |
+| `04-eks` | 사이트 | **EKS 클러스터**: 내부 대역 EKS 서브넷(4칸), KMS, 클러스터 역할·SG, 클러스터, access entry, 노드보다 먼저 까는 addon 3개(vpc-cni·kube-proxy·eks-pod-identity-agent), 컨트롤 플레인 로그, **EKS 관리 서버 eksadm** (routable 서브넷, 03-compute 없이 EKS만 가능). tfvars 또는 `src/cluster.csv` | 구현 |
 | `05-eks-node` | 사이트 | **EKS 노드**: 노드그룹(라벨·관리 노드 taint), 나머지 addon·Pod Identity 역할, Pod·노드 로그 그룹, (선택) OpenSearch 전송, eksadm kubeconfig. tfvars 또는 `src/node_groups.csv`, `src/addons.csv` | 구현 (실계정 검증 전) |
 | `06-eks-pod` | 사이트 | **관리용(플랫폼) Pod**: StorageClass, AWS LB Controller, (선택) NGINX·Istio. 관리 노드가 따로 있으면 컨트롤러는 mgmt 노드, 데이터 플레인은 svc 노드 | 설계 중 |
-| `07-eks-app` | 사이트 | **서비스용 Pod** (업무 워크로드). 06-eks-pod 기반 사용, 관리 노드가 따로 있으면 svc 노드에만 | 설계 중 |
+| `07-eks-app` | 사이트 | **선택**. **서비스용 Pod** (업무 워크로드). 업무 앱을 컨테이너 이미지로 만들어 EKS에 올리는 프로젝트에서만 씀. 06-eks-pod 기반 사용, 관리 노드가 따로 있으면 svc 노드에만 | 설계 중 |
 
 - 단계마다 state가 따로 있고(`<site>/<단계>/terraform.tfstate`), 값은 **Parameter Store**로 넘깁니다.
 - **번호 규칙: 같은 번호는 서로 의존하지 않아 병렬로 apply해도 되는 단계**입니다. 앞 번호 단계의 값을 읽는 단계는 번호를 하나 올립니다.
   - `02-shared`와 `02-efs`는 01-network만 읽어 서로 병렬입니다. 03 단계들이 02 단계를 읽습니다.
   - 03 단계는 **유형별로 나눕니다** (`03-compute`, `03-database` …). 유형마다 state가 하나이고, 유형끼리는 서로 영향을 주지 않습니다.
-  - `04-eks`는 03-compute의 EC2 SG를 읽고, `05-eks-node`는 04-eks를, `06-eks-pod`는 05-eks-node를 읽습니다.
+  - `04-eks`는 01·02만 읽어 EC2(03-compute) 없이도 만들 수 있고 (eksadm 포함), `05-eks-node`는 04-eks를, `06-eks-pod`는 05-eks-node를 읽습니다.
 - 조합 코드는 `deployment/`에 있고 단계 폴더가 호출합니다.
   - 1차 조합 `<유형>-common`: 리소스를 만들 때 필요한 것 (서브넷, 공통 SG, IAM, Lambda …)
   - 2차 조합 `<유형>-<용도>`: 만들려는 목적 리소스 (서버, 개별 SG, ALB …)

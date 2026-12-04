@@ -13,6 +13,7 @@
 #     접근 허용 대역         고객 보안팀          prefix_lists (서버 접근제어, 관리자 PC 등)
 #     접근자 목록            고객 보안팀·PM       access_lists: admin(관리자), developer(개발자), project_adm(프로젝트 수행), project_dev(프로젝트 개발자) — project_* 는 운영 때 삭제. 처음에는 IP 0개, IP는 prefix_lists.csv에 같은 이름으로
 #   ★ EKS 노드 위치          고객 (서비스 계획)   routable이면 purpose_subnets use = ["eks-<노드그룹>"] (AZ마다 /23 이상 권장), internal이면 vpc_cidrs에 100.64.0.0/16 (04-eks가 자동 칸)
+#     EKS 관리 서버 위치     고객 네트워크팀      routable. purpose_subnets use = ["eksadm"] (04-eks eksadm). 없으면 use = ["ec2"] 서브넷을 씀
 #     사용할 AWS 서비스      고객 (폐쇄망 필수)   interface_endpoints, gateway_endpoints
 #     도메인                 고객 DNS 담당        root_domain, resolver_rule_id (+ Resolver inbound 사전 요청)
 #     로그 보관 위치         고객 보안팀          enable_flow_logs, central_log_bucket_arn

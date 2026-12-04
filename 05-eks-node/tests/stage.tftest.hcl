@@ -75,10 +75,6 @@ override_data {
   values = { insecure_value = "{\"zone_name\":\"simple.internal\",\"private_zone_id\":\"Z123\",\"public_zone_id\":null,\"parent_zone_id\":null}" }
 }
 override_data {
-  target = data.aws_ssm_parameter.compute[0]
-  values = { insecure_value = "{\"eksadm\":{\"instance_id\":\"i-eksadm\",\"role_arn\":\"arn:aws:iam::111111111111:role/hw-iac-dev-an2-role-eksadm-01\",\"sg_id\":\"sg-eksadm\"}}" }
-}
-override_data {
   target = data.aws_ssm_parameter.bootstrap_kms[0]
   values = { insecure_value = "{\"key_arns\":{\"logs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/logs\",\"ebs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/ebs\"}}" }
 }
@@ -86,7 +82,7 @@ override_data {
 # 04-eks 클러스터 계약 (/iac/<site>/04-eks/cluster): 내부 대역 EKS 4칸 서브넷, base addon, cni 역할
 override_data {
   target = data.aws_ssm_parameter.cluster[0]
-  values = { insecure_value = "{\"key\":\"main\",\"cluster_key\":\"main\",\"name\":\"hw-iac-dev-an2-eks-main-01\",\"cluster_name\":\"hw-iac-dev-an2-eks-main-01\",\"ready_name\":\"hw-iac-dev-an2-eks-main-01\",\"arn\":\"arn:aws:eks:ap-northeast-2:111111111111:cluster/hw-iac-dev-an2-eks-main-01\",\"version\":\"1.37\",\"endpoint\":\"https://MOCK.gr7.ap-northeast-2.eks.amazonaws.com\",\"certificate_authority\":\"Q0E=\",\"service_ipv4_cidr\":\"172.20.0.0/16\",\"cluster_security_group_id\":\"sg-cluster\",\"slot_subnet_ids\":{\"mgmt\":{\"ap-northeast-2a\":\"subnet-ma\",\"ap-northeast-2b\":\"subnet-mb\"},\"svc1\":{\"ap-northeast-2a\":\"subnet-1a\",\"ap-northeast-2b\":\"subnet-1b\"},\"svc2\":{\"ap-northeast-2a\":\"subnet-2a\",\"ap-northeast-2b\":\"subnet-2b\"},\"svc3\":{\"ap-northeast-2a\":\"subnet-3a\",\"ap-northeast-2b\":\"subnet-3b\"}},\"slot_subnet_cidrs\":{\"mgmt\":{\"ap-northeast-2a\":\"100.64.0.0/24\",\"ap-northeast-2b\":\"100.64.8.0/24\"},\"svc1\":{\"ap-northeast-2a\":\"100.64.2.0/23\",\"ap-northeast-2b\":\"100.64.10.0/23\"},\"svc2\":{\"ap-northeast-2a\":\"100.64.4.0/23\",\"ap-northeast-2b\":\"100.64.12.0/23\"},\"svc3\":{\"ap-northeast-2a\":\"100.64.6.0/23\",\"ap-northeast-2b\":\"100.64.14.0/23\"}},\"base_addons\":{\"vpc-cni\":\"v1.0.0-eksbuild.1\",\"kube-proxy\":\"v1.0.0-eksbuild.1\",\"eks-pod-identity-agent\":\"v1.0.0-eksbuild.1\"},\"pod_roles\":{\"cni\":\"arn:aws:iam::111111111111:role/cni\"}}" }
+  values = { insecure_value = "{\"key\":\"main\",\"eksadm\":{\"instance_id\":\"i-eksadm\",\"role_arn\":\"arn:aws:iam::111111111111:role/hw-iac-dev-an2-role-eksadm-01\",\"sg_id\":\"sg-eksadm\"},\"cluster_key\":\"main\",\"name\":\"hw-iac-dev-an2-eks-main-01\",\"cluster_name\":\"hw-iac-dev-an2-eks-main-01\",\"ready_name\":\"hw-iac-dev-an2-eks-main-01\",\"arn\":\"arn:aws:eks:ap-northeast-2:111111111111:cluster/hw-iac-dev-an2-eks-main-01\",\"version\":\"1.37\",\"endpoint\":\"https://MOCK.gr7.ap-northeast-2.eks.amazonaws.com\",\"certificate_authority\":\"Q0E=\",\"service_ipv4_cidr\":\"172.20.0.0/16\",\"cluster_security_group_id\":\"sg-cluster\",\"slot_subnet_ids\":{\"mgmt\":{\"ap-northeast-2a\":\"subnet-ma\",\"ap-northeast-2b\":\"subnet-mb\"},\"svc1\":{\"ap-northeast-2a\":\"subnet-1a\",\"ap-northeast-2b\":\"subnet-1b\"},\"svc2\":{\"ap-northeast-2a\":\"subnet-2a\",\"ap-northeast-2b\":\"subnet-2b\"},\"svc3\":{\"ap-northeast-2a\":\"subnet-3a\",\"ap-northeast-2b\":\"subnet-3b\"}},\"slot_subnet_cidrs\":{\"mgmt\":{\"ap-northeast-2a\":\"100.64.0.0/24\",\"ap-northeast-2b\":\"100.64.8.0/24\"},\"svc1\":{\"ap-northeast-2a\":\"100.64.2.0/23\",\"ap-northeast-2b\":\"100.64.10.0/23\"},\"svc2\":{\"ap-northeast-2a\":\"100.64.4.0/23\",\"ap-northeast-2b\":\"100.64.12.0/23\"},\"svc3\":{\"ap-northeast-2a\":\"100.64.6.0/23\",\"ap-northeast-2b\":\"100.64.14.0/23\"}},\"base_addons\":{\"vpc-cni\":\"v1.0.0-eksbuild.1\",\"kube-proxy\":\"v1.0.0-eksbuild.1\",\"eks-pod-identity-agent\":\"v1.0.0-eksbuild.1\"},\"pod_roles\":{\"cni\":\"arn:aws:iam::111111111111:role/cni\"}}" }
 }
 
 variables {

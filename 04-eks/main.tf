@@ -4,8 +4,9 @@
 #   - eks-common    : EKS 서브넷(내부 대역 4칸 + 라우트 테이블), 컨트롤 플레인 서브넷, EKS 키, 클러스터 역할·SG, 컨트롤 플레인 로그 그룹
 #   - eks-pod-roles : vpc-cni Pod Identity 역할 (cni)
 #   - eks-cluster   : 클러스터, OIDC(IRSA), access entry(클러스터 관리자), base addon (vpc-cni, kube-proxy, eks-pod-identity-agent)
-#   읽는 값: /iac/<site>/01-network/*, /iac/<site>/02-shared/shared (백업 태그), /iac/<site>/03-compute/ec2 (eksadm),
-#            /iac/_account/00-bootstrap/kms (logs 키)
+#   - eksadm-common, ec2-eksadm : EKS 관리 서버 eksadm (routable 서브넷 Use-eksadm → Use-ec2, 서버 접근 SG, 도구 설치). 2026-12-04 03-compute에서 이동
+#   읽는 값: /iac/<site>/01-network/*, /iac/<site>/02-shared/shared (백업 태그),
+#            /iac/_account/00-bootstrap/kms (logs 키), /iac/_account/00-bootstrap/tools (eksadm 도구 버킷). 03-compute는 읽지 않음 (EC2 없이 EKS만 가능)
 #   결과는 /iac/<site>/04-eks/cluster (05-eks-node가 읽음)
 #   클러스터 설정은 tfvars eks_cluster 또는 src/cluster.csv (cluster_csv.tf)
 ############################################################
@@ -13,6 +14,9 @@
 locals {
   network_bundles = ["base", "subnets", "routing", "endpoints", "dns"]
   enabled         = local.eks_cluster != null
+  # eksadm: 켜져 있고(eksadm_wanted) 필수값(ami, project_access)·서브넷(eksadm-common errors)이 있을 때만 만듦. 빠졌으면 output eksadm이 이유를 보여 주며 막음
+  eksadm_wanted = local.enabled && var.eksadm.enabled
+  eksadm_on     = local.eksadm_wanted && var.eksadm.ami != null && var.eksadm.project_access != null && length(local.eksadm_errors) == 0
 }
 
 data "aws_partition" "current" {}
@@ -33,9 +37,11 @@ data "aws_ssm_parameter" "shared" {
   name  = "/iac/${var.site}/02-shared/shared"
 }
 
-data "aws_ssm_parameter" "compute" {
-  count = local.enabled ? 1 : 0
-  name  = "/iac/${var.site}/03-compute/ec2"
+# 00-bootstrap 도구 버킷 (eksadm이 kubectl, helm 등을 받음). eksadm을 만들 때만 읽음
+#   없으면 ParameterNotFound로 plan 실패 → 00-bootstrap create_tools_bucket = true로 apply
+data "aws_ssm_parameter" "bootstrap_tools" {
+  count = local.eksadm_on ? 1 : 0
+  name  = "/iac/_account/00-bootstrap/tools"
 }
 
 data "aws_ssm_parameter" "bootstrap_kms" {
@@ -46,10 +52,8 @@ data "aws_ssm_parameter" "bootstrap_kms" {
 locals {
   network         = { for k, p in data.aws_ssm_parameter.network : k => jsondecode(p.insecure_value) }
   shared          = try(jsondecode(data.aws_ssm_parameter.shared[0].insecure_value), {})
-  compute         = try(jsondecode(data.aws_ssm_parameter.compute[0].insecure_value), {})
   bootstrap_kms   = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms[0].insecure_value), {})
   logs_kms_key    = try(local.bootstrap_kms.key_arns.logs, null)
-  eksadm          = try(local.compute.eksadm, null)
   backup_tag_keys = try(local.shared.backup_tag_keys, {})
   backup_tags     = local.enabled ? { for p in local.eks_cluster.backup_plans : lookup(local.backup_tag_keys, p, "Backup-${p}") => "true" } : {}
 
@@ -60,6 +64,59 @@ locals {
     "kube-proxy"             = { version = try(local.eks_cluster.kube_proxy_version, null), role = null, sa = null }
     "eks-pod-identity-agent" = { version = try(local.eks_cluster.pod_identity_agent_version, null), role = null, sa = null }
   }
+}
+
+############################################################
+# EKS 관리 서버 (eksadm): 클러스터와 함께 만듦. 클러스터 SG·관리자 등록이 이 서버 SG·역할을 씀
+############################################################
+module "eksadm_common" {
+  source = "../deployment/eksadm-common"
+  count  = local.eksadm_wanted ? 1 : 0
+
+  network          = local.network
+  ssh_port         = var.ssh_port
+  operation        = var.operation_mode == "enable"
+  logs_kms_key_arn = local.logs_kms_key
+  common_tags      = var.common_tags
+}
+
+module "ec2_eksadm" {
+  source = "../deployment/ec2-eksadm"
+  count  = local.eksadm_on ? 1 : 0
+
+  protect_volumes = local.protect.ec2_volumes
+
+  common              = module.eksadm_common[0].contract
+  ami                 = var.eksadm.ami
+  instance_type       = var.eksadm.instance_type
+  root_volume_size    = var.eksadm.root_volume_size
+  backup_plans        = var.eksadm.backup_plans
+  key_pair_name       = var.eksadm.key_pair_name
+  project_access      = var.eksadm.project_access
+  ebs_volumes         = var.eksadm.ebs_volumes
+  weekend_stop_enable = false # 주말 중지는 서비스용 EC2만 (03-compute)
+
+  tools_bucket      = jsondecode(data.aws_ssm_parameter.bootstrap_tools[0].insecure_value).bucket
+  tools_kms_key_arn = try(local.bootstrap_kms.key_arns.s3, null) # 도구 버킷 키 (00-bootstrap s3 키, 중앙 키 포함)
+  tools             = var.eksadm.tools
+  docker_data_root  = var.eksadm.docker_data_root
+  packages          = var.eksadm.packages
+
+  common_tags = var.common_tags
+}
+
+locals {
+  eksadm_errors = try(module.eksadm_common[0].errors, [])
+}
+
+locals {
+  # 같은 state에서 만들므로 ID·ARN은 apply 전까지 모름 → 켜짐 여부(eksadm_on)로만 분기
+  eksadm = local.eksadm_on ? {
+    instance_id = module.ec2_eksadm[0].instance_id
+    role_arn    = module.ec2_eksadm[0].role_arn
+    sg_id       = module.ec2_eksadm[0].sg_id
+  } : null
+  eksadm_role_name = "${try(local.network.base.name_prefix, "-")}-role-eksadm-01"
 }
 
 module "eks_common" {
@@ -104,13 +161,15 @@ locals {
   # 컨트롤 플레인 서브넷이 AZ마다 있어야 클러스터를 만듦. 없으면 만들지 않고 output control_plane_check가 이유를 보여 주며 막음
   cluster_ready = local.enabled && length(try(module.eks_common[0].cp_missing_azs, ["x"])) == 0
 
-  cluster_admins = local.enabled ? {
-    for arn in distinct(compact(concat(
-      [data.aws_iam_session_context.current.issuer_arn],
-      [try(local.eksadm.role_arn, null)],
-      local.eks_cluster.admin_role_arns,
-    ))) : substr(sha1(arn), 0, 8) => arn
-  } : {}
+  # 관리자: Terraform 실행 역할 + admin_role_arns (키 = ARN 해시) + eksadm (키 eksadm: ARN을 apply 전까지 모름)
+  #   eksadm 역할이 실행 역할·admin_role_arns에도 있으면(eksadm에서 04-eks를 돌린 경우 등) 한 번만 등록
+  cluster_admins = local.enabled ? merge(
+    {
+      for arn in distinct(compact(concat([data.aws_iam_session_context.current.issuer_arn], local.eks_cluster.admin_role_arns))) :
+      substr(sha1(arn), 0, 8) => arn if !(local.eksadm_on && endswith(arn, "/${local.eksadm_role_name}"))
+    },
+    local.eksadm_on ? { eksadm = local.eksadm.role_arn } : {},
+  ) : {}
 
   base_addon_inputs = !local.enabled ? {} : {
     for n, a in local.base_addons : n => {

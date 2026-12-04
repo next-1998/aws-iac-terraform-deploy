@@ -5,9 +5,9 @@
 #      app 아웃바운드: VPC 대역 전체 (EKS API private endpoint, VPC endpoint), S3/DynamoDB gateway endpoint(443, 도구 버킷)
 #      인바운드 기본 규칙 없음 (관리 서버는 서비스 포트가 없음)
 #   2) 사이트 규칙 (src/sg_rules.csv): 고객사와 협의한 추가 규칙
-#      CSV의 sg 열: app (서버 SG). 대상 sg:common 은 ec2-common 공통 SG
-#   서버 접근(SSH 등)은 ec2-common의 공통 SG와 이 폴더의 접근자 SG(access_sg.tf)가 담당합니다.
-#   EKS API(443) 허용은 04-eks가 클러스터 SG에 이 SG를 출발지로 넣습니다 (03-compute contract sg_ids의 eksadm.app).
+#      CSV의 sg 열: app (서버 SG). 대상 sg:common 은 서버 접근 SG (eksadm-common)
+#   서버 접근(SSH 등)은 eksadm-common의 서버 접근 SG와 이 폴더의 접근자 SG(access_sg.tf)가 담당합니다.
+#   EKS API(443) 허용은 04-eks(eks-common)가 클러스터 SG에 이 SG를 출발지로 넣습니다 (같은 state).
 ############################################################
 
 data "aws_region" "current" {}
@@ -85,10 +85,10 @@ module "sg_rules_csv" {
 
   csv    = local.sg_rules_csv
   sg_ids = local.sg_ids
-  # sg:<이름>으로 참조할 수 있는 다른 SG: 공통 SG + 같은 단계 다른 용도 SG(<용도>.<sg>, 03-compute가 넘김)
+  # sg:<이름>으로 참조할 수 있는 다른 SG: 서버 접근 SG(common) + peer_sg_ids (04-eks는 넘기지 않음)
   source_sg_ids   = merge(var.peer_sg_ids, { common = var.common.common_sg_id })
   prefix_list_ids = local.routing.prefix_list_ids
-  port_aliases    = { ssh = try(var.common.ssh_port, 22) } # CSV 포트 칸의 ssh = 03-compute ssh_port
+  port_aliases    = { ssh = try(var.common.ssh_port, 22) } # CSV 포트 칸의 ssh = ssh_port
 }
 
 module "sg_ingress" {

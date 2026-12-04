@@ -54,7 +54,7 @@ output "volume_mount" {
 }
 
 output "sg_ids" {
-  description = "이 용도에서 만든 SG (sg_rules.csv의 sg 이름 → ID: app). 03-compute가 다른 용도에 <용도>.<이름>으로 넘김, 04-eks는 eksadm.app을 EKS API 443 출발지로 씀"
+  description = "이 용도에서 만든 SG (sg_rules.csv의 sg 이름 → ID: app). 04-eks가 app을 EKS API 443 출발지로 씀"
   value       = local.sg_ids
 }
 

@@ -1,7 +1,7 @@
 ############################################################
 # 클러스터 추가 SG <np>-sg-eks<키>-01 (컨트롤 플레인 ENI에 붙음)
 #   EKS가 만드는 클러스터 SG(컨트롤 플레인 ↔ 노드 전체 허용)는 따로 있고, 노드 launch template에도 붙임 (eks-nodegroup)
-#   1) 기본 규칙: API 443 ← EKS 관리 서버(03-compute eksadm) SG
+#   1) 기본 규칙: API 443 ← EKS 관리 서버(04-eks eksadm) SG
 #   2) 사이트 규칙: src/sg_rules.csv (sg 열: cluster). 예: 사내 배포 도구 → API 443
 ############################################################
 module "sg" {
@@ -23,8 +23,10 @@ locals {
   sg_rules_csv_file = "${path.module}/src/sg_rules.csv"
   sg_rules_csv      = var.sg_rules_csv != null ? var.sg_rules_csv : (fileexists(local.sg_rules_csv_file) ? file(local.sg_rules_csv_file) : "")
 
+  # 04-eks가 같은 state에서 eksadm을 만들므로 SG ID는 apply 전까지 모름 → 객체가 있는지(var.eksadm != null)로 분기
+  eksadm_on    = var.eksadm != null
   eksadm_sg_id = try(var.eksadm.sg_id, null)
-  base_ingress = local.eksadm_sg_id == null ? {} : {
+  base_ingress = !local.eksadm_on ? {} : {
     "base|cluster|eksadm" = {
       security_group_id            = module.sg.securitygroup_id
       ip_protocol                  = "tcp"
@@ -34,7 +36,7 @@ locals {
       description                  = "Kubernetes API from EKS admin server"
     }
   }
-  base_signatures = local.eksadm_sg_id == null ? [] : ["cluster|ingress|tcp|443|443|sg:eksadm"] # CSV의 sg:eksadm과 같은 서명
+  base_signatures = !local.eksadm_on ? [] : ["cluster|ingress|tcp|443|443|sg:eksadm"] # CSV의 sg:eksadm과 같은 서명
   base_weights    = { "cluster|ingress" = length(local.base_ingress) }
 }
 
@@ -48,7 +50,7 @@ module "sg_rules_csv" {
 
   csv             = local.sg_rules_csv
   sg_ids          = local.sg_ids
-  source_sg_ids   = local.eksadm_sg_id == null ? {} : { eksadm = local.eksadm_sg_id }
+  source_sg_ids   = !local.eksadm_on ? {} : { eksadm = local.eksadm_sg_id }
   prefix_list_ids = local.routing.prefix_list_ids
 }
 

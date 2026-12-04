@@ -49,7 +49,7 @@ variable "network_flow_monitor" {
 }
 
 variable "kubeconfig" {
-  description = "EKS 관리 서버(eksadm)에 kubeconfig를 만들지 (03-compute eksadm이 있을 때)"
+  description = "EKS 관리 서버(eksadm)에 kubeconfig를 만들지 (04-eks eksadm이 있을 때)"
   type        = bool
   default     = true
 }

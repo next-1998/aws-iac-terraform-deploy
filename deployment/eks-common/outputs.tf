@@ -38,3 +38,8 @@ output "cp_missing_azs" {
   description = "컨트롤 플레인 서브넷이 없는 AZ (태그 Use-eks-<control_plane_node_group> 서브넷도, 내부 대역도 없음)"
   value       = local.cp_missing_azs
 }
+
+output "sg_base_rules" {
+  description = "코드에 있는 클러스터 SG 기본 규칙 (<sg>|<방향>|<프로토콜>|<from>|<to>|<대상>). eksadm이 있으면 API 443 ← eksadm"
+  value       = local.base_signatures
+}

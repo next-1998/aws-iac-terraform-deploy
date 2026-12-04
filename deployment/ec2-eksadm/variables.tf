@@ -2,7 +2,7 @@
 # 공통
 ############################################################
 variable "common" {
-  description = "ec2-common의 contract 출력 (서브넷, 공통 SG, network-base 정보 포함)"
+  description = "eksadm-common의 contract 출력 (서브넷, 서버 접근 SG, network-base 정보 포함. ec2-common contract와 같은 모양)"
   type        = any
 }
 
@@ -190,8 +190,8 @@ variable "protect_volumes" {
 
 variable "peer_sg_ids" {
   description = <<-EOF2
-    같은 단계(03-compute)의 다른 용도 SG (이름 → ID). sg_rules.csv에서 sg:<용도>.<sg>로 참조 (예: sg:webide.app, sg:was.alb)
-    03-compute가 넘겨 줌. ID는 apply 전까지 몰라도 됨 (이름으로 참조하므로 처음 배포에도 한 번에 적용)
+    다른 SG (이름 → ID). sg_rules.csv에서 sg:<이름>으로 참조. 04-eks는 넘기지 않음 (빈 값)
+    ID는 apply 전까지 몰라도 됨 (이름으로 참조하므로 처음 배포에도 한 번에 적용)
   EOF2
   type        = map(string)
   default     = {}
@@ -241,7 +241,7 @@ variable "key_pair_name" {
 }
 
 variable "project_access" {
-  description = "프로젝트 수행자 접근자 목록(project_adm, project_dev)을 이 서버 접근자 SG에 붙일지 (협의값, 03-compute에서 필수)"
+  description = "프로젝트 수행자 접근자 목록(project_adm, project_dev)을 이 서버 접근자 SG에 붙일지 (협의값, 04-eks에서 필수)"
   type        = bool
   default     = false
 }
@@ -256,7 +256,7 @@ variable "project_access" {
 #     awscli  → awscli.zip (AWS CLI v2 설치 zip 그대로)
 ############################################################
 variable "tools_bucket" {
-  description = "도구 버킷 이름 (00-bootstrap /iac/_account/00-bootstrap/tools). 03-compute가 넘겨 줌"
+  description = "도구 버킷 이름 (00-bootstrap /iac/_account/00-bootstrap/tools). 04-eks가 넘겨 줌"
   type        = string
 }
 

@@ -1,6 +1,6 @@
 ############################################################
 # 접근자 SG <접두어>-sg-<용도>acc-01 (서비스 SG와 따로, 서버·자동 확장 서버에 함께 붙임)
-#   01-network 접근자 목록(access_lists: admin, developer, project_adm, project_dev)을 SSH 포트(03-compute ssh_port)로 허용
+#   01-network 접근자 목록(access_lists: admin, developer, project_adm, project_dev)을 SSH 포트(ssh_port)로 허용
 #   prefix list는 IP가 0개여도 max_entries만큼 SG 한도(60)를 쓰므로, 서비스 SG(Access-* 대역·CSV 규칙)와 한도를 나눠 씀
 #   IP는 01-network prefix_lists.csv에서만 고침. 운영 모드면 operation = false 목록(project_*)은 common이 빼서 규칙이 지워짐
 ############################################################

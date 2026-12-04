@@ -3,17 +3,10 @@
 #   EC2 유형 전체를 만듭니다 (state 하나).
 #   - ec2-common : EC2 서브넷, 라우트, 공통 SG, 주말 중지 (1차 조합)
 #   - ec2-was, ec2-webide : 서버, 개별 SG, IAM, ALB (2차 조합, 용도별)
-#   - ec2-eksadm          : EKS 관리 서버 (bastion 역할 겸함. kubectl, helm, k9s, docker, awscli, git. ALB·자동 확장 없음, 기본 꺼짐)
+#   EKS 관리 서버(eksadm)는 04-eks가 만듦 (2026-12-04 이동: EC2 없이 EKS만 만들 수 있게)
 #   읽는 값: /iac/<site>/01-network/*, /iac/<site>/02-shared/shared (인증서)
-#   결과는 /iac/<site>/03-compute/ec2 에 남깁니다 (04-eks가 읽음).
+#   결과는 /iac/<site>/03-compute/ec2 에 남깁니다 (다음 단계가 읽음).
 ############################################################
-
-# 00-bootstrap 도구 버킷 (EKS 관리 서버가 kubectl, helm을 받음). 관리 서버를 켤 때만 읽음
-#   없으면 ParameterNotFound로 plan 실패 → 00-bootstrap create_tools_bucket = true로 apply
-data "aws_ssm_parameter" "bootstrap_tools" {
-  count = var.eksadm.enabled ? 1 : 0
-  name  = "/iac/_account/00-bootstrap/tools"
-}
 
 locals {
   network_bundles = ["base", "subnets", "routing", "endpoints", "dns"]
@@ -48,11 +41,11 @@ locals {
 
   # 02-shared에 실제로 있는 백업 플랜 (backup_plans 입력 검사용). 백업을 끈 사이트는 빈 목록
   backup_plans_known   = keys(try(local.shared.backup_tag_keys, {}))
-  backup_plans_unknown = distinct([for p in flatten([for s in [var.was, var.webide, var.eksadm] : s.enabled ? s.backup_plans : []]) : p if !contains(local.backup_plans_known, p)])
+  backup_plans_unknown = distinct([for p in flatten([for s in [var.was, var.webide] : s.enabled ? s.backup_plans : []]) : p if !contains(local.backup_plans_known, p)])
 
   # EBS 자동 증설 대상이 하나라도 있는지 (켜진 용도만)
   ebs_auto_grow = anytrue([
-    for p in [var.was, var.webide, var.eksadm] : p.enabled && (p.root_auto_grow != null || anytrue([for v in p.ebs_volumes : v.auto_grow != null]))
+    for p in [var.was, var.webide] : p.enabled && (p.root_auto_grow != null || anytrue([for v in p.ebs_volumes : v.auto_grow != null]))
   ])
 
   # ALB 접근·연결 로그 버킷 이름 (로그는 항상 구성: 끄는 옵션 없음)
@@ -105,7 +98,6 @@ locals {
   purpose_sg_ids = merge(
     var.was.enabled ? { for k, v in module.ec2_was[0].sg_ids : "was.${k}" => v } : {},
     var.webide.enabled ? { for k, v in module.ec2_webide[0].sg_ids : "webide.${k}" => v } : {},
-    var.eksadm.enabled ? { for k, v in module.ec2_eksadm[0].sg_ids : "eksadm.${k}" => v } : {},
   )
 }
 
@@ -175,44 +167,15 @@ module "ec2_webide" {
   common_tags = var.common_tags
 }
 
-# eksadm (ALB·자동 확장 없음). 운영 도구는 00-bootstrap 도구 버킷에서 설치
-module "ec2_eksadm" {
-  source = "../deployment/ec2-eksadm"
-  count  = var.eksadm.enabled ? 1 : 0
-
-  protect_volumes = local.protect.ec2_volumes
-
-  common              = module.ec2_common.contract
-  ami                 = var.eksadm.ami
-  instance_type       = var.eksadm.instance_type
-  root_volume_size    = var.eksadm.root_volume_size
-  root_auto_grow      = var.eksadm.root_auto_grow
-  backup_plans        = var.eksadm.backup_plans
-  key_pair_name       = var.eksadm.key_pair_name
-  project_access      = coalesce(var.eksadm.project_access, false) # 비우면 루트 검사(project_access_check)가 막음
-  ebs_volumes         = var.eksadm.ebs_volumes
-  weekend_stop_enable = var.eksadm.weekend_stop_enable
-
-  tools_bucket      = jsondecode(data.aws_ssm_parameter.bootstrap_tools[0].insecure_value).bucket
-  tools_kms_key_arn = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms.insecure_value).key_arns.s3, null) # 도구 버킷 키 (00-bootstrap s3 키, 중앙 키 포함)
-  tools             = var.eksadm.tools
-  docker_data_root  = var.eksadm.docker_data_root
-  packages          = var.eksadm.packages
-
-  peer_sg_ids = { for k, v in local.purpose_sg_ids : k => v if !startswith(k, "eksadm.") }
-
-  common_tags = var.common_tags
-}
-
 ############################################################
-# 다음 단계(04-eks)로 넘길 값 (/iac/<site>/03-compute/ec2)
-#   EKS API는 EC2에서만 접근을 허용하므로 EC2 SG 목록을 남깁니다.
+# 다음 단계로 넘길 값 (/iac/<site>/03-compute/ec2)
+#   이 단계 SG 이름표와 서버 SG (다음 단계가 접근 허용에 씀)
 ############################################################
 module "contract" {
   source = "../../aws-iac-terraform-module/module/management/aws-ssm-parameter-workload"
 
   path_prefix = "/iac/${var.site}/03-compute"
-  description = "03-compute 묶음 (04-eks가 읽음)"
+  description = "03-compute 묶음"
   parameters = {
     ec2 = {
       common_sg_id = module.ec2_common.common_sg_id
@@ -221,14 +184,7 @@ module "contract" {
       app_sg_ids = merge(
         var.was.enabled ? { ec2_was = module.ec2_was[0].sg_id } : {},
         var.webide.enabled ? { ec2_webide = module.ec2_webide[0].sg_id } : {},
-        var.eksadm.enabled ? { ec2_eksadm = module.ec2_eksadm[0].sg_id } : {},
       )
-      # EKS 관리 서버 (04-eks: SG → EKS API 443 허용, 역할 → 클러스터 관리자 access entry. 05-eks-node: 서버 → kubeconfig 설정). 꺼져 있으면 null
-      eksadm = var.eksadm.enabled ? {
-        instance_id = module.ec2_eksadm[0].instance_id
-        role_arn    = module.ec2_eksadm[0].role_arn
-        sg_id       = module.ec2_eksadm[0].sg_id
-      } : null
     }
   }
 

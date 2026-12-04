@@ -75,8 +75,17 @@ override_data {
   values = { insecure_value = "{\"zone_name\":\"simple.internal\",\"private_zone_id\":\"Z123\",\"public_zone_id\":null,\"parent_zone_id\":null}" }
 }
 override_data {
-  target = data.aws_ssm_parameter.compute[0]
-  values = { insecure_value = "{\"eksadm\":{\"instance_id\":\"i-eksadm\",\"role_arn\":\"arn:aws:iam::111111111111:role/hw-iac-dev-an2-role-eksadm-01\",\"sg_id\":\"sg-eksadm\"}}" }
+  target = data.aws_ssm_parameter.bootstrap_tools[0]
+  values = { insecure_value = "{\"bucket\":\"hw-iac-dev-an2-s3-tools-01\",\"bucket_arn\":\"arn:aws:s3:::hw-iac-dev-an2-s3-tools-01\"}" }
+}
+# EKS 관리 서버 서브넷: 01-network가 태그 Use-eksadm을 붙인 routable 서브넷 (AZ마다 하나)
+override_data {
+  target = module.eksadm_common[0].module.subnet_eksadm.data.aws_subnets.use["ap-northeast-2a"]
+  values = { ids = ["subnet-adm-a"] }
+}
+override_data {
+  target = module.eksadm_common[0].module.subnet_eksadm.data.aws_subnets.use["ap-northeast-2b"]
+  values = { ids = ["subnet-adm-b"] }
 }
 override_data {
   target = data.aws_ssm_parameter.bootstrap_kms[0]
@@ -190,9 +199,132 @@ run "reject_no_internal_and_no_tagged" {
 
 run "reject_missing_endpoints" {
   command = plan
+  variables {
+    eksadm = { enabled = false } # EKS endpoint 검사만 (eksadm도 logs·monitoring endpoint를 따로 검사)
+  }
   override_data {
     target = data.aws_ssm_parameter.network["endpoints"]
     values = { insecure_value = "{\"ids\":{},\"gateway\":{\"s3\":\"vpce-s3\"},\"interface\":[\"ssm\",\"logs\"],\"vpce_sg_id\":\"sg-vpce\"}" }
   }
-  expect_failures = [output.endpoint_check]
+  expect_failures = [output.endpoint_check, check.eksadm]
+}
+
+############################################################
+# EKS 관리 서버 (eksadm): 클러스터와 함께 생성 (03-compute 없이)
+############################################################
+run "eksadm_with_cluster" {
+  # 태그 Use-eksadm 서브넷에 서버, 도구 설치, 클러스터 SG에 eksadm SG → 443, 관리자 키 eksadm
+  command = plan
+  assert {
+    condition = (
+      length(module.ec2_eksadm) == 1 && module.eksadm_common[0].contract.subnet_use == "eksadm" &&
+      module.eksadm_common[0].contract.subnet_ids["ap-northeast-2a"] == "subnet-adm-a" && module.eksadm_common[0].contract.subnet_ids["ap-northeast-2b"] == "subnet-adm-b"
+    )
+    error_message = "eksadm 서브넷: ${jsonencode(module.eksadm_common[0].contract.subnet_ids)}"
+  }
+  assert {
+    condition     = keys(module.ec2_eksadm[0].tools.associations) == ["hw-iac-dev-an2-ssa-eksadmtools-01"] && module.ec2_eksadm[0].tools.versions.kubectl == "1.37.3"
+    error_message = "도구: ${jsonencode(module.ec2_eksadm[0].tools)}"
+  }
+  assert {
+    # 데이터 디스크 /data (terraform.tfvars): 볼륨 + SSM 마운트, docker 데이터는 /data/docker
+    condition     = keys(module.ec2_eksadm[0].data_volumes) == ["/dev/sdf"] && module.ec2_eksadm[0].data_volumes["/dev/sdf"].mount_point == "/data" && length(module.ec2_eksadm[0].volume_mount) == 1
+    error_message = "데이터 디스크: ${jsonencode(module.ec2_eksadm[0].data_volumes)} / 마운트 ${jsonencode(module.ec2_eksadm[0].volume_mount)}"
+  }
+  assert {
+    condition     = contains(keys(local.cluster_admins), "eksadm") && length(local.cluster_admins) == 2
+    error_message = "관리자: ${jsonencode(keys(local.cluster_admins))}"
+  }
+  assert {
+    condition     = contains(module.eks_common[0].sg_base_rules, "cluster|ingress|tcp|443|443|sg:eksadm")
+    error_message = "클러스터 SG 기본 규칙: ${jsonencode(module.eks_common[0].sg_base_rules)}"
+  }
+}
+
+run "eksadm_falls_back_to_ec2_subnet" {
+  # Use-eksadm 서브넷이 없으면 Use-ec2 서브넷 (routable EC2 서브넷)
+  command = plan
+  override_data {
+    target = module.eksadm_common[0].module.subnet_eksadm.data.aws_subnets.use["ap-northeast-2a"]
+    values = { ids = [] }
+  }
+  override_data {
+    target = module.eksadm_common[0].module.subnet_eksadm.data.aws_subnets.use["ap-northeast-2b"]
+    values = { ids = [] }
+  }
+  override_data {
+    target = module.eksadm_common[0].module.subnet_ec2.data.aws_subnets.use["ap-northeast-2a"]
+    values = { ids = ["subnet-ec2-a"] }
+  }
+  override_data {
+    target = module.eksadm_common[0].module.subnet_ec2.data.aws_subnets.use["ap-northeast-2b"]
+    values = { ids = ["subnet-ec2-b"] }
+  }
+  assert {
+    condition     = module.eksadm_common[0].contract.subnet_use == "ec2" && module.eksadm_common[0].contract.subnet_ids["ap-northeast-2a"] == "subnet-ec2-a"
+    error_message = "eksadm 서브넷: ${jsonencode(module.eksadm_common[0].contract)}"
+  }
+}
+
+run "reject_eksadm_without_subnet" {
+  # routable 태그 서브넷(Use-eksadm, Use-ec2)이 없으면 서버를 만들지 않고 plan에서 막음
+  command = plan
+  override_data {
+    target = module.eksadm_common[0].module.subnet_eksadm.data.aws_subnets.use["ap-northeast-2a"]
+    values = { ids = [] }
+  }
+  override_data {
+    target = module.eksadm_common[0].module.subnet_eksadm.data.aws_subnets.use["ap-northeast-2b"]
+    values = { ids = [] }
+  }
+  expect_failures = [output.eksadm]
+}
+
+run "eksadm_disabled" {
+  # 끄면 서버·도구 버킷 조회·443 허용·관리자 등록 모두 없음 (경고만)
+  command = plan
+  variables {
+    eksadm = { enabled = false }
+  }
+  assert {
+    condition = (
+      length(module.eksadm_common) == 0 && length(module.ec2_eksadm) == 0 && length(data.aws_ssm_parameter.bootstrap_tools) == 0 &&
+      !contains(keys(local.cluster_admins), "eksadm") && !contains(module.eks_common[0].sg_base_rules, "cluster|ingress|tcp|443|443|sg:eksadm")
+    )
+    error_message = "eksadm 꺼짐: 관리자 ${jsonencode(keys(local.cluster_admins))}"
+  }
+  expect_failures = [check.eksadm] # 경고 (접속 경로를 사이트가 따로 마련)
+}
+
+run "eksadm_role_registered_once" {
+  # eksadm에서 04-eks를 돌리면 실행 역할 = eksadm 역할 → 관리자 등록은 키 eksadm 하나만
+  command = plan
+  override_data {
+    target = data.aws_iam_session_context.current
+    values = { issuer_arn = "arn:aws:iam::111111111111:role/hw-iac-dev-an2-role-eksadm-01" }
+  }
+  assert {
+    condition     = length(local.cluster_admins) == 1 && contains(keys(local.cluster_admins), "eksadm")
+    error_message = "관리자: ${jsonencode(local.cluster_admins)}"
+  }
+}
+
+run "reject_eksadm_without_project_access" {
+  command = plan
+  variables {
+    eksadm = { ami = "ami-0123456789abcdef0" }
+  }
+  expect_failures = [output.eksadm]
+}
+
+run "reject_unknown_tool" {
+  command = plan
+  variables {
+    eksadm = {
+      ami            = "ami-0123456789abcdef0"
+      project_access = false
+      tools          = { eksctl = { version = "0.200.0", sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } }
+    }
+  }
+  expect_failures = [var.eksadm]
 }

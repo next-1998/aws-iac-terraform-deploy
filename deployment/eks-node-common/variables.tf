@@ -25,7 +25,7 @@ variable "node_groups" {
 }
 
 variable "eksadm" {
-  description = "03-compute contract의 EKS 관리 서버 { instance_id, role_arn, sg_id }. 없으면 null (eks-addons kubeconfig)"
+  description = "04-eks 계약의 EKS 관리 서버 { instance_id, role_arn, sg_id }. 없으면 null (eks-addons kubeconfig)"
   type        = any
   default     = null
 }

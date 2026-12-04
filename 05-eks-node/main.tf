@@ -5,7 +5,7 @@
 #   - eks-pod-roles   : addon Pod Identity 역할
 #   - eks-nodegroup   : 노드그룹마다 노드 역할·SG·launch template·노드그룹 (라벨 iac/role, 관리 노드 taint: placement.tf)
 #   - eks-addons      : 나머지 addon, Network Flow Monitor, EKS 관리 서버 kubeconfig
-#   읽는 값: /iac/<site>/04-eks/cluster, /iac/<site>/01-network/*, /iac/<site>/03-compute/ec2 (eksadm kubeconfig),
+#   읽는 값: /iac/<site>/04-eks/cluster (eksadm 포함), /iac/<site>/01-network/*,
 #            /iac/<site>/03-opensearch/opensearch (eks_logs_to_opensearch), /iac/_account/00-bootstrap/kms (logs, ebs 키)
 #   결과는 /iac/<site>/05-eks-node/nodes (06-eks-pod가 읽음)
 #   노드그룹은 tfvars eks_node_groups 또는 src/node_groups.csv, addon은 src/addons.csv
@@ -30,11 +30,6 @@ data "aws_ssm_parameter" "cluster" {
   name  = "/iac/${var.site}/04-eks/cluster"
 }
 
-data "aws_ssm_parameter" "compute" {
-  count = local.enabled ? 1 : 0
-  name  = "/iac/${var.site}/03-compute/ec2"
-}
-
 data "aws_ssm_parameter" "bootstrap_kms" {
   count = local.enabled ? 1 : 0
   name  = "/iac/_account/00-bootstrap/kms"
@@ -49,11 +44,10 @@ data "aws_ssm_parameter" "opensearch" {
 locals {
   network       = { for k, p in data.aws_ssm_parameter.network : k => jsondecode(p.insecure_value) }
   cluster       = try(jsondecode(data.aws_ssm_parameter.cluster[0].insecure_value), null)
-  compute       = try(jsondecode(data.aws_ssm_parameter.compute[0].insecure_value), {})
   bootstrap_kms = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms[0].insecure_value), {})
   logs_kms_key  = try(local.bootstrap_kms.key_arns.logs, null)
   ebs_kms_key   = try(local.bootstrap_kms.key_arns.ebs, null)
-  eksadm        = try(local.compute.eksadm, null)
+  eksadm        = try(local.cluster.eksadm, null) # 04-eks가 클러스터와 함께 만든 EKS 관리 서버
   opensearch    = try(jsondecode(data.aws_ssm_parameter.opensearch[0].insecure_value), null)
   # OpenSearch 전송: 켜고, fluent-bit addon이 있고, 03-opensearch 값이 있을 때
   os_enabled = local.enabled && var.eks_logs_to_opensearch && contains(keys(local.addons_enabled), "fluent-bit") && local.opensearch != null
