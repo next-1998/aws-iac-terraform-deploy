@@ -45,17 +45,34 @@ bash tests/nested_checks.sh
 
 ## 작업 현황
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
+- **2026-12-04 (실계정 검증: eksadm 04-eks 이동 · ec2-ops 02-shared · 06/07 접속 골격, 완료 · 정리 완료)**
+  - 테스트 계정에 `8da46c4`로 **03-compute 없이** 00 → 01 → 02 → 03-opensearch → 04-eks → 05-eks-node → 06 → 07 apply 성공 (02-shared 36, 04-eks 70, 05-eks-node 51, 06·07 꺼짐 0). repo 코드 수정 없음
+  - 02-shared ec2-ops: Lambda 2개 vpce 서브넷 + 공용 SG `sg-ec2ops-01`, 주말 중지 스케줄 DISABLED(`schedule_enabled=false`), 증설 retry 스케줄 ENABLED. `vpce_reserved_ips = 2`(OpenSearch 1 + Lambda 1)로 통과
+  - eksadm(04-eks): `Use-eksadm` 서브넷이 없어 **`Use-ec2` 대체 경로**로 생성. 도구 6개 버전 일치, sshd 2222, `/data` 마운트·fstab, docker root `/data/docker`, CloudWatch Agent 동작. 태그 `WEEKEND_STOP_ENABLE`·`EBS_AUTO_GROW`, 루트·sdf 알람 → 증설 Lambda
+  - 주말 중지: dry_run 수동 호출 → eksadm 1대만 대상으로 찾음 (중지 안 함)
+  - **EBS 자동 증설 실동작**: `/data` 86%로 채움 → 약 2분 뒤 ALARM → 볼륨 10 → 20GB, xfs 확장. 이후 04-eks plan은 마운트 SSM association 1건만 변경 (`VOLUMES` 크기 10 → 20, `grow_actual` 의도대로, 볼륨은 안 건드림)
+  - 05-eks-node: 노드 3대(mgmt 2, svc 1), Pod 43개 Running, eksadm kubeconfig로 kubectl 정상
+  - 06-eks-pod 켠 상태: terraform·provider를 eksadm에 **임시 복사**해 `eks_pod_enabled=true` plan → 계약 읽기, `aws eks get-token` 접속, `server_version` 조회, placement 정상. eksadm 역할로 state 버킷·Parameter Store 읽기 문제없음 (07은 같은 공용 코드라 생략)
+  - ⚠️ eksadm `/tmp`는 tmpfs(작음) → terraform 작업은 `/data`에서. "eksadm terraform 설치(2번)" 정할 때 같이 볼 것
+  - 서버 변경 (repo 아님): 시험 tfvars 새 구조로 이동 (원본 `~/tfvars-bak/20261204-ec2ops/`), 06·07 `backend.hcl`·`test.tfvars` 추가, `~/tools-prepare.sh`가 `04-eks/test.tfvars`를 읽게 수정, 새 `~/deploy-ec2ops.sh`, `~/destroy-all.sh`에 07·06 추가
+  - 정리 (2026-12-05 완료): `~/destroy-all.sh` 07 → 00 역순 destroy 성공 (07·06: 0, 05: 51, 04: 70, 03-opensearch: 9, 03-compute: 0, 02: 36, 01: 59, 00: 46). AMI·스냅샷·백업 0, VPC·EKS·EC2·Lambda·AOSS·Parameter·볼륨·로그 그룹 0 확인. **test-iac 서버 중지함**
+  - **06·07 방향 (사용자 결정, 2026-12-04, 문서·코드 반영 전)**
+    - 06-eks-pod: 관리용 구성요소를 **모두 제공하되 전부 선택형**. 후보: AWS LB Controller + ALB IngressClass, Istio(istiod mgmt / gateway svc), 기본 StorageClass(gp3·ebs 키) + EFS StorageClass, PriorityClass·namespace 기본값(Pod Security), Kyverno(규칙 강제), KEDA, External Secrets, Prometheus(AMP)+Grafana. Argo CD는 보류 (CI/CD 설계 때. AWS 관리형 EKS Capability for Argo CD 우선 검토: Identity Center 필수, 시간당 과금, 사설 Git 접근·서울 리전·Terraform 리소스 확인 필요)
+    - **노드 확장: Cluster Autoscaler / Karpenter 둘 다 제공, 택1** (기본 없음). 제안: mgmt는 managed 노드그룹 고정, Karpenter는 svc 노드만 (NodePool·EC2NodeClass에 05 칸·라벨·taint·AMI 규칙 반영, SQS·EventBridge·노드 역할·access entry 필요)
+    - **07-eks-app: 이미지 앱만** (CI/CD 없이 이미지로 바로 올리는 앱). 입력 `src/apps.csv`/tfvars (이름, namespace, 이미지(태그 필수), replicas, 포트, 리소스, ingress, HPA, PVC, env/Secret 참조) → namespace, Deployment, Service, Ingress, HPA, PDB, Pod Identity. 한 앱은 07 또는 CI/CD 한쪽만 관리
+    - **이미지 반입: 지금은 수동.** 제안(확정 전): ECR 경로 규칙을 pull-through cache 경로와 같게 고정(`<접두어>/ecr-public/...`, `k8s/...`, `docker-hub/...`) → 수동(skopeo copy) / pull-through cache(폐쇄망 VPC에서도 동작, 고객 협의) / 중앙 계정 복제(CI/CD 때) 어느 것이든 코드 동일. 06이 필요한 이미지 목록 output + 빠진 이미지는 plan에서 막기. Helm 차트도 ECR OCI 또는 repo .tgz 중 선택
+    - **다음 작업 제안 (사용자 확인 대기)**: ① 06·07 README 설계 반영 → ② 06 기반(StorageClass, LB Controller, IngressClass, 이미지 경로 규칙·목록) → ③ 노드 확장(CA·Karpenter) → ④ 07 이미지 앱 → ⑤ 나머지 선택형
 - **2026-12-04 (EBS 자동 증설·주말 중지 Lambda를 02-shared로 이동, 실계정 검증 전)**
   - **사용자 결정 (2번안)**: 두 Lambda를 03-compute(ec2-common)에서 **02-shared 새 조합 `deployment/ec2-ops`**로 옮김 → 서비스용 EC2(03-compute)와 eksadm(04-eks)이 같이 씀, 03-compute 없이 EKS만 만드는 사이트에서도 eksadm에 쓸 수 있음. (앞서 "eksadm은 대상 아님"으로 했던 것을 바꿈: 기본 꺼짐, 켜는 것은 선택)
   - 02-shared: 입력 `ebs_auto_grow`(enabled 기본 false, retry_schedule), `ec2_weekend_stop`(03-compute에서 이동, enabled 추가). Lambda는 **01-network VPC endpoint 서브넷**에서 실행 (02에는 EC2 서브넷이 없음), 두 Lambda 공용 SG `<np>-sg-ec2ops-01` → AZ마다 IP 1개 (vpce_reserved_ips에 +1). 01-network `subnets`·`endpoints`, Lambda를 켜면 00-bootstrap kms를 읽음. 계약 `shared.ebs_grow`(enabled, lambda_arn, tag_key, alarm_mark)·`shared.weekend_stop`. output `ec2_ops`가 endpoint·vpce 자리 검사. 테스트 12개 통과
   - 03-compute: `ec2_weekend_stop` 입력 제거, ec2-common은 `ebs_grow`(02-shared 계약)만 받음. auto_grow 볼륨이 있는데 02 Lambda가 꺼져 있으면 output `ebs_grow_check`가 막음, 주말 중지는 check 경고. 테스트 13개 통과
   - 04-eks: eksadm에 `root_auto_grow`, `ebs_volumes[].auto_grow`, `weekend_stop_enable` 다시 추가 (02-shared Lambda 사용, 기본 꺼짐). auto_grow인데 Lambda 꺼짐이면 eksadm을 만들지 않고 output `eksadm`이 막음. 테스트 17개 통과
   - 이름 변경: Lambda SG `<np>-sg-ebsgrow-01`·`<np>-sg-wkstop-01` → 공용 `<np>-sg-ec2ops-01` (Lambda·역할·스케줄 이름은 그대로). 배포된 사이트는 state 이전 필요 (지금은 테스트 계정뿐, 지운 상태)
-  - 테스트: `tests/main.tf`·`site.tftest.hcl`도 ec2-ops로 바꿈 (주말 중지 run 2개). `nested_checks.sh` 4개 통과. `tests/` 전체 1차 실행: 32 통과 후 `reject_closed_network_without_cloudwatch_endpoints` 실패 (ec2-common에 aws 직접 사용이 없어져 모듈 루트 테스트에 mock provider가 안 붙음) → `deployment/ec2-common/versions.tf`(required_providers aws) 추가로 해결, 그 run 단독 통과 확인. 재실행 결과 **`tests/` 77개 모두 통과** (2026-12-04 15:02)  - **남은 일 (다음 순서)**    1. ~~`tests/` 전체 결과 확인~~ (77개 통과)    2. 문서: 루트 README 단계 표(02-shared에 EC2 운영 Lambda), "배포 순서"(04-eks·05-eks-node 추가, 03-compute 없이도 EKS 가능), Parameter Store 목록(04-eks/cluster, 05-eks-node/nodes), `03-compute/DESIGN-ec2-app.md`의 옛 "ec2-common 주말 중지", NAMING.md 새 SG(`sg-ec2ops`, `sg-eksadmcommon`)    3. 실계정 테스트 전(서버를 켤 때): 서버 pull, 시험 tfvars 이동 (eksadm·ssh_port 03-compute → 04-eks, 주말 중지 03-compute → 02-shared), 01-network `vpce_reserved_ips`(OpenSearch 1 + Lambda 1 = 2), eksadm 서브넷(`app` use ec2 그대로 또는 `use = ["eksadm"]`), `~/deploy-split.sh`·`~/destroy-all.sh` 순서 확인    4. 결정 대기: eksadm terraform 설치(2번), 06-eks-pod 내용, 07-eks-app 범위(앱 정의 형식, 이미지 출처)
+  - 테스트: `tests/main.tf`·`site.tftest.hcl`도 ec2-ops로 바꿈 (주말 중지 run 2개). `nested_checks.sh` 4개 통과. `tests/` 전체 1차 실행: 32 통과 후 `reject_closed_network_without_cloudwatch_endpoints` 실패 (ec2-common에 aws 직접 사용이 없어져 모듈 루트 테스트에 mock provider가 안 붙음) → `deployment/ec2-common/versions.tf`(required_providers aws) 추가로 해결, 그 run 단독 통과 확인. 재실행 결과 **`tests/` 77개 모두 통과** (2026-12-04 15:02)
   - **남은 일 (다음 순서)**
     1. ~~`tests/` 전체 결과 확인~~ (77개 통과)
     2. 문서: 루트 README 단계 표(02-shared에 EC2 운영 Lambda), "배포 순서"(04-eks·05-eks-node 추가, 03-compute 없이도 EKS 가능), Parameter Store 목록(04-eks/cluster, 05-eks-node/nodes), `03-compute/DESIGN-ec2-app.md`의 옛 "ec2-common 주말 중지", NAMING.md 새 SG(`sg-ec2ops`, `sg-eksadmcommon`)
-    3. 실계정 테스트 전(서버를 켤 때): 서버 pull, 시험 tfvars 이동 (eksadm·ssh_port 03-compute → 04-eks, 주말 중지 03-compute → 02-shared), 01-network `vpce_reserved_ips`(OpenSearch 1 + Lambda 1 = 2), eksadm 서브넷(`app` use ec2 그대로 또는 `use = ["eksadm"]`), `~/deploy-split.sh`·`~/destroy-all.sh` 순서 확인
+    3. ~~실계정 테스트~~ (2026-12-04 완료, 위 "실계정 검증" 항목). 당시 준비: 서버 pull, 시험 tfvars 이동 (eksadm·ssh_port 03-compute → 04-eks, 주말 중지 03-compute → 02-shared), 01-network `vpce_reserved_ips`(OpenSearch 1 + Lambda 1 = 2), eksadm 서브넷(`app` use ec2 그대로 또는 `use = ["eksadm"]`), `~/deploy-split.sh`·`~/destroy-all.sh` 순서 확인
     4. 결정 대기: eksadm terraform 설치(2번), 06-eks-pod 내용, 07-eks-app 범위(앱 정의 형식, 이미지 출처)
 - **2026-12-04 (eksadm을 04-eks로 이동, 실계정 검증 전)**
   - **사용자 결정**: eksadm은 EKS 전용 (EKS가 없는 프로젝트의 bastion은 따로 만듦). **EC2(03-compute) 없이 EKS만 만들 수 있게** 04-eks가 클러스터와 함께 만듦. EC2 서버는 routable 서브넷을 쓴다고 봄
