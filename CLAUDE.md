@@ -46,7 +46,7 @@ bash tests/nested_checks.sh
 ## 작업 현황
 - **2026-12-07 (인수인계: CI/CD repo 새로 시작, 이 repo 코드 변경 없음)**
   - DevOps 계정용 CI/CD Terraform repo를 **GitLab**에 새로 만듦 (GitHub 용량 때문): `https://gitlab.com/darknight1998-group/aws-iac-terraform-deploy-cicd.git`, 브랜치 `tf1.17-aws6_mgkim`. 진행 중인 일·결정은 **그 repo의 CLAUDE.md "작업 현황"**에 있음
-  - **이 PC에 그 repo가 없으면 먼저 준비** (Claude가 직접 해도 됨):
+  - **이 PC에 그 repo가 없으면 먼저 준비**: 사용자는 원격으로 짧게만 지시함 ("인수인계대로 진행" 등) → Claude가 아래 1~4를 묻지 않고 직접 수행 (막히면 그때만 질문):
     1. 이 repo의 상위 폴더(module·deploy repo가 있는 곳)에서 `git clone -b tf1.17-aws6_mgkim https://gitlab.com/darknight1998-group/aws-iac-terraform-deploy-cicd.git` → 세 repo가 나란히 있어야 함 (상대 경로 `../../aws-iac-terraform-module/...`)
     2. module repo `git pull` (ECR 모듈 `module/container/aws-ecr-workload/*`, 커밋 `e107b37` 이후 필요)
     3. GitLab 인증을 요구하면 사용자에게 Personal Access Token(read_repository·write_repository) 입력을 요청 (토큰을 파일·커밋에 남기지 않음)
