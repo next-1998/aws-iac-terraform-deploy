@@ -44,6 +44,14 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-07 (인수인계: CI/CD repo 새로 시작, 이 repo 코드 변경 없음)**
+  - DevOps 계정용 CI/CD Terraform repo를 **GitLab**에 새로 만듦 (GitHub 용량 때문): `https://gitlab.com/darknight1998-group/aws-iac-terraform-deploy-cicd.git`, 브랜치 `tf1.17-aws6_mgkim`. 진행 중인 일·결정은 **그 repo의 CLAUDE.md "작업 현황"**에 있음
+  - **이 PC에 그 repo가 없으면 먼저 준비** (Claude가 직접 해도 됨):
+    1. 이 repo의 상위 폴더(module·deploy repo가 있는 곳)에서 `git clone -b tf1.17-aws6_mgkim https://gitlab.com/darknight1998-group/aws-iac-terraform-deploy-cicd.git` → 세 repo가 나란히 있어야 함 (상대 경로 `../../aws-iac-terraform-module/...`)
+    2. module repo `git pull` (ECR 모듈 `module/container/aws-ecr-workload/*`, 커밋 `e107b37` 이후 필요)
+    3. GitLab 인증을 요구하면 사용자에게 Personal Access Token(read_repository·write_repository) 입력을 요청 (토큰을 파일·커밋에 남기지 않음)
+    4. 그 repo의 CLAUDE.md를 읽고 "다음: 02-gitlab 구현"부터 이어서 진행 (설계 확정됨, 단계마다 사용자 확인)
+  - 06·07 관련: deploy repo의 "이미지 중앙 계정 복제(CI/CD 때)"는 CI/CD repo `02-registry`(DevOps 계정 중앙 ECR, 서비스 계정 교차 계정 pull)로 정해짐
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
 - **2026-12-04 (실계정 검증: eksadm 04-eks 이동 · ec2-ops 02-shared · 06/07 접속 골격, 완료 · 정리 완료)**
   - 테스트 계정에 `8da46c4`로 **03-compute 없이** 00 → 01 → 02 → 03-opensearch → 04-eks → 05-eks-node → 06 → 07 apply 성공 (02-shared 36, 04-eks 70, 05-eks-node 51, 06·07 꺼짐 0). repo 코드 수정 없음
