@@ -1,0 +1,120 @@
+############################################################
+# 서비스 계정 workload 배포 파이프라인 (DevOps 계정 GitLab Runner)
+#   MR      : 바뀐 단계를 찾아 검사(fmt·validate·테스트) → plan(설정된 사이트마다) → 정책·보안 검사. apply 없음
+#   웹 실행 : SITE·STAGE·ACTION을 골라 실행. plan → 정책·보안 검사 → apply(기본 브랜치, 사람이 눌러야 실행)
+#             ACTION = destroy면 plan -destroy를 만들고, 같은 apply 버튼으로 그 plan을 실행
+#
+#   도구(terraform·provider·conftest·trivy)는 도구 버킷(TOOLS_BUCKET)에서 받습니다 (폐쇄망, ci/prepare_tools.sh로 준비)
+#   사이트 값: config/<사이트>/site.env(state 버킷·실행 역할), config/<사이트>/<단계>.tfvars
+#   자세한 내용: ci/README.md
+#
+#   프로젝트 CI/CD 변수 (Settings > CI/CD > Variables)
+#     TF_CI_IMAGE     job 이미지 (aws cli, git, unzip, tar, bash가 든 이미지. 예: DevOps ECR의 iac-ci 이미지)
+#     TOOLS_BUCKET    DevOps 계정 도구 버킷 이름 (cicd repo 00-bootstrap <접두어>-s3-tools-01)
+#     MODULE_PROJECT  module repo 프로젝트 경로 (예: iac/aws-iac-terraform-module)
+#     MODULE_REF      module repo 브랜치·태그 (기본 main)
+############################################################
+
+stages:
+  - check
+  - plan
+  - verify
+  - apply
+
+default:
+  image: $TF_CI_IMAGE
+  tags:
+    - terraform
+
+variables:
+  SITE:
+    value: ""
+    description: "사이트 이름 (config/<사이트>/). 웹 실행에서 필수"
+  STAGE:
+    value: "단계를 고르세요"
+    options:
+      - "단계를 고르세요"
+      - "00-bootstrap"
+      - "01-network"
+      - "02-efs"
+      - "02-s3"
+      - "02-shared"
+      - "03-cache"
+      - "03-compute"
+      - "03-database"
+      - "03-opensearch"
+      - "04-eks"
+      - "05-eks-node"
+      - "06-eks-pod"
+      - "07-eks-app"
+    description: "실행할 단계"
+  ACTION:
+    value: "plan"
+    options:
+      - "plan"
+      - "apply"
+      - "destroy"
+    description: "plan = 확인만, apply = plan 후 apply 버튼, destroy = plan -destroy 후 apply 버튼"
+  MODULE_REF: "main"
+  GIT_DEPTH: "50"
+
+# MR과 웹 실행에서만 파이프라인을 만듭니다 (push만으로는 실행하지 않음)
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+before_script:
+  - chmod +x ci/pipeline.sh
+  - |
+    echo "*************************************************"
+    echo "$CI_JOB_NAME | source=$CI_PIPELINE_SOURCE branch=${CI_COMMIT_BRANCH:-$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}"
+    if [ "$CI_PIPELINE_SOURCE" = web ]; then echo "SITE=$SITE STAGE=$STAGE ACTION=$ACTION"; fi
+    echo "*************************************************"
+
+# fmt·validate·mock 테스트 (AWS 계정 접근 없음)
+tf-check:
+  stage: check
+  script:
+    - ci/pipeline.sh check
+
+# plan (대상 계정 역할 assume). plan 파일은 apply에서 그대로 씀
+tf-plan:
+  stage: plan
+  needs: [tf-check]
+  script:
+    - ci/pipeline.sh plan
+  artifacts:
+    # plan 파일에는 민감한 값이 들어 있을 수 있음 → 보관 짧게, 개발자 이상만
+    paths:
+      - .plans/
+    expire_in: 3 days
+    access: developer
+    expose_as: "terraform plan"
+
+# conftest 정책 (policies/, 사이트 값 config/<사이트>/policy.json)
+tf-policy:
+  stage: verify
+  needs: [tf-plan]
+  script:
+    - ci/pipeline.sh policy
+
+# Trivy 보안 검사 (기본 CRITICAL만 실패. 예외는 .trivyignore)
+tf-security:
+  stage: verify
+  needs: [tf-plan]
+  script:
+    - ci/pipeline.sh security
+
+# apply: 웹 실행 + 기본 브랜치 + ACTION apply/destroy + 사람이 눌러야 실행
+tf-apply:
+  stage: apply
+  needs: [tf-plan, tf-policy, tf-security]
+  script:
+    - ci/pipeline.sh apply
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($ACTION == "apply" || $ACTION == "destroy")
+      when: manual
+  allow_failure: false
+  # 같은 사이트·단계를 동시에 apply하지 않음 (state 잠금 외에 한 번 더)
+  resource_group: apply-$SITE-$STAGE

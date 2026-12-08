@@ -67,6 +67,10 @@ cd 03-compute  && terraform init -backend-config=backend.hcl && terraform apply 
 
 **삭제는 번호의 반대 순서**(05 → 04 → 03-compute·03-database → 02-shared → 01 → 00)입니다. 01을 먼저 지우면 Parameter Store 값이 사라져 다음 단계를 정리할 수 없습니다.
 
+## GitLab 파이프라인
+
+DevOps 계정 GitLab Runner로 배포할 때는 [ci/README.md](ci/README.md)를 봅니다 (`.gitlab-ci.yml`). MR은 바뀐 단계를 검사·plan하고, 웹 실행에서 사이트·단계를 골라 apply합니다. 도구는 도구 버킷(S3)에서 받고, 사이트 값은 `config/<사이트>/`에 둡니다.
+
 ## 사전 요청 사항 (이 코드 밖의 작업)
 
 | # | 대상 | 내용 | 언제 |

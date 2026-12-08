@@ -1,0 +1,2 @@
+# Trivy 예외 (규칙 ID 한 줄에 하나, 이유를 주석으로)
+# 예) AVD-AWS-0104  # 폐쇄망: 보안 그룹 egress 0.0.0.0/0 (VPC endpoint·TGW만 경로)

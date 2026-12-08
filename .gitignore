@@ -12,3 +12,11 @@ backend.hcl
 
 # EC2 개인 키(pem)는 저장소에 넣지 않음
 *.pem
+
+# 파이프라인 작업 파일 (ci/pipeline.sh, ci/prepare_tools.sh)
+.ci-bin/
+.ci-providers/
+.ci-terraformrc
+.ci-trivy/
+.ci-tools/
+.plans/

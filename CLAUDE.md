@@ -44,6 +44,13 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-08 (GitLab 파이프라인 추가, GitLab 실행 검증 전)**
+  - 참고: 사용자가 준 `Downloads/hnb_iac_code/ibj-workload-deploy/.gitlab-ci.yml` (plan → tfsec·conftest → 수동 apply → destroy, 도구·provider를 S3에서 받음, MR 라벨로 환경 선택)
+  - **사용자 결정**: 파일은 **이 repo에 직접**, 대상은 **MR = 바뀐 단계 자동 / 웹 실행 = SITE·STAGE·ACTION 드롭다운**, 검사는 **fmt·validate·테스트 + conftest + Trivy**, 도구는 **참고처럼 S3(도구 버킷)에서 받기**
+  - 파일: `.gitlab-ci.yml`(check → plan → policy·security → apply), `ci/pipeline.sh`(check|plan|policy|security|apply), `ci/prepare_tools.sh`(인터넷 PC에서 terraform·provider mirror·conftest·trivy 받고 공식 sha256 확인 → 도구 버킷 업로드), `ci/versions.env`(terraform 1.17.2, conftest 0.71.1, trivy 0.77.0, sha256은 업로드 후 채움), `policies/closed_network.rego`(+ 테스트 13개, `conftest verify` 통과), `config/example/`(site.env, policy.json), `config/README.md`, `ci/README.md`, `.trivyignore`
+  - 동작: 단계 폴더 `terraform.tfvars`(예시)는 지우고 `config/<사이트>/<단계>.tfvars`만 씀, backend는 site.env 값으로 `-backend-config`, 대상 계정은 `TF_ROLE_ARN` assume, apply는 plan 파일 그대로(웹·기본 브랜치·수동, `resource_group`), module repo는 `CI_JOB_TOKEN`으로 clone(개인 토큰 안 씀), provider는 filesystem mirror만
+  - 확인한 것: 스크립트 문법, 대상 계산 시뮬레이션(웹·MR·공용 코드 변경·문서만 변경), conftest 정책·`--data` 사이트 값. **안 한 것**: GitLab CI Lint(YAML), 실제 Runner 실행 (03-runner·서비스 계정 실행 역할이 아직 없음)
+  - 다음: cicd repo 03-runner(Runner EC2, job 이미지 `TF_CI_IMAGE`, 도구 버킷 읽기·실행 역할 assume 권한) → 서비스 계정 실행 역할 → 실제 파이프라인 실행 검증
 - **2026-12-07 (인수인계: CI/CD repo 새로 시작, 이 repo 코드 변경 없음)**
   - DevOps 계정용 CI/CD Terraform repo를 **GitLab**에 새로 만듦 (GitHub 용량 때문): `https://gitlab.com/darknight1998-group/aws-iac-terraform-deploy-cicd.git`, 브랜치 `tf1.17-aws6_mgkim`. 진행 중인 일·결정은 **그 repo의 CLAUDE.md "작업 현황"**에 있음
   - **이 PC에 그 repo가 없으면 먼저 준비**: 사용자는 원격으로 짧게만 지시함 ("인수인계대로 진행" 등) → Claude가 아래 1~4를 묻지 않고 직접 수행 (막히면 그때만 질문):
@@ -53,7 +60,7 @@ bash tests/nested_checks.sh
     4. 그 repo의 CLAUDE.md를 읽고 "다음: 02-gitlab 구현"부터 이어서 진행 (설계 확정됨, 단계마다 사용자 확인)
   - 06·07 관련: deploy repo의 "이미지 중앙 계정 복제(CI/CD 때)"는 CI/CD repo `02-registry`(DevOps 계정 중앙 ECR, 서비스 계정 교차 계정 pull)로 정해짐
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
-- **2026-12-08 (폐쇄망 기본: 상위 존 요구 제거, 미커밋)**
+- **2026-12-08 (폐쇄망 기본: 상위 존 요구 제거, push `31e048a`)**
   - 사용자 결정: 폐쇄망이 기본. cicd 실계정 검증에서 `root_domain`만 넣어도 계정에 public 상위 존이 있어야 01-network가 만들어지는 문제 발견 → 이 repo도 같이 수정
   - `network-base`: 상위 존은 `enable_public`(public 존 NS 위임)일 때만 찾음. 폐쇄망은 `parent_zone_id = null`
   - `shared-common`: 인증서 검증용 상위 존을 직접 찾음 (`enable_certificate`이고 사이트 public 존이 없을 때만). ACM은 AWS가 public DNS로 검증하므로 폐쇄망이어도 계정에 public 존 `root_domain`이 있으면 발급됨. 없으면 `enable_certificate = false`
