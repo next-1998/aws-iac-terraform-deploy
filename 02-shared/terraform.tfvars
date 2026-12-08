@@ -5,7 +5,7 @@
 # [구축 전 협의 항목]
 #   항목                     협의 대상            값
 #     암호화 키 (CMK)        고객 보안팀          central_kms_key_arns (조직 중앙 CMK를 쓸지, 쓰면 용도별 키 ARN)
-#     사이트 인증서          고객 DNS 담당        enable_certificate (01-network root_domain 필요)
+#     사이트 인증서          고객 DNS 담당        enable_certificate (01-network root_domain 필요. 폐쇄망이면 계정에 public 존 root_domain도 필요, 없으면 false)
 #     알림 받는 사람         고객 운영팀          alarm_emails
 #     백업 정책              고객 운영팀          backup_plans (주기·보관 기간), backup_vault_lock (보관 기간 전 삭제 금지 여부)
 #     백업 대상              고객 운영팀·개발팀   리소스 태그 Backup = <플랜 이름> (구성 후 대상 리소스에 태그를 붙임)
@@ -17,6 +17,7 @@ region      = "ap-northeast-2"
 
 common_tags = {}
 
+# 검증 레코드: 사이트 public 존, 없으면 계정의 public 존 root_domain (ACM은 AWS가 public DNS로 검증. 둘 다 없으면 false로)
 enable_certificate = true
 
 # 알림 이메일 (넣으면 SNS 토픽 생성)

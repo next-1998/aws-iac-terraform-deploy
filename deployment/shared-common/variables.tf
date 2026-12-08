@@ -16,7 +16,7 @@ variable "common_tags" {
 }
 
 variable "enable_certificate" {
-  description = "사이트 ACM 인증서(<site>.<root_domain>, *.<site>.<root_domain>) 생성 여부. 01-network에 root_domain이 있어야 함"
+  description = "사이트 ACM 인증서(<site>.<root_domain>, *.<site>.<root_domain>) 생성 여부. 01-network에 root_domain이 있어야 하고, 사이트 public 존이 없으면(폐쇄망) 계정에 public 존 root_domain이 있어야 함 (DNS 검증 레코드). 없으면 false"
   type        = bool
   default     = true
 }

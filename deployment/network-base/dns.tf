@@ -7,7 +7,9 @@
 #     - 상위 존에 NS 위임. 외부용 LB 레코드
 #     - 같은 이름이라도 VPC 안에서는 private 존만 조회되므로, 외부용 레코드는 두 존에 모두 넣습니다.
 #   레코드는 LB를 만드는 리소스가 LB 종류에 따라 자동으로 존을 골라 등록합니다 (내부 IP의 public 노출 방지).
-#   ACM 인증서 검증 레코드: public 존이 있으면 public 존, 없으면 상위 존 (parent_zone_id)
+#   상위 존(root_domain 이름의 public 존)은 public 존을 만들 때(NS 위임)만 찾습니다.
+#   폐쇄망(enable_public = false, 기본)은 상위 존이 계정에 없어도 됩니다.
+#   ACM 인증서 검증 레코드: public 존이 있으면 public 존, 없으면 02-shared(shared-common)가 상위 존을 직접 찾음
 ############################################################
 
 locals {
@@ -16,7 +18,7 @@ locals {
 }
 
 data "aws_route53_zone" "parent" {
-  count        = local.zone_name != null ? 1 : 0
+  count        = local.create_public ? 1 : 0
   name         = var.root_domain
   private_zone = false
 }

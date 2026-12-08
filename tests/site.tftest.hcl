@@ -462,7 +462,7 @@ run "acm_validation_in_parent_zone_when_no_public" {
     }
   }
   override_data {
-    target          = module.network_base.data.aws_route53_zone.parent[0]
+    target          = module.shared_common.data.aws_route53_zone.parent[0]
     override_during = plan
     values          = { zone_id = "ZPARENT123" }
   }

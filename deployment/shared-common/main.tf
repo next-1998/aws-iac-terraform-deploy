@@ -17,9 +17,19 @@ locals {
 
   create_cert = var.enable_certificate && local.dns.zone_name != null
 
-  # 인증서 검증 레코드를 넣을 존: 사이트 public 존이 있으면 거기, 없으면 상위 존
-  # (검증 레코드는 무작위 값이라 정보가 노출되지 않음)
-  validation_zone_id = local.dns.public_zone_id != null ? local.dns.public_zone_id : local.dns.parent_zone_id
+  # 인증서 검증 레코드를 넣을 존: 사이트 public 존이 있으면 거기, 없으면 계정의 public 상위 존(root_domain)
+  # (검증 레코드는 무작위 값이라 정보가 노출되지 않음. ACM은 AWS가 public DNS로 검증하므로 VPC가 폐쇄망이어도 됨)
+  # 상위 존은 인증서를 만들 때만 찾습니다 → 상위 존이 없는 폐쇄망 계정은 enable_certificate = false
+  need_parent        = local.create_cert && local.dns.public_zone_id == null
+  root_domain        = local.dns.zone_name != null ? trimprefix(local.dns.zone_name, "${local.site}.") : null
+  validation_zone_id = local.dns.public_zone_id != null ? local.dns.public_zone_id : try(data.aws_route53_zone.parent[0].zone_id, null)
+}
+
+# 계정에 root_domain public 존이 없으면 여기서 "no matching Route 53 Hosted Zone found"로 실패합니다.
+data "aws_route53_zone" "parent" {
+  count        = local.need_parent ? 1 : 0
+  name         = local.root_domain
+  private_zone = false
 }
 
 ############################################################

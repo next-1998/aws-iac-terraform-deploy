@@ -137,6 +137,7 @@ vpce_reserved_ips = 0
 
 # ── DNS ───────────────────────────────────────────────────────
 # private 존 <site>.<root_domain>은 항상 생성. public 존은 enable_public일 때만
+# 폐쇄망(기본)은 계정에 상위 존이 없어도 됩니다. enable_public이면 같은 계정에 public 존 root_domain이 있어야 NS 위임
 # 사내망에서 private 존을 조회하려면 중앙 쪽 Resolver inbound 설정이 필요합니다.
 root_domain      = "daytona-platform.com"
 resolver_rule_id = "rslvr-rr-bde3158ecb3342eba"

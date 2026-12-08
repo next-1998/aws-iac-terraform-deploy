@@ -81,3 +81,27 @@ run "access_list_entries_from_tfvars" {
     error_message = "접근자 목록 항목: ${jsonencode(module.network_base.prefix_list_entries)}"
   }
 }
+
+# 폐쇄망(기본): public 상위 존이 계정에 없어도 됨 → 01-network는 상위 존을 찾지 않음
+run "closed_network_needs_no_parent_zone" {
+  command = plan
+  assert {
+    condition     = var.enable_public == false && var.root_domain != "" && module.network_base.contract.dns.parent_zone_id == null && module.network_base.contract.dns.zone_name != null
+    error_message = "dns: ${jsonencode(module.network_base.contract.dns)}"
+  }
+}
+
+run "public_zone_uses_parent_zone" {
+  command = plan
+  variables {
+    enable_public = true
+  }
+  override_data {
+    target = module.network_base.data.aws_route53_zone.parent[0]
+    values = { zone_id = "ZPARENT0000000" }
+  }
+  assert {
+    condition     = module.network_base.contract.dns.parent_zone_id == "ZPARENT0000000"
+    error_message = "parent: ${jsonencode(module.network_base.contract.dns.parent_zone_id)}"
+  }
+}

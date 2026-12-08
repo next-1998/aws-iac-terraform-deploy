@@ -75,7 +75,7 @@ locals {
       zone_name       = local.zone_name
       private_zone_id = local.zone_name != null ? module.private_zone[0].route53_zone_zone_id[local.zone_name] : null
       public_zone_id  = local.create_public ? module.public_zone[0].route53_zone_zone_id[local.zone_name] : null
-      parent_zone_id  = local.zone_name != null ? data.aws_route53_zone.parent[0].zone_id : null
+      parent_zone_id  = local.create_public ? data.aws_route53_zone.parent[0].zone_id : null # public 존을 만들 때만 (인증서 검증용 상위 존은 shared-common이 찾음)
     }
   }
 }

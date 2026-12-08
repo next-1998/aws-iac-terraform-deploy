@@ -21,7 +21,7 @@ override_data {
 
 override_data {
   target = data.aws_ssm_parameter.network["dns"]
-  values = { insecure_value = "{\"zone_name\":\"simple.example.com\",\"private_zone_id\":\"ZPRIV\",\"public_zone_id\":null,\"parent_zone_id\":\"ZPARENT\"}" }
+  values = { insecure_value = "{\"zone_name\":\"simple.example.com\",\"private_zone_id\":\"ZPRIV\",\"public_zone_id\":null,\"parent_zone_id\":null}" }
 }
 override_data {
   target = data.aws_ssm_parameter.network["subnets"]
@@ -32,6 +32,11 @@ override_data {
   values = { insecure_value = "{\"ids\":{},\"gateway\":{\"s3\":\"vpce-s3\"},\"interface\":[\"ssm\",\"ec2\",\"logs\",\"monitoring\"],\"vpce_sg_id\":\"sg-vpce\",\"vpce_capacity\":11,\"vpce_reserved_ips\":1}" }
 }
 
+# 폐쇄망: 인증서 검증용 상위 존은 shared-common이 직접 찾음 (01-network는 public 존을 만들 때만 찾음)
+override_data {
+  target = module.shared_common.data.aws_route53_zone.parent[0]
+  values = { zone_id = "ZPARENT" }
+}
 override_resource {
   target          = module.shared_common.module.acm[0].aws_acm_certificate.this
   override_during = plan
@@ -209,4 +214,16 @@ run "reject_ec2_ops_without_vpce_room" {
     values = { insecure_value = "{\"key_arns\":{}}" }
   }
   expect_failures = [output.ec2_ops]
+}
+
+run "no_parent_zone_lookup_without_certificate" {
+  # 상위 존이 없는 폐쇄망 계정: enable_certificate = false면 상위 존을 찾지 않음
+  command = plan
+  variables {
+    enable_certificate = false
+  }
+  assert {
+    condition     = length(module.shared_common.validation_records) == 0
+    error_message = "검증 레코드: ${jsonencode(module.shared_common.validation_records)}"
+  }
 }

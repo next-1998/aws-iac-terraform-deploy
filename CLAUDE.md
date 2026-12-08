@@ -53,6 +53,11 @@ bash tests/nested_checks.sh
     4. 그 repo의 CLAUDE.md를 읽고 "다음: 02-gitlab 구현"부터 이어서 진행 (설계 확정됨, 단계마다 사용자 확인)
   - 06·07 관련: deploy repo의 "이미지 중앙 계정 복제(CI/CD 때)"는 CI/CD repo `02-registry`(DevOps 계정 중앙 ECR, 서비스 계정 교차 계정 pull)로 정해짐
 <!-- 작업을 마칠 때마다 갱신. 최신 내용이 위로. -->
+- **2026-12-08 (폐쇄망 기본: 상위 존 요구 제거, 미커밋)**
+  - 사용자 결정: 폐쇄망이 기본. cicd 실계정 검증에서 `root_domain`만 넣어도 계정에 public 상위 존이 있어야 01-network가 만들어지는 문제 발견 → 이 repo도 같이 수정
+  - `network-base`: 상위 존은 `enable_public`(public 존 NS 위임)일 때만 찾음. 폐쇄망은 `parent_zone_id = null`
+  - `shared-common`: 인증서 검증용 상위 존을 직접 찾음 (`enable_certificate`이고 사이트 public 존이 없을 때만). ACM은 AWS가 public DNS로 검증하므로 폐쇄망이어도 계정에 public 존 `root_domain`이 있으면 발급됨. 없으면 `enable_certificate = false`
+  - 테스트: 01-network 8, 02-shared 13, tests/ 77 통과 (mock). 실계정 확인은 아직
 - **2026-12-04 (실계정 검증: eksadm 04-eks 이동 · ec2-ops 02-shared · 06/07 접속 골격, 완료 · 정리 완료)**
   - 테스트 계정에 `8da46c4`로 **03-compute 없이** 00 → 01 → 02 → 03-opensearch → 04-eks → 05-eks-node → 06 → 07 apply 성공 (02-shared 36, 04-eks 70, 05-eks-node 51, 06·07 꺼짐 0). repo 코드 수정 없음
   - 02-shared ec2-ops: Lambda 2개 vpce 서브넷 + 공용 SG `sg-ec2ops-01`, 주말 중지 스케줄 DISABLED(`schedule_enabled=false`), 증설 retry 스케줄 ENABLED. `vpce_reserved_ips = 2`(OpenSearch 1 + Lambda 1)로 통과

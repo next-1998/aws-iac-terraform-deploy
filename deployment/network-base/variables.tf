@@ -228,7 +228,7 @@ variable "endpoint_skip_if_exists" {
 #   public 존 : enable_public = true일 때만. 외부용 ALB 레코드
 ############################################################
 variable "root_domain" {
-  description = "상위 도메인. 값이 있으면 <site>.<root_domain> 존을 만듦 (public 존은 상위 존에 NS 위임)"
+  description = "상위 도메인. 값이 있으면 <site>.<root_domain> private 존을 만듦. enable_public이면 public 존도 만들고 계정의 public 상위 존(root_domain)에 NS 위임 (폐쇄망은 상위 존 불필요)"
   type        = string
   default     = ""
 }

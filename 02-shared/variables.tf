@@ -2,7 +2,7 @@
 # 02-shared 입력
 ############################################################
 variable "enable_certificate" {
-  description = "사이트 ACM 인증서 생성 여부. 01-network에 root_domain이 있어야 함"
+  description = "사이트 ACM 인증서 생성 여부. 01-network에 root_domain이 있어야 하고, 폐쇄망(public 존 없음)이면 계정에 public 존 root_domain이 있어야 함. 없으면 false"
   type        = bool
   default     = true
 }
