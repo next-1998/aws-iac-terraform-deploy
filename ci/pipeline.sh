@@ -87,7 +87,7 @@ checkout_module() {
 ############################################################
 # 대상
 ############################################################
-all_stages() { for d in [0-9][0-9]-*/; do [ -f "$d/versions.tf" ] && echo "${d%/}"; done; }
+all_stages() { for d in [0-9][0-9]-*/; do if [ -f "$d/versions.tf" ]; then echo "${d%/}"; fi; done; }
 sites() { for d in config/*/; do d=${d%/}; d=${d#config/}; [ "$d" = example ] || [ ! -f "config/$d/site.env" ] || echo "$d"; done; }
 
 changed_files() {
@@ -106,14 +106,14 @@ changed_stages() {
   if echo "$files" | grep -qE '^(__ALL__|deployment/|ci/|policies/|tests/|\.gitlab-ci\.yml)'; then all_stages; return; fi
   { echo "$files" | grep -oE '^[0-9]{2}-[a-z0-9-]+/' | tr -d /
     echo "$files" | sed -nE 's|^config/[^/]+/([0-9]{2}-[a-z0-9-]+)\.tfvars$|\1|p'
-  } | sort -u | while read -r s; do [ -f "$s/versions.tf" ] && echo "$s"; done
+  } | sort -u | while read -r s; do if [ -f "$s/versions.tf" ]; then echo "$s"; fi; done
 }
 
 # plan 대상: "사이트 단계" 줄
 targets() {
   if [ "${CI_PIPELINE_SOURCE:-}" = merge_request_event ]; then
     local st; st=$(changed_stages)
-    for site in $(sites); do for s in $st; do [ -f "config/$site/$s.tfvars" ] && echo "$site $s"; done; done
+    for site in $(sites); do for s in $st; do if [ -f "config/$site/$s.tfvars" ]; then echo "$site $s"; fi; done; done
   else
     [ -n "${SITE:-}" ] || die "SITE를 넣으세요 (config/<사이트>/)"
     [ -f "config/$SITE/site.env" ] || die "config/$SITE/site.env 없음"

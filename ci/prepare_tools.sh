@@ -69,7 +69,8 @@ case "$1" in
     for d in "$ROOT"/[0-9][0-9]-*/; do
       [ -f "$d/versions.tf" ] || continue
       echo "  $(basename "$d")"
-      (cd "$d" && terraform providers mirror -platform=linux_amd64 "$OUT/providers" >/dev/null)
+      # mirror는 모듈 안 provider까지 보려면 모듈이 받아져 있어야 함 → get(모듈만, provider·backend 안 받음)
+      (cd "$d" && terraform get >/dev/null && terraform providers mirror -platform=linux_amd64 "$OUT/providers" >/dev/null)
     done
     find "$OUT/providers" -name '*.zip' | sed "s|$OUT/providers/|  |"
     echo "받기 완료: $OUT (이 폴더를 반입한 뒤 upload)"

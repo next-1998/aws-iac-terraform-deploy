@@ -44,6 +44,11 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-08 2차 (GitLab 파이프라인 실계정 실행 검증, cicd repo와 같이)**
+  - 테스트 GitLab(cicd 02-gitlab) + Runner(cicd 03-runner)에서 이 repo 파이프라인 실행: CI Lint 통과, MR(check → plan → conftest 10개·Trivy 0건), 웹 실행 apply → destroy (사이트 `cicdsvc` 01-network). 결과는 cicd repo `03-runner/README.md` "실계정 검증"
+  - **고친 것**: `ci/prepare_tools.sh` provider mirror 전에 `terraform get` (모듈 없으면 "Module not installed"), `ci/pipeline.sh` 대상 계산 반복문 끝 `[ ] && echo` → `if` (`set -e`로 마지막 단계에 tfvars가 없으면 메시지 없이 종료)
+  - **폐쇄망 endpoint (DevOps VPC)**: 이 repo 단계 공통 `ec2`, `kms`, `tagging` 필요 (cicd 03-runner README). **IAM·Route 53은 endpoint 없음** → IAM 역할·DNS를 만드는 단계는 폐쇄망 Runner로 못 돌림 (결정 필요, cicd HANDOFF 7장)
+  - 같은 계정에 cicd VPC와 사이트 VPC를 두면 VPC 이름이 같아져 vpce `skip_if_exists`(VpcName 태그)가 상대 endpoint를 집음 (단일 계정 시험에서만). 계정을 나누면 없음
 - **2026-12-08 (인수인계)** 실계정 검증(03-runner, 이 repo 파이프라인)은 다른 환경에서 진행 → cicd repo **`HANDOFF.md`** 를 먼저 읽을 것
 - **2026-12-08 (Runner: cicd repo 03-runner 추가, cicd push `98d0972`)**
   - 이 repo 파이프라인(태그 `terraform`)을 돌릴 Runner는 cicd repo `03-runner`가 만듦: 서버 2대, docker executor, job 이미지 = DevOps ECR `tools/terraform-runner` (`TF_CI_IMAGE`), GitLab 사설 CA 자동 신뢰, 토큰은 담당자가 Secrets Manager에 넣음, 서비스 계정은 실행 역할 assume role (기본 이름 `*-role-terraform-01`, 서비스 계정 단계에서 확정)

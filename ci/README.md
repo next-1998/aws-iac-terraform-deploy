@@ -78,5 +78,6 @@ plan JSON을 `trivy config`로 검사합니다. 기본은 CRITICAL만 실패 (`T
 ## 알아 둘 것
 
 - **00-bootstrap**: state 버킷을 이 단계가 만듭니다. 처음 한 번은 로컬에서 apply하고 state를 버킷으로 옮긴 뒤부터 파이프라인으로 실행합니다.
+- **폐쇄망 endpoint**: job의 terraform은 DevOps VPC endpoint로 AWS API를 부릅니다. 모든 단계 공통으로 `ec2`, `kms`, `tagging`이 필요하고, 단계마다 그 서비스의 endpoint가 더 필요합니다 (cicd repo `03-runner/README.md` "폐쇄망 endpoint"). **IAM·Route 53은 서울 리전에 endpoint가 없어** 폐쇄망 Runner에서 닿지 않습니다 (실계정 확인 2026-12-08). endpoint가 빠지면 provider가 재시도하다 job 시간 제한까지 멈추므로, 확인할 때는 CI 변수 `AWS_MAX_ATTEMPTS`(예: 5)를 둡니다.
 - **06-eks-pod·07-eks-app**: kubernetes·helm provider가 EKS API에 접속합니다. Runner에서 EKS API(private endpoint)로 가는 경로(TGW)와 권한(access entry)이 있어야 합니다.
 - MR plan은 대상 계정에 읽기 접근을 합니다. MR 작성자가 실행 역할로 plan을 볼 수 있다는 뜻이니, 프로젝트 권한을 그에 맞게 둡니다.
