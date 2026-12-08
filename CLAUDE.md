@@ -44,6 +44,7 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-08 (인수인계)** 실계정 검증(03-runner, 이 repo 파이프라인)은 다른 환경에서 진행 → cicd repo **`HANDOFF.md`** 를 먼저 읽을 것
 - **2026-12-08 (Runner: cicd repo 03-runner 추가, cicd push `98d0972`)**
   - 이 repo 파이프라인(태그 `terraform`)을 돌릴 Runner는 cicd repo `03-runner`가 만듦: 서버 2대, docker executor, job 이미지 = DevOps ECR `tools/terraform-runner` (`TF_CI_IMAGE`), GitLab 사설 CA 자동 신뢰, 토큰은 담당자가 Secrets Manager에 넣음, 서비스 계정은 실행 역할 assume role (기본 이름 `*-role-terraform-01`, 서비스 계정 단계에서 확정)
   - 이 repo 변경: `ci/README.md` Runner 줄만. 다음: 실계정에서 Runner 등록 → 이 파이프라인 실행 검증
