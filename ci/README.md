@@ -53,7 +53,7 @@ provider 버전을 바꾸면(단계 `versions.tf`) 다시 download·upload 합�
    | `MODULE_PROJECT` | module repo 경로 (예: `iac/aws-iac-terraform-module`) |
    | `MODULE_REF` | module repo 브랜치·태그 (기본 `main`) |
 
-4. **Runner**: 태그 `terraform`. Runner 역할에 필요한 권한
+4. **Runner**: 태그 `terraform` (cicd repo `03-runner`가 만듦: docker executor, 사설 CA 신뢰). Runner 역할에 필요한 권한
    - 도구 버킷 읽기
    - 서비스 계정 실행 역할 `sts:AssumeRole`
 5. **서비스 계정 실행 역할**: DevOps Runner 역할만 신뢰. 역할 ARN은 `config/<사이트>/site.env`의 `TF_ROLE_ARN`
