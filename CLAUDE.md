@@ -44,6 +44,7 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-08 마감 (다른 환경에서 이어 감)** → cicd repo **`HANDOFF.md` 맨 위 "다른 환경에서 이어 갈 때"** 부터. 코드 변경 없음, 테스트 계정 test-iac 중지함. 다음: IAM·Route 53 경로 결정 → 서비스 계정 단계 → 이 repo 06·07
 - **2026-12-08 2차 (GitLab 파이프라인 실계정 실행 검증, cicd repo와 같이)**
   - 테스트 GitLab(cicd 02-gitlab) + Runner(cicd 03-runner)에서 이 repo 파이프라인 실행: CI Lint 통과, MR(check → plan → conftest 10개·Trivy 0건), 웹 실행 apply → destroy (사이트 `cicdsvc` 01-network). 결과는 cicd repo `03-runner/README.md` "실계정 검증"
   - **고친 것**: `ci/prepare_tools.sh` provider mirror 전에 `terraform get` (모듈 없으면 "Module not installed"), `ci/pipeline.sh` 대상 계산 반복문 끝 `[ ] && echo` → `if` (`set -e`로 마지막 단계에 tfvars가 없으면 메시지 없이 종료)
