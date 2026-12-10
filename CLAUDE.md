@@ -44,7 +44,7 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
-- **2026-12-11 (④ 07-eks-app 앱 보조 배포 구현, mock 테스트만, 실계정 검증 전, 커밋 전)**
+- **2026-12-11 (④ 07-eks-app 앱 보조 배포 구현, mock 테스트만, 실계정 검증 전, push `df77021`)**
   - **사용자 결정**: 07은 **보조 배포**(이미 만들어진 이미지를 바로 올림). 앱 배포의 기본은 CI/CD → 범위 축소: CSV·HPA·PVC·Pod Identity·Secret 참조·namespace 한도·공용 Helm 차트 **안 함**. 이미지 확인은 **A안**(06 코드를 공용으로 빼서 같이 씀)
   - 새 공용 조합 `deployment/ecr-image-check` (조회만: 같은 계정·리전 ECR이면 `aws_ecr_repositories`+`aws_ecr_images`로 태그 확인, 출력 is_ecr·same_ecr·account·prefix·repos·missing). **06 `platform.tf`도 이것을 씀** (06 테스트 override 대상만 `module.image_check[0].data...`로 바꿈, 21개 그대로 통과)
   - 07 `apps.tf` + 새 조합 `deployment/eks-app` (kubernetes 리소스: namespace, Deployment, Service, Ingress, PDB)
