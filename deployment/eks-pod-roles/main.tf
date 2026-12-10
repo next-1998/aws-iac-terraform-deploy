@@ -12,6 +12,7 @@ locals {
     ebs_kms_key_arn = coalesce(var.ebs_kms_key_arn, "-")
     zone_id         = coalesce(var.private_zone_id, "-")
     opensearch_arn  = coalesce(var.opensearch_arn, "-") # fluentbit: OpenSearch 쓰기 (IAM aoss:APIAccessAll + 05-eks-node data access 정책)
+    cluster_name    = var.cluster_name                  # ca: 이 클러스터 노드그룹 ASG(태그 k8s.io/cluster-autoscaler/<클러스터> = owned)만 조정
   }
 }
 

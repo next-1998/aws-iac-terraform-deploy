@@ -338,3 +338,118 @@ run "system_namespace_rejected" {
 
   expect_failures = [var.pod_security]
 }
+
+############################################################
+# 노드 확장 (node_autoscaler)
+############################################################
+
+run "cluster_autoscaler_on" {
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
+    node_autoscaler = "cluster-autoscaler"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":false}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_endpoints[0]
+    values = { insecure_value = "{\"interface\":[\"ec2\",\"eks\",\"sts\",\"autoscaling\"]}" }
+  }
+  override_data {
+    target = data.aws_ecr_repositories.this[0]
+    values = { names = ["hw-iac/k8s/autoscaling/cluster-autoscaler", "hw-iac/charts/cluster-autoscaler"] }
+  }
+  override_data {
+    target = data.aws_ecr_images.this["hw-iac/k8s/autoscaling/cluster-autoscaler"]
+    values = { image_ids = [{ image_tag = "v1.37.0", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = data.aws_ecr_images.this["hw-iac/charts/cluster-autoscaler"]
+    values = { image_ids = [{ image_tag = "9.61.0", image_digest = "sha256:b" }] }
+  }
+
+  assert {
+    condition     = length(local.platform_errors) == 0 && module.platform[0].platform.node_autoscaler == "cluster-autoscaler"
+    error_message = "오류 없이 만들어야 합니다: ${jsonencode(local.platform_errors)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.ca_values.autoDiscovery.clusterName == "hw-iac-dev-an2-eks-main-01" && module.platform[0].settings.ca_values.image.repository == "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/k8s/autoscaling/cluster-autoscaler" && module.platform[0].settings.ca_values.rbac.serviceAccount.name == "cluster-autoscaler" && module.platform[0].settings.ca_values.nodeSelector["iac/role"] == "mgmt"
+    error_message = "Cluster Autoscaler 값: ${jsonencode(module.platform[0].settings.ca_values)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.ca_chart.repository == "oci://111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/charts" && module.platform[0].settings.ca_chart.version == "9.61.0" && module.platform[0].settings.lbc_values == null
+    error_message = "차트: ${jsonencode(module.platform[0].settings.ca_chart)}"
+  }
+}
+
+run "cluster_autoscaler_without_endpoint_blocks" {
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "harbor.example.internal/iac"
+    chart_source    = "local"
+    node_autoscaler = "cluster-autoscaler"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":false}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_endpoints[0]
+    values = { insecure_value = "{\"interface\":[\"ec2\",\"eks\",\"sts\"]}" }
+  }
+
+  assert {
+    condition     = jsonencode(local.ca_missing_ep) == jsonencode(["autoscaling"])
+    error_message = "autoscaling endpoint가 없다고 나와야 합니다: ${jsonencode(local.ca_missing_ep)}"
+  }
+  expect_failures = [output.platform, check.images_not_verified]
+}
+
+run "cluster_autoscaler_version_mismatch_blocks" {
+  # 클러스터 1.37인데 이미지 v1.36.x → 막음
+  command = plan
+
+  variables {
+    eks_pod_enabled    = true
+    image_registry     = "harbor.example.internal/iac"
+    chart_source       = "local"
+    node_autoscaler    = "cluster-autoscaler"
+    cluster_autoscaler = { image_tag = "v1.36.2" }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":true}" }
+  }
+
+  assert {
+    condition     = local.cluster_minor == "1.37" && local.ca_minor == "1.36" && length(local.ca_missing_ep) == 0
+    error_message = "버전 비교: 클러스터 ${coalesce(local.cluster_minor, "null")}, 이미지 ${coalesce(local.ca_minor, "null")}"
+  }
+  expect_failures = [output.platform, check.images_not_verified]
+}
+
+run "karpenter_not_yet" {
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
+    node_autoscaler = "karpenter"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
+  }
+
+  expect_failures = [output.platform]
+}

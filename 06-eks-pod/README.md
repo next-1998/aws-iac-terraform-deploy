@@ -98,7 +98,8 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 | 추가로 필요한 것 | IAM 역할 | 중단 알림 SQS + EventBridge 규칙, 노드 역할·access entry, 인스턴스 프로필 |
 | 장점 | 단순, 노드그룹 그대로 | 빠름, 인스턴스 종류를 고름, 빈 노드 정리 |
 
-- 둘 다 켜면 plan 에러. Karpenter를 켜면 svc 노드그룹은 05-eks-node에서 줄이거나 빼는 것을 권장 (README에 절차)
+- 사이트 입력 `node_autoscaler` 하나로 고름 (null | "cluster-autoscaler" | "karpenter") → 둘을 같이 켤 수 없음. Karpenter를 고르면 svc 노드그룹은 05-eks-node에서 줄이거나 빼는 것을 권장
+- Cluster Autoscaler를 쓰면 노드 수(desired)는 Autoscaler가 정함 → module repo node-group이 `desired_size` 변경을 무시함 (2026-12-10). 05 CSV의 desired는 처음 만들 때만, min·max는 계속 반영
 
 ## 4. 이미지·차트 반입 (폐쇄망)
 
@@ -135,7 +136,7 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 ## 6. 구현 순서 (제안)
 
 1. **기반** — **구현함 (2026-12-10, 8장)**: StorageClass(gp3·EFS), LB Controller + IngressClass, PriorityClass·namespace 기본값, 이미지 경로 규칙·필요 이미지 목록·없는 이미지 검사
-2. **노드 확장**: Cluster Autoscaler, Karpenter
+2. **노드 확장** — Cluster Autoscaler **구현함 (2026-12-10, 8장)**, Karpenter 다음 작업
 3. 07-eks-app 이미지 앱
 4. 나머지 선택형: Istio, Kyverno, KEDA, External Secrets, Prometheus·Grafana
 
@@ -146,7 +147,7 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 
 04-eks → 05-eks-node → **06-eks-pod** → 07-eks-app
 
-## 8. 구현한 기반 구성요소 (2026-12-10, mock 테스트 13개 통과, 실계정 검증 전)
+## 8. 구현한 기반 구성요소 (2026-12-10, mock 테스트 17개 통과, 실계정 검증 전)
 
 코드: 단계 `platform.tf`(입력 검사·이미지 목록·ECR 확인·계약) + `deployment/eks-platform`(Kubernetes 리소스·Helm) + `deployment/eks-pod-roles` 템플릿 `lbc`.
 
@@ -155,6 +156,8 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 | `storage_classes.gp3` | StorageClass `gp3` (기본 표시, ebs 키 암호화, `WaitForFirstConsumer`, 볼륨 확장 허용) | 05-eks-node `aws-ebs-csi-driver`, 00-bootstrap ebs 키 |
 | `storage_classes.efs` | StorageClass `efs` (액세스 포인트 동적 프로비저닝) | 05-eks-node `aws-efs-csi-driver`, 02-efs 파일 시스템 (여러 개면 `file_system`) |
 | `lb_controller` | Pod Identity 역할 `<np>-role-podlbc-01`(공식 정책 v3.7.1) + 연결, Helm `aws-load-balancer-controller`(kube-system, 2개, mgmt 배치), IngressClass `alb`(기본 표시) | `image_registry`, 이미지·차트 반입 |
+| `node_autoscaler = "cluster-autoscaler"` + `cluster_autoscaler` | Pod Identity 역할 `<np>-role-podca-01`(이 클러스터 ASG만 크기 조정) + 연결, Helm `cluster-autoscaler` 9.61.0 (이미지 v1.37.0, mgmt 배치, least-waste, 비슷한 노드그룹 균형) | `image_registry`, 이미지·차트 반입, 폐쇄망 endpoint `autoscaling`, 이미지 minor = 클러스터 minor |
+| `node_autoscaler = "cluster-autoscaler"` + `cluster_autoscaler` | Pod Identity 역할 `<np>-role-podca-01`(이 클러스터 노드그룹 ASG만 크기 조정) + 연결, Helm `cluster-autoscaler` 9.61.0 (이미지 v1.37.0, mgmt 배치, least-waste, 비슷한 노드그룹 균형) | `image_registry`, 이미지·차트 반입, 폐쇄망 endpoint `autoscaling`, 이미지 minor = 클러스터 minor |
 | `priority_classes` | `iac-platform`(1000000, 06 구성요소가 씀), `iac-service-high`(100000) | - |
 | `pod_security` | 지정한 namespace에 Pod Security 라벨 (enforce baseline, warn·audit restricted) | 시스템 namespace는 거부 |
 

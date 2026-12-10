@@ -10,9 +10,11 @@ locals {
   lbc_on = var.lb_controller.enabled
   pc_on  = var.priority_classes.enabled
   ps_on  = var.pod_security.enabled
-  any_on = local.gp3_on || local.efs_on || local.lbc_on || local.pc_on || local.ps_on
+  ca_on  = var.node_autoscaler == "cluster-autoscaler"
+  kp_on  = var.node_autoscaler == "karpenter"
+  any_on = local.gp3_on || local.efs_on || local.lbc_on || local.pc_on || local.ps_on || local.ca_on || local.kp_on
   # 이미지·차트를 쓰는 구성요소
-  needs_images = local.lbc_on
+  needs_images = local.lbc_on || local.ca_on
 }
 
 # ── 앞 단계 계약 (켠 구성요소가 쓰는 것만) ──────────────────
@@ -26,19 +28,31 @@ data "aws_ssm_parameter" "bootstrap_kms" {
   name  = "/iac/_account/00-bootstrap/kms"
 }
 
+# 폐쇄망 endpoint 확인 (Cluster Autoscaler: autoscaling)
+data "aws_ssm_parameter" "network_endpoints" {
+  count = local.enabled && local.ca_on ? 1 : 0
+  name  = "/iac/${var.site}/01-network/endpoints"
+}
+
 data "aws_ssm_parameter" "efs" {
   count = local.enabled && local.efs_on ? 1 : 0
   name  = "/iac/${var.site}/02-efs/efs"
 }
 
 locals {
-  network_base = try(jsondecode(data.aws_ssm_parameter.network_base[0].insecure_value), {})
-  nodes        = try(jsondecode(data.aws_ssm_parameter.nodes[0].insecure_value), {})
-  addons       = keys(try(local.nodes.addons, {}))
-  ebs_kms_key  = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms[0].insecure_value).key_arns.ebs, null)
-  efs_all      = try(jsondecode(data.aws_ssm_parameter.efs[0].insecure_value), {})
-  efs_key      = var.storage_classes.efs.file_system != null ? var.storage_classes.efs.file_system : try(one(keys(local.efs_all)), null)
-  efs_id       = try(local.efs_all[local.efs_key].id, null)
+  network_base  = try(jsondecode(data.aws_ssm_parameter.network_base[0].insecure_value), {})
+  nodes         = try(jsondecode(data.aws_ssm_parameter.nodes[0].insecure_value), {})
+  addons        = keys(try(local.nodes.addons, {}))
+  ebs_kms_key   = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms[0].insecure_value).key_arns.ebs, null)
+  efs_all       = try(jsondecode(data.aws_ssm_parameter.efs[0].insecure_value), {})
+  efs_key       = var.storage_classes.efs.file_system != null ? var.storage_classes.efs.file_system : try(one(keys(local.efs_all)), null)
+  efs_id        = try(local.efs_all[local.efs_key].id, null)
+  interface_eps = try(jsondecode(data.aws_ssm_parameter.network_endpoints[0].insecure_value).interface, [])
+  closed_net    = !try(local.network_base.enable_public, false)
+  ca_missing_ep = local.ca_on && local.closed_net ? [for e in ["autoscaling"] : e if !contains(local.interface_eps, e)] : []
+  # Cluster Autoscaler는 클러스터와 minor 버전이 같아야 함 (v1.37.x ↔ 1.37)
+  cluster_minor = try(regex("^([0-9]+[.][0-9]+)", module.eks_access[0].cluster.version)[0], null)
+  ca_minor      = try(regex("^v([0-9]+[.][0-9]+)", var.cluster_autoscaler.image_tag)[0], null)
 }
 
 # ── 이미지·차트 목록 (경로 규칙 고정: README 4장) ──────────
@@ -48,10 +62,12 @@ locals {
   # 구성요소 → 이미지 (레지스트리 아래 경로:태그)
   images = merge(
     local.lbc_on ? { lbc = "ecr-public/eks/aws-load-balancer-controller:${var.lb_controller.image_tag}" } : {},
+    local.ca_on ? { ca = "k8s/autoscaling/cluster-autoscaler:${var.cluster_autoscaler.image_tag}" } : {},
   )
   # 구성요소 → 차트 { name, version }
   charts = merge(
     local.lbc_on ? { lbc = { name = "aws-load-balancer-controller", version = var.lb_controller.chart_version } } : {},
+    local.ca_on ? { ca = { name = "cluster-autoscaler", version = var.cluster_autoscaler.chart_version } } : {},
   )
 
   # 레지스트리에 있어야 하는 것 (oci 차트는 <레지스트리>/charts/<차트>:<버전>)
@@ -107,7 +123,10 @@ locals {
 locals {
   platform_errors = local.enabled ? compact([
     local.needs_images && local.registry == null ? "image_registry가 없습니다: 이미지·차트를 둔 레지스트리(예: <계정>.dkr.ecr.<리전>.amazonaws.com/<접두어>)를 넣으세요." : "",
-    local.lbc_on && var.chart_source == "oci" && !local.is_ecr && local.registry != null ? "chart_source = \"oci\"는 ECR 레지스트리만 지원합니다 (인증 토큰). 다른 레지스트리면 chart_source = \"local\"로 차트 .tgz를 charts/에 두세요." : "",
+    local.kp_on ? "node_autoscaler = \"karpenter\"는 아직 구현 전입니다 (다음 작업). 지금은 null 또는 \"cluster-autoscaler\"를 쓰세요." : "",
+    length(local.ca_missing_ep) > 0 ? "Cluster Autoscaler용 VPC endpoint가 없습니다: ${join(", ", local.ca_missing_ep)}. 01-network interface_endpoints에 추가하세요." : "",
+    local.ca_on && local.cluster_minor != null && local.ca_minor != local.cluster_minor ? "cluster_autoscaler.image_tag(${var.cluster_autoscaler.image_tag})는 클러스터 버전(${local.cluster_minor})과 minor가 같아야 합니다 (예: v${coalesce(local.cluster_minor, "1.x")}.0). chart_version도 그 버전용으로 맞추세요." : "",
+    local.needs_images && var.chart_source == "oci" && !local.is_ecr && local.registry != null ? "chart_source = \"oci\"는 ECR 레지스트리만 지원합니다 (인증 토큰). 다른 레지스트리면 chart_source = \"local\"로 차트 .tgz를 charts/에 두세요." : "",
     length(local.missing_local_charts) > 0 ? "차트 파일이 없습니다: ${join(", ", local.missing_local_charts)} (chart_source = \"local\")." : "",
     length(local.missing_refs) > 0 ? "레지스트리에 없는 이미지·차트: ${join(", ", local.missing_refs)}. 반입한 뒤 다시 plan하세요 (README 4장)." : "",
     local.gp3_on && !contains(local.addons, "aws-ebs-csi-driver") ? "storage_classes.gp3: 05-eks-node에 aws-ebs-csi-driver addon이 없습니다." : "",
@@ -121,7 +140,7 @@ locals {
 
 # ECR 인증 (oci 차트를 ECR에서 받을 때)
 data "aws_ecr_authorization_token" "charts" {
-  count       = local.platform_on && local.lbc_on && var.chart_source == "oci" ? 1 : 0
+  count       = local.platform_on && length(local.charts) > 0 && var.chart_source == "oci" ? 1 : 0
   registry_id = local.ecr_account
 }
 
@@ -168,7 +187,25 @@ module "platform" {
     password = data.aws_ecr_authorization_token.charts[0].password
   } : null
 
-  pod_roles = local.lbc_on ? { lbc = { template = "lbc" } } : {}
+  pod_roles = merge(
+    local.lbc_on ? { lbc = { template = "lbc" } } : {},
+    local.ca_on ? { ca = { template = "ca" } } : {},
+  )
+  cluster_autoscaler = local.ca_on ? {
+    chart = var.chart_source == "oci" ? {
+      repository = "oci://${local.registry}/charts"
+      name       = local.charts.ca.name
+      version    = local.charts.ca.version
+      } : {
+      repository = null
+      name       = local.local_charts.ca
+      version    = null
+    }
+    image     = "${local.registry}/${split(":", local.images.ca)[0]}"
+    image_tag = var.cluster_autoscaler.image_tag
+    replicas  = var.cluster_autoscaler.replicas
+  } : null
+
   lb_controller = local.lbc_on ? {
     chart = var.chart_source == "oci" ? {
       repository = "oci://${local.registry}/charts"

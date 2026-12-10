@@ -59,7 +59,16 @@ bash tests/nested_checks.sh
   - 계약 `/iac/<site>/06-eks-pod/platform` (07이 읽음)
   - 테스트 13개 통과 (기존 6 + 새 7). eks-platform 출력 `settings`로 Helm 값·StorageClass 값 검사 (테스트가 모듈 안 리소스를 직접 못 봄)
   - 문서: 06 README 3·5·6장 갱신, 8장 "구현한 기반 구성요소"(반입 명령, 실계정 확인 목록: ELB 서브넷 태그, acm endpoint, 옛 gp2 기본, oci 인증)
-  - 다음: ③ 노드 확장(Cluster Autoscaler / Karpenter) → ④ 07 이미지 앱 → ⑤ 나머지 선택형. 실계정 검증은 한 계정 테스트 때 (eksadm terraform 설치 "2번" 필요)
+  - push `a52ef00`
+- **2026-12-10 3차 (③ 노드 확장: Cluster Autoscaler, mock 테스트만, 실계정 검증 전)**
+  - **사용자 확인**: CA·Karpenter는 사이트마다 **하나만**(`node_autoscaler` = null | "cluster-autoscaler" | "karpenter"). 구현 순서는 CA 먼저, Karpenter 다음 작업
+  - 06 `node_autoscaler`, `cluster_autoscaler`(차트 9.61.0, 이미지 v1.37.0, replicas 1). 이미지 `k8s/autoscaling/cluster-autoscaler`, 차트 `charts/cluster-autoscaler`
+  - Pod Identity 역할 `<np>-role-podca-01`: eks-pod-roles 템플릿 `pod-ca.json.tftpl` (조회 + `aws:ResourceTag/k8s.io/cluster-autoscaler/<클러스터> = owned` ASG만 SetDesiredCapacity·Terminate). 템플릿 변수 `cluster_name` 추가
+  - Helm 값: autoDiscovery clusterName, awsRegion, SA `cluster-autoscaler`, mgmt 배치, `iac-platform` 우선순위, expander least-waste, balance-similar-node-groups
+  - plan 막음: 폐쇄망인데 01-network endpoint `autoscaling` 없음(01-network endpoints 계약 읽음), 이미지 minor ≠ 클러스터 minor, `karpenter`(아직 구현 전)
+  - **module repo**: `aws-eks-workload/node-group` `lifecycle.ignore_changes = [scaling_config[0].desired_size]` → 05 apply가 Autoscaler가 바꾼 노드 수를 되돌리지 않음. desired는 처음 만들 때만, min·max는 반영
+  - 테스트: 06 17개 (새 4), 05-eks-node 24개, 04-eks 17개 통과
+  - 다음: Karpenter (svc 노드만, 노드 정의는 repo 안 Helm 차트, 노드 역할·인스턴스 프로필은 Terraform이 미리, SQS·EventBridge, endpoint sqs·ssm) → ④ 07 이미지 앱 → ⑤ 나머지 선택형
 - **2026-12-09 (Runner 외부 출구)** IAM·Route 53 API 경로 결정: cicd 03-runner tfvars `egress` — 폐쇄망은 고객 프록시(`egress.proxy.url`, 기본), 폐쇄망이 아니면 NAT. 프록시는 Runner가 job 환경 변수로 넣으므로 **이 repo 코드·tfvars 변경 없음** (`ci/README.md` 설명만). 실계정 확인은 cicd HANDOFF 8장
 - **2026-12-08 마감 (다른 환경에서 이어 감)** → cicd repo **`HANDOFF.md` 맨 위 "다른 환경에서 이어 갈 때"** 부터. 코드 변경 없음, 테스트 계정 test-iac 중지함. 다음: IAM·Route 53 경로 결정 → 서비스 계정 단계 → 이 repo 06·07
 - **2026-12-08 2차 (GitLab 파이프라인 실계정 실행 검증, cicd repo와 같이)**

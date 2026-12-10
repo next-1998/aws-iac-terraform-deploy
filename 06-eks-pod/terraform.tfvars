@@ -40,3 +40,12 @@ pod_security = {
   enabled = false # namespace Pod Security 라벨 (enforce baseline, warn restricted). 07-eks-app namespace도 같은 값
   # namespaces = ["<이미 있는 namespace>"]
 }
+
+# ── 노드 확장 (택1, 기본 없음) ─────────────────────────────
+# "cluster-autoscaler": 05 노드그룹을 min~max 안에서 조정 (폐쇄망 endpoint autoscaling 필요)
+# "karpenter"        : svc 노드를 Karpenter가 띄움 (다음 작업에서 구현)
+node_autoscaler = null
+cluster_autoscaler = {
+  # chart_version = "9.61.0"
+  # image_tag     = "v1.37.0" # 클러스터 버전과 minor가 같아야 함
+}

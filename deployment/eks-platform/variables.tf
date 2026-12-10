@@ -111,6 +111,25 @@ variable "chart_auth" {
   sensitive = true
 }
 
+variable "cluster_autoscaler" {
+  description = <<-EOT
+    Cluster Autoscaler (05-eks-node managed 노드그룹을 min~max 안에서 조정). null이면 안 만듦
+      chart     : { repository (oci://… 또는 null), name (차트 이름 또는 로컬 .tgz 경로), version }
+      image, image_tag, replicas
+  EOT
+  type = object({
+    chart = object({
+      repository = optional(string)
+      name       = string
+      version    = optional(string)
+    })
+    image     = string
+    image_tag = string
+    replicas  = number
+  })
+  default = null
+}
+
 variable "pod_roles" {
   description = "Pod Identity 역할 (eks-pod-roles pod_roles 형식). 키 lbc 등"
   type = map(object({

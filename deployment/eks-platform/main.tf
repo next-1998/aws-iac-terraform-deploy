@@ -155,3 +155,67 @@ resource "helm_release" "lbc" {
   # Pod가 뜨기 전에 권한(Pod Identity)이 있어야 함
   depends_on = [module.lbc_pod_identity]
 }
+
+# ── Cluster Autoscaler ─────────────────────────────────────
+#   EKS managed 노드그룹 ASG의 태그(k8s.io/cluster-autoscaler/<클러스터> = owned, enabled)로 대상을 찾음
+#   노드 수(desired)는 05-eks-node가 되돌리지 않음 (node-group 모듈 ignore_changes)
+locals {
+  ca_sa = "cluster-autoscaler"
+}
+
+module "ca_pod_identity" {
+  source = "../../../aws-iac-terraform-module/module/container/aws-eks-workload/pod-identity-association"
+  count  = var.cluster_autoscaler == null ? 0 : 1
+
+  cluster_name    = var.cluster.name
+  namespace       = "kube-system"
+  service_account = local.ca_sa
+  role_arn        = local.role_arns["ca"]
+
+  common_tags = var.common_tags
+  site        = var.site
+  stack       = "eks-platform"
+  key_target  = "ca"
+}
+
+resource "helm_release" "ca" {
+  count = var.cluster_autoscaler == null ? 0 : 1
+
+  name                = "cluster-autoscaler"
+  namespace           = "kube-system"
+  repository          = var.cluster_autoscaler.chart.repository
+  chart               = var.cluster_autoscaler.chart.name
+  version             = var.cluster_autoscaler.chart.version
+  repository_username = var.cluster_autoscaler.chart.repository == null ? null : try(var.chart_auth.username, null)
+  repository_password = var.cluster_autoscaler.chart.repository == null ? null : try(var.chart_auth.password, null)
+  wait                = true
+  timeout             = 600
+
+  values = [yamlencode({
+    cloudProvider    = "aws"
+    awsRegion        = var.cluster.region
+    autoDiscovery    = { clusterName = var.cluster.name }
+    fullnameOverride = "cluster-autoscaler"
+    replicaCount     = var.cluster_autoscaler.replicas
+    image = {
+      repository = var.cluster_autoscaler.image
+      tag        = var.cluster_autoscaler.image_tag
+    }
+    rbac = {
+      serviceAccount = {
+        create = true
+        name   = local.ca_sa # Pod Identity 연결과 같은 이름
+      }
+    }
+    nodeSelector      = var.placement.node_selector
+    tolerations       = var.placement.tolerations
+    priorityClassName = coalesce(var.platform_priority_class, "system-cluster-critical")
+    extraArgs = {
+      expander                      = "least-waste"
+      balance-similar-node-groups   = true # 같은 노드그룹을 AZ마다 나눈 경우 고르게
+      skip-nodes-with-local-storage = false
+    }
+  })]
+
+  depends_on = [module.ca_pod_identity]
+}

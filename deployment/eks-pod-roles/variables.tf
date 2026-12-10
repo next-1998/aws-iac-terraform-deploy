@@ -19,7 +19,7 @@ variable "resource_tags" {
 }
 
 variable "cluster_name" {
-  description = "EKS 클러스터 이름 (역할 설명에만 씀)"
+  description = "EKS 클러스터 이름 (역할 설명, ca 템플릿의 ASG 태그)"
   type        = string
 }
 
@@ -30,6 +30,7 @@ variable "pod_roles" {
       template    : 이 폴더 policies/pod-<template>.json.tftpl 인라인 정책 (null이면 없음)
                     fluentbit (Pod·노드 로그 그룹에 쓰기만), ebs-kms (EBS 키로 볼륨 암호화), externaldns (private zone 레코드만)
                     lbc (AWS Load Balancer Controller 공식 정책 v3.7.1, docs/install/iam_policy.json)
+                    ca (Cluster Autoscaler: 조회 + 이 클러스터 ASG만 크기 조정)
   EOT
   type = map(object({
     policy_arns = optional(list(string), [])

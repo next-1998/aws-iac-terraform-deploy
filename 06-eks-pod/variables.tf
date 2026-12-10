@@ -138,3 +138,43 @@ variable "pod_security" {
     error_message = "pod_security.namespaces에 시스템 namespace(kube-system, kube-public, kube-node-lease, default)는 넣지 않습니다."
   }
 }
+
+############################################################
+# 노드 확장 (README 3장 "노드 확장", 택1, 기본 없음)
+############################################################
+
+variable "node_autoscaler" {
+  description = <<-EOT
+    노드 자동 확장 (사이트마다 하나만)
+      null                 : 없음 (05-eks-node 노드그룹 크기 그대로)
+      "cluster-autoscaler" : 05 managed 노드그룹(mgmt·svc)을 min~max 안에서 조정 (cluster_autoscaler 설정)
+      "karpenter"          : svc 노드를 Karpenter가 띄움 (다음 작업에서 구현, 지금은 plan 막음)
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.node_autoscaler == null || contains(["cluster-autoscaler", "karpenter"], coalesce(var.node_autoscaler, "-"))
+    error_message = "node_autoscaler는 null, \"cluster-autoscaler\", \"karpenter\" 중 하나여야 합니다."
+  }
+}
+
+variable "cluster_autoscaler" {
+  description = <<-EOT
+    Cluster Autoscaler 설정 (node_autoscaler = "cluster-autoscaler"일 때)
+      chart_version (기본 9.61.0), image_tag (기본 v1.37.0: 클러스터 버전과 minor가 같아야 함), replicas (기본 1)
+    권한: Pod Identity 역할 <np>-role-podca-01 (이 클러스터 노드그룹 ASG만 크기 조정)
+    폐쇄망 endpoint: autoscaling (+ 04-eks 필수 목록의 ec2, eks, sts)
+  EOT
+  type = object({
+    chart_version = optional(string, "9.61.0")
+    image_tag     = optional(string, "v1.37.0")
+    replicas      = optional(number, 1)
+  })
+  default = {}
+
+  validation {
+    condition     = can(regex("^v[0-9]+[.][0-9]+[.][0-9]+$", var.cluster_autoscaler.image_tag)) && var.cluster_autoscaler.replicas >= 1
+    error_message = "cluster_autoscaler.image_tag는 v1.37.0 형식이어야 하고, replicas는 1 이상이어야 합니다."
+  }
+}
