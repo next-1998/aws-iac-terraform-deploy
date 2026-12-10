@@ -173,15 +173,15 @@ run "base_components_all_on" {
     values = { insecure_value = "{\"main\":{\"id\":\"fs-0123\"}}" }
   }
   override_data {
-    target = data.aws_ecr_repositories.this[0]
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
     values = { names = ["hw-iac/ecr-public/eks/aws-load-balancer-controller", "hw-iac/charts/aws-load-balancer-controller"] }
   }
   override_data {
-    target = data.aws_ecr_images.this["hw-iac/ecr-public/eks/aws-load-balancer-controller"]
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ecr-public/eks/aws-load-balancer-controller"]
     values = { image_ids = [{ image_tag = "v3.7.1", image_digest = "sha256:a" }] }
   }
   override_data {
-    target = data.aws_ecr_images.this["hw-iac/charts/aws-load-balancer-controller"]
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/aws-load-balancer-controller"]
     values = { image_ids = [{ image_tag = "3.7.1", image_digest = "sha256:b" }] }
   }
 
@@ -230,11 +230,11 @@ run "missing_image_blocks" {
     values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
   }
   override_data {
-    target = data.aws_ecr_repositories.this[0]
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
     values = { names = ["hw-iac/ecr-public/eks/aws-load-balancer-controller"] }
   }
   override_data {
-    target = data.aws_ecr_images.this["hw-iac/ecr-public/eks/aws-load-balancer-controller"]
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ecr-public/eks/aws-load-balancer-controller"]
     values = { image_ids = [{ image_tag = "v3.6.0", image_digest = "sha256:a" }] }
   }
 
@@ -323,7 +323,7 @@ run "other_registry_local_chart_missing" {
   }
 
   assert {
-    condition     = !local.same_ecr && length(data.aws_ecr_repositories.this) == 0 && output.images.charts.lbc == "./charts/aws-load-balancer-controller-3.7.1.tgz"
+    condition     = !local.same_ecr && !module.image_check[0].is_ecr && output.images.charts.lbc == "./charts/aws-load-balancer-controller-3.7.1.tgz"
     error_message = "다른 레지스트리는 ECR 조회를 하지 않고, 로컬 차트 경로를 보여야 합니다: ${jsonencode(output.images)}"
   }
   expect_failures = [output.platform, check.images_not_verified]
@@ -361,15 +361,15 @@ run "cluster_autoscaler_on" {
     values = { insecure_value = "{\"interface\":[\"ec2\",\"eks\",\"sts\",\"autoscaling\"]}" }
   }
   override_data {
-    target = data.aws_ecr_repositories.this[0]
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
     values = { names = ["hw-iac/k8s/autoscaling/cluster-autoscaler", "hw-iac/charts/cluster-autoscaler"] }
   }
   override_data {
-    target = data.aws_ecr_images.this["hw-iac/k8s/autoscaling/cluster-autoscaler"]
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/k8s/autoscaling/cluster-autoscaler"]
     values = { image_ids = [{ image_tag = "v1.37.0", image_digest = "sha256:a" }] }
   }
   override_data {
-    target = data.aws_ecr_images.this["hw-iac/charts/cluster-autoscaler"]
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/cluster-autoscaler"]
     values = { image_ids = [{ image_tag = "9.61.0", image_digest = "sha256:b" }] }
   }
 
@@ -469,15 +469,15 @@ run "karpenter_on" {
     values = { insecure_value = "{\"key_arns\":{\"ebs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/ebs\"}}" }
   }
   override_data {
-    target = data.aws_ecr_repositories.this[0]
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
     values = { names = ["hw-iac/ecr-public/karpenter/controller", "hw-iac/charts/karpenter"] }
   }
   override_data {
-    target = data.aws_ecr_images.this["hw-iac/ecr-public/karpenter/controller"]
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ecr-public/karpenter/controller"]
     values = { image_ids = [{ image_tag = "1.15.4", image_digest = "sha256:a" }] }
   }
   override_data {
-    target = data.aws_ecr_images.this["hw-iac/charts/karpenter"]
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/karpenter"]
     values = { image_ids = [{ image_tag = "1.15.4", image_digest = "sha256:b" }] }
   }
 

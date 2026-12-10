@@ -104,46 +104,24 @@ locals {
   )
   local_charts         = var.chart_source == "local" ? { for k, c in local.charts : k => "${path.module}/charts/${c.name}-${c.version}.tgz" } : {}
   missing_local_charts = [for k, p in local.local_charts : p if !fileexists(p)]
-
-  # 같은 계정·리전 ECR이면 있는지 확인 (다른 계정 ECR·다른 레지스트리는 확인 못 함 → check 경고)
-  ecr_match   = local.registry == null ? null : regex("^(?:([0-9]{12})\\.dkr\\.ecr\\.([a-z0-9-]+)\\.amazonaws\\.com(?:/(.*))?)?", local.registry)
-  ecr_account = try(local.ecr_match[0], null)
-  ecr_region  = try(local.ecr_match[1], null)
-  ecr_prefix  = try(local.ecr_match[2], null)
-  is_ecr      = local.ecr_account != null
-  same_ecr    = local.is_ecr && local.ecr_account == try(data.aws_caller_identity.current[0].account_id, "") && local.ecr_region == data.aws_region.current.region
-  check_ecr   = local.enabled && local.needs_images && local.same_ecr
-
-  # 저장소 이름 → 필요한 태그
-  ref_repo = { for k, p in local.required_refs : k => {
-    repo = join("/", compact([local.ecr_prefix, split(":", p)[0]]))
-    tag  = split(":", p)[1]
-  } }
 }
 
-data "aws_caller_identity" "current" {
-  count = local.enabled && local.needs_images && local.registry != null ? 1 : 0
-}
+# 같은 계정·리전 ECR이면 있는지 확인 (다른 계정 ECR·다른 레지스트리는 확인 못 함 → check 경고). 07-eks-app과 같은 코드
+module "image_check" {
+  source = "../deployment/ecr-image-check"
+  count  = local.enabled && local.needs_images && local.registry != null ? 1 : 0
 
-data "aws_ecr_repositories" "this" {
-  count = local.check_ecr ? 1 : 0
+  registry = local.registry
+  refs     = local.required_refs
 }
 
 locals {
-  existing_repos = toset(try(data.aws_ecr_repositories.this[0].names, []))
-  repos_to_read  = local.check_ecr ? toset([for k, r in local.ref_repo : r.repo if contains(local.existing_repos, r.repo)]) : toset([])
-}
-
-data "aws_ecr_images" "this" {
-  for_each        = local.repos_to_read
-  repository_name = each.key
-}
-
-locals {
-  repo_tags = { for r, d in data.aws_ecr_images.this : r => toset(compact([for i in d.image_ids : try(i.image_tag, "")])) }
-  missing_refs = local.check_ecr ? sort([
-    for k, r in local.ref_repo : "${r.repo}:${r.tag}" if !contains(try(local.repo_tags[r.repo], toset([])), r.tag)
-  ]) : []
+  is_ecr       = try(module.image_check[0].is_ecr, false)
+  same_ecr     = try(module.image_check[0].same_ecr, false)
+  ecr_account  = try(module.image_check[0].account, null)
+  ecr_prefix   = try(module.image_check[0].prefix, null)
+  ref_repo     = try(module.image_check[0].repos, {})
+  missing_refs = try(module.image_check[0].missing, [])
 }
 
 # ── 입력 오류 (하나라도 있으면 만들지 않음) ─────────────────

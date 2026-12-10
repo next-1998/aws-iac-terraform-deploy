@@ -1,9 +1,10 @@
 ############################################################
-# 07-eks-app (서비스용 Pod)
-#   지금은 EKS 접속 골격만: 04-eks·05-eks-node 계약 → kubernetes/helm provider (versions.tf) → 접속 확인
-#   서비스(앱)가 올라갈 자리(namespace, 리소스 한도, 서비스 계정 등)는 README "정할 것" 결정 뒤 추가 (앱 배포는 CI/CD)
-#   06-eks-pod 결과(/iac/<site>/06-eks-pod/platform)는 06-eks-pod가 계약을 만든 뒤 읽음
-#   읽는 값: /iac/<site>/04-eks/cluster, /iac/<site>/05-eks-node/nodes
+# 07-eks-app (서비스용 Pod, 보조 배포)
+#   앱 배포의 기본은 CI/CD. 이 단계는 이미 만들어진 이미지를 바로 올릴 때만 씀 (한 앱은 07 또는 CI/CD 한쪽만)
+#   EKS 접속: 04-eks·05-eks-node 계약 → kubernetes/helm provider (versions.tf) → 접속 확인
+#   앱 (namespace, Deployment, Service, Ingress, PDB): apps.tf → deployment/eks-app
+#   읽는 값: /iac/<site>/04-eks/cluster, /iac/<site>/05-eks-node/nodes,
+#            /iac/<site>/06-eks-pod/platform (있으면), /iac/<site>/01-network/base (Ingress를 쓸 때)
 #   배치: module.eks_access[0].placement.svc (관리 노드가 따로 있으면 nodeSelector iac/role = svc)
 ############################################################
 

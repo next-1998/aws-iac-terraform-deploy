@@ -1,0 +1,90 @@
+############################################################
+# 07-eks-app 앱 (README 3장). 보조 배포: 이미 만들어진 이미지를 바로 올림 (앱 배포의 기본은 CI/CD)
+#   06-eks-pod 계약(레지스트리, IngressClass, Pod Security) → 입력 검사 → (같은 계정 ECR이면) 이미지 확인 → deployment/eks-app
+#   오류가 하나라도 있으면 아무것도 만들지 않고 output apps가 이유를 보여 주며 막음
+############################################################
+
+locals {
+  apps_on    = local.enabled && length(var.apps) > 0
+  ingress_on = anytrue([for k, a in var.apps : a.ingress != null])
+}
+
+# 06-eks-pod 계약: 06에서 구성요소를 하나도 켜지 않았으면 없음 → 경로로 읽어 없으면 빈 값 (오류 아님)
+data "aws_ssm_parameters_by_path" "eks_pod" {
+  count = local.apps_on ? 1 : 0
+  path  = "/iac/${var.site}/06-eks-pod"
+}
+
+# 폐쇄망인지 (internet-facing Ingress 거부)
+data "aws_ssm_parameter" "network_base" {
+  count = local.apps_on && local.ingress_on ? 1 : 0
+  name  = "/iac/${var.site}/01-network/base"
+}
+
+locals {
+  # 계약은 비밀값이 아닌 String (by_path values는 provider가 민감 값으로 표시 → count에 쓰도록 풂)
+  eks_pod_values = try(nonsensitive(data.aws_ssm_parameters_by_path.eks_pod[0].values), data.aws_ssm_parameters_by_path.eks_pod[0].values, [])
+  eks_pod_params = try(zipmap(data.aws_ssm_parameters_by_path.eks_pod[0].names, local.eks_pod_values), {})
+  platform       = try(jsondecode(local.eks_pod_params["/iac/${var.site}/06-eks-pod/platform"]), {})
+  closed_net     = !try(jsondecode(data.aws_ssm_parameter.network_base[0].insecure_value).enable_public, false)
+
+  registry      = var.image_registry != null ? trimsuffix(var.image_registry, "/") : try(trimsuffix(local.platform.image_registry, "/"), null)
+  ingress_class = try(local.platform.ingress_class, null)
+  pod_security  = try(local.platform.pod_security, null)
+}
+
+# ── 이미지 확인 (06-eks-pod와 같은 코드) ─────────────────────
+module "image_check" {
+  source = "../deployment/ecr-image-check"
+  count  = local.apps_on && local.registry != null ? 1 : 0
+
+  registry = local.registry
+  refs     = { for k, a in var.apps : "app:${k}" => a.image }
+}
+
+locals {
+  same_ecr     = try(module.image_check[0].same_ecr, false)
+  missing_refs = try(module.image_check[0].missing, [])
+}
+
+# ── 입력 오류 (하나라도 있으면 만들지 않음) ─────────────────
+locals {
+  internet_apps = sort([for k, a in var.apps : k if try(a.ingress.scheme, "") == "internet-facing"])
+  root_apps     = sort([for k, a in var.apps : k if a.run_as_root])
+
+  apps_errors = local.apps_on ? compact([
+    local.registry == null ? "image_registry가 없습니다: 07 image_registry를 넣거나 06-eks-pod image_registry가 계약에 있어야 합니다." : "",
+    local.ingress_on && local.ingress_class == null ? "ingress를 쓰는 앱이 있는데 06-eks-pod IngressClass가 없습니다: 06 lb_controller를 켜세요." : "",
+    local.closed_net && length(local.internet_apps) > 0 ? "폐쇄망 사이트는 internet-facing Ingress를 쓸 수 없습니다: ${join(", ", local.internet_apps)}." : "",
+    try(local.pod_security.enforce, "") == "restricted" && length(local.root_apps) > 0 ? "06 Pod Security가 restricted라 root 실행(run_as_root)을 쓸 수 없습니다: ${join(", ", local.root_apps)}." : "",
+    length(local.missing_refs) > 0 ? "레지스트리에 없는 이미지: ${join(", ", local.missing_refs)}. 반입한 뒤 다시 plan하세요 (06-eks-pod README 4장)." : "",
+  ]) : []
+  apps_ok = local.access_ok && local.apps_on && length(local.apps_errors) == 0
+
+  # namespace → 라벨 (06 Pod Security 값이 있으면 같은 라벨)
+  app_namespaces = { for ns in distinct([for k, a in var.apps : a.namespace]) : ns => local.pod_security == null ? {} : {
+    "pod-security.kubernetes.io/enforce" = local.pod_security.enforce
+    "pod-security.kubernetes.io/warn"    = local.pod_security.warn
+    "pod-security.kubernetes.io/audit"   = local.pod_security.warn
+  } }
+}
+
+module "apps" {
+  source = "../deployment/eks-app"
+  count  = local.apps_ok ? 1 : 0
+
+  apps = { for k, a in var.apps : k => merge(a, {
+    image = "${local.registry}/${a.image}"
+  }) }
+  namespaces    = local.app_namespaces
+  placement     = module.eks_access[0].placement.svc
+  ingress_class = local.ingress_on ? local.ingress_class : null
+}
+
+# 같은 계정 ECR이 아니면 이미지가 있는지 확인하지 못함 (경고만)
+check "images_not_verified" {
+  assert {
+    condition     = !(local.apps_on && local.registry != null && !local.same_ecr)
+    error_message = "image_registry가 같은 계정·리전 ECR이 아니라 앱 이미지가 있는지 확인하지 않았습니다. 이미지가 없으면 apply 때 Pod가 이미지를 받지 못해 실패합니다."
+  }
+}

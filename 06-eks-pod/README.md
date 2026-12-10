@@ -149,7 +149,7 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 
 ## 8. 구현한 기반 구성요소 (2026-12-10, mock 테스트 21개 통과, 실계정 검증 전)
 
-코드: 단계 `platform.tf`(입력 검사·이미지 목록·ECR 확인·계약) + `deployment/eks-platform`(Kubernetes 리소스·Helm) + `deployment/eks-pod-roles` 템플릿 `lbc`.
+코드: 단계 `platform.tf`(입력 검사·이미지 목록·계약) + `deployment/ecr-image-check`(같은 계정 ECR에 이미지·차트 태그가 있는지 조회, 07-eks-app과 같이 씀) + `deployment/eks-platform`(Kubernetes 리소스·Helm) + `deployment/eks-pod-roles` 템플릿 `lbc`.
 
 | 입력 (`terraform.tfvars`) | 만드는 것 | 필요한 것 (없으면 plan 막음) |
 |---|---|---|

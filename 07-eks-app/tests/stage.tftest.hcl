@@ -4,6 +4,9 @@ mock_provider "aws" {
   mock_data "aws_region" {
     defaults = { region = "ap-northeast-2" }
   }
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "111111111111" }
+  }
 }
 
 mock_provider "kubernetes" {
@@ -128,4 +131,246 @@ run "reject_bad_exec_role" {
   }
 
   expect_failures = [output.cluster]
+}
+
+############################################################
+# 앱 (apps.tf → deployment/eks-app). 보조 배포: 이미 만들어진 이미지를 바로 올림
+############################################################
+
+run "apps_with_ingress" {
+  # 06 계약(레지스트리, IngressClass, Pod Security) + 같은 계정 ECR에 이미지 있음
+  command = plan
+
+  variables {
+    eks_app_enabled = true
+    apps = {
+      order-api = {
+        namespace = "order"
+        image     = "app/order/api:1.4.2"
+        cpu       = "250m"
+        memory    = "512Mi"
+        port      = 8080
+        ingress   = { host = "order.example.internal" }
+        env       = { PROFILE = "dev" }
+      }
+      order-batch = {
+        namespace = "order"
+        image     = "app/order/batch:1.0.0"
+        replicas  = 1
+        cpu       = "100m"
+        memory    = "256Mi"
+        cpu_limit = "500m"
+      }
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.eks_pod[0]
+    values = {
+      names  = ["/iac/simple/06-eks-pod/platform"]
+      values = [jsonencode({ image_registry = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac", ingress_class = "alb", pod_security = { enforce = "baseline", warn = "restricted" } })]
+    }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":false}" }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
+    values = { names = ["hw-iac/app/order/api", "hw-iac/app/order/batch"] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/app/order/api"]
+    values = { image_ids = [{ image_tag = "1.4.2", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/app/order/batch"]
+    values = { image_ids = [{ image_tag = "1.0.0", image_digest = "sha256:b" }] }
+  }
+
+  assert {
+    condition     = length(local.apps_errors) == 0 && length(module.apps) == 1 && output.images.verified
+    error_message = "오류 없이 만들어야 합니다: ${jsonencode(local.apps_errors)}"
+  }
+  assert {
+    condition     = module.apps[0].settings.containers["order-api"].image == "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/app/order/api:1.4.2"
+    error_message = "이미지는 레지스트리 + app 경로여야 합니다."
+  }
+  assert {
+    condition     = jsonencode(module.apps[0].settings.node_selector) == jsonencode({ "iac/role" = "svc" })
+    error_message = "관리 노드가 따로 있으면 svc 노드에만 두어야 합니다."
+  }
+  assert {
+    condition     = jsonencode(keys(module.apps[0].settings.namespaces)) == jsonencode(["order"]) && module.apps[0].settings.namespaces.order["pod-security.kubernetes.io/enforce"] == "baseline"
+    error_message = "namespace는 한 번만, 06 Pod Security 라벨을 붙여야 합니다: ${jsonencode(module.apps[0].settings.namespaces)}"
+  }
+  assert {
+    condition     = jsonencode([module.apps[0].settings.services, module.apps[0].settings.ingresses, module.apps[0].settings.pdbs]) == jsonencode([["order-api"], ["order-api"], ["order-api"]])
+    error_message = "Service·Ingress는 포트 있는 앱, PDB는 replicas 2 이상인 앱만"
+  }
+  assert {
+    condition     = module.apps[0].settings.ingress_annotations["order-api"]["alb.ingress.kubernetes.io/scheme"] == "internal" && module.apps[0].settings.ingress_annotations["order-api"]["alb.ingress.kubernetes.io/target-type"] == "ip"
+    error_message = "Ingress 기본은 internal, target-type ip"
+  }
+  assert {
+    condition     = jsonencode(module.apps[0].settings.containers["order-api"].limits) == jsonencode({ memory = "512Mi" }) && module.apps[0].settings.containers["order-batch"].limits.cpu == "500m" && module.apps[0].settings.containers["order-api"].run_as_non_root
+    error_message = "limits: memory = requests, cpu는 넣을 때만. 기본 runAsNonRoot"
+  }
+}
+
+run "registry_from_variable_without_06" {
+  # 06 계약이 없어도(구성요소 안 켬) image_registry를 넣으면 배포. Ingress 없음
+  command = plan
+
+  variables {
+    eks_app_enabled = true
+    image_registry  = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
+    apps = {
+      web = { namespace = "web", image = "app/web/nginx:1.27.0", replicas = 1, cpu = "100m", memory = "128Mi", port = 8080 }
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.eks_pod[0]
+    values = { names = [], values = [] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
+    values = { names = ["hw-iac/app/web/nginx"] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/app/web/nginx"]
+    values = { image_ids = [{ image_tag = "1.27.0", image_digest = "sha256:a" }] }
+  }
+
+  assert {
+    condition     = length(module.apps) == 1 && length(data.aws_ssm_parameter.network_base) == 0 && length(module.apps[0].settings.pdbs) == 0 && length(module.apps[0].settings.ingresses) == 0
+    error_message = "06 계약 없이 배포, Ingress 없으면 01-network를 읽지 않음, replicas 1이면 PDB 없음: ${jsonencode(local.apps_errors)}"
+  }
+  assert {
+    condition     = length(module.apps[0].settings.namespaces.web) == 0
+    error_message = "06 Pod Security 값이 없으면 namespace 라벨을 붙이지 않아야 합니다."
+  }
+}
+
+run "missing_image_blocks" {
+  command = plan
+
+  variables {
+    eks_app_enabled = true
+    image_registry  = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
+    apps = {
+      web = { namespace = "web", image = "app/web/nginx:1.27.1", cpu = "100m", memory = "128Mi" }
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.eks_pod[0]
+    values = { names = [], values = [] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
+    values = { names = ["hw-iac/app/web/nginx"] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/app/web/nginx"]
+    values = { image_ids = [{ image_tag = "1.27.0", image_digest = "sha256:a" }] }
+  }
+
+  assert {
+    condition     = jsonencode(local.missing_refs) == jsonencode(["hw-iac/app/web/nginx:1.27.1"]) && length(module.apps) == 0
+    error_message = "없는 이미지: ${jsonencode(local.missing_refs)}"
+  }
+  expect_failures = [output.apps]
+}
+
+run "no_registry_blocks" {
+  command = plan
+
+  variables {
+    eks_app_enabled = true
+    apps = {
+      web = { namespace = "web", image = "app/web/nginx:1.27.0", cpu = "100m", memory = "128Mi" }
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.eks_pod[0]
+    values = { names = [], values = [] }
+  }
+
+  assert {
+    condition     = length(module.apps) == 0 && length(module.image_check) == 0
+    error_message = "레지스트리가 없으면 만들지 않아야 합니다."
+  }
+  expect_failures = [output.apps]
+}
+
+run "ingress_needs_lb_controller_and_internal" {
+  # 06에 IngressClass 없음 + 폐쇄망에서 internet-facing + restricted에서 root 실행 → 모두 막음
+  command = plan
+
+  variables {
+    eks_app_enabled = true
+    apps = {
+      web = { namespace = "web", image = "app/web/nginx:1.27.0", cpu = "100m", memory = "128Mi", port = 8080, ingress = { scheme = "internet-facing" }, run_as_root = true }
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.eks_pod[0]
+    values = {
+      names  = ["/iac/simple/06-eks-pod/platform"]
+      values = [jsonencode({ image_registry = "harbor.example.internal/iac", ingress_class = null, pod_security = { enforce = "restricted", warn = "restricted" } })]
+    }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"enable_public\":false}" }
+  }
+
+  assert {
+    condition     = length(local.apps_errors) == 3 && length(module.apps) == 0 && !local.same_ecr
+    error_message = "IngressClass 없음, internet-facing, root 실행 세 가지를 막아야 합니다: ${jsonencode(local.apps_errors)}"
+  }
+  expect_failures = [output.apps, check.images_not_verified]
+}
+
+run "reject_latest_tag" {
+  command = plan
+
+  variables {
+    eks_app_enabled = true
+    apps = {
+      web = { namespace = "web", image = "app/web/nginx:latest", cpu = "100m", memory = "128Mi" }
+    }
+  }
+
+  expect_failures = [var.apps]
+}
+
+run "reject_outside_app_path_and_system_namespace" {
+  command = plan
+
+  variables {
+    eks_app_enabled = true
+    apps = {
+      web = { namespace = "kube-system", image = "ecr-public/nginx/nginx:1.27.0", cpu = "100m", memory = "128Mi" }
+    }
+  }
+
+  expect_failures = [var.apps]
+}
+
+run "reject_ingress_without_port" {
+  command = plan
+
+  variables {
+    eks_app_enabled = true
+    apps = {
+      web = { namespace = "web", image = "app/web/nginx:1.27.0", cpu = "100m", memory = "128Mi", ingress = {} }
+    }
+  }
+
+  expect_failures = [var.apps]
 }

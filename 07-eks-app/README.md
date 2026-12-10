@@ -1,18 +1,17 @@
-# 07-eks-app — 서비스용 Pod (설계)
+# 07-eks-app — 서비스용 Pod 보조 배포
 
-> **상태**: **설계 (2026-12-10 반영: 이미지 앱만, 입력 형식)** + EKS 접속 골격 (2026-12-04, 실계정 검증 전). 앱 코드는 아직 없음 ([06-eks-pod 6장](../06-eks-pod/README.md#6-구현-순서-제안) 3번). 관리용 Pod는 [06-eks-pod](../06-eks-pod/README.md)에서 다룹니다.
+> **상태**: **구현 (2026-12-11, mock 테스트 14개 통과, 실계정 검증 전)**. 관리용 Pod는 [06-eks-pod](../06-eks-pod/README.md)에서 다룹니다.
 >
 > EKS 접속·실행 위치는 06-eks-pod와 같은 코드입니다 → [06-eks-pod README 0장](../06-eks-pod/README.md#0-eks-접속-0607-공용-코드-있음). 이 단계 스위치는 `eks_app_enabled`, 서비스용 배치 값은 `placement.svc`.
 
 ## 1. 한눈에 보기
 
-EKS 위에 **서비스(업무) 워크로드**를 배포하는 단계입니다.
+**앱 배포의 기본은 CI/CD입니다.** 이 단계는 **이미 만들어진 이미지를 바로 올리는 보조 배포**입니다 (사용자 결정, 2026-12-04·12-11).
 
-- **쓰는 경우 (사용자 결정, 2026-12-04)**: 업무 앱을 **컨테이너 이미지로 EKS에 올리는 프로젝트**에서 씁니다. 그런 프로젝트가 아니면 배포하지 않습니다 (선택 단계).
-- **맡는 범위 (사용자 결정, 2026-12-04): 이미지 앱만.** 이미 만들어진 이미지를 그대로 올리는 앱(소스 빌드 없음)을 이 단계가 배포합니다.
-  - 소스에서 이미지를 만들어 배포하는 앱은 **CI/CD 파이프라인**이 배포합니다 (Terraform이 배포하지 않음).
-  - **한 앱은 07 또는 CI/CD 한쪽만** 관리합니다. 같은 앱을 둘이 관리하면 서로 덮어씁니다.
-- 06-eks-pod가 깔아 둔 기반(LB Controller, IngressClass, StorageClass)을 씁니다 → 06-eks-pod 다음 번호 (번호 원칙)
+- 소스에서 이미지를 만들어 배포하는 앱, 기능이 많이 필요한 앱(HPA, 볼륨, AWS 권한, Secret 등)은 **CI/CD 파이프라인**이 배포합니다.
+- **한 앱은 07 또는 CI/CD 한쪽만** 관리합니다. 같은 앱을 둘이 관리하면 서로 덮어씁니다.
+- 선택 단계입니다. 앱을 넣지 않으면(`apps = {}`) 아무것도 만들지 않습니다.
+- 06-eks-pod가 깔아 둔 기반(IngressClass, Pod Security 수준, 레지스트리)을 씁니다 → 06-eks-pod 다음 번호
 - 관리용 변경(06-eks-pod)이 서비스 배포에 영향을 주지 않도록 state를 분리합니다.
 
 ## 2. 노드 배치 (06-eks-pod와 같은 원칙)
@@ -24,32 +23,50 @@ EKS 위에 **서비스(업무) 워크로드**를 배포하는 단계입니다.
 
 판단은 05-eks-node 계약 값(`placement.separated`)으로 코드가 자동으로 합니다.
 
-## 3. 앱 입력 (사용자 결정 2026-12-04, 세부 형식은 구현 때 확인)
+## 3. 앱 입력 (`terraform.tfvars` `apps`)
 
-입력은 `src/apps.csv` 또는 tfvars `apps` (같은 앱이 두 곳에 있으면 plan 에러, 다른 단계 CSV와 같은 방식).
-
-| 항목 | 내용 |
+| 항목 | 규칙·기본값 |
 |---|---|
-| 이름, namespace | 앱 이름 (k8s 이름 규칙), 넣을 namespace (없으면 이 단계가 만듦) |
-| 이미지 | **태그 필수** (`latest` 거부). 경로 규칙은 06-eks-pod 4장과 같음, 업무 앱은 `<레지스트리>/app/<서비스>/…` |
-| replicas, 리소스 | 개수, CPU·메모리 requests/limits (필수) |
-| 포트, ingress | 컨테이너 포트, 외부 노출 여부·호스트·경로 (06의 IngressClass `alb` 또는 Istio) |
-| HPA | 최소·최대, CPU 목표 (선택) |
-| PVC | 크기, StorageClass (06의 gp3·EFS, 선택) |
-| env, Secret 참조 | 환경 변수, Secret 이름 (06 External Secrets를 쓰면 그 Secret) |
-| AWS 권한 | Pod Identity 정책 (선택) |
+| 이름 (키) | Deployment·Service·Ingress 이름. 소문자로 시작, 소문자·숫자·-, 40자 이하 |
+| `namespace` | 이 단계가 만듦. 시스템 namespace(default, kube-system 등) 안 됨. 다른 곳에서 이미 만든 namespace면 apply 실패 |
+| `image` | 레지스트리 아래 `app/<서비스>/<이름>:<태그>`. **태그 필수, `latest` 안 됨** |
+| `replicas` | 기본 2. 2 이상이면 PDB(한 번에 하나씩만 중단)도 만듦 |
+| `cpu`, `memory` | requests (필수, 예: `250m`, `512Mi`) |
+| `cpu_limit`, `memory_limit` | cpu limit은 넣을 때만 (기본 없음), memory limit 기본 = memory |
+| `port` | 넣으면 Service(ClusterIP) 만듦 |
+| `ingress` | `{ host (선택), path (기본 "/"), scheme (기본 internal) }`. port 필요. 06 LB Controller의 IngressClass(ALB, 대상 = Pod IP), HTTP(80)만. 폐쇄망 사이트는 internet-facing 안 됨 |
+| `env` | 환경 변수 (비밀값은 넣지 않음) |
+| `run_as_root` | 기본 false. 아래 컨테이너 보안 기본값 중 runAsNonRoot만 풂. 06 Pod Security가 restricted면 안 됨 |
 
-**만드는 것**: namespace, Deployment, Service, Ingress, HPA, PDB(replicas 2 이상), ServiceAccount + Pod Identity 역할 `<np>-role-app<앱>-01`
+예시는 [terraform.tfvars](terraform.tfvars).
+
+**만드는 것**: namespace, Deployment, Service(포트가 있을 때), Ingress(`ingress`가 있을 때), PDB(replicas 2 이상)
+
+**자동으로 정하는 것**
+- 레지스트리: `image_registry`(null이면 06-eks-pod 계약 `image_registry`)
+- 이미지 확인: 같은 계정·리전 ECR이면 이미지 태그가 있는지 plan 때 확인하고, 없으면 막음 (`deployment/ecr-image-check`, 06과 같은 코드). 다른 레지스트리면 경고만
+- namespace 라벨: 06 Pod Security 수준(enforce·warn·audit)을 07이 만드는 namespace에도 붙임
+- 컨테이너 보안 기본값: runAsNonRoot, seccomp RuntimeDefault, 권한 상승 금지, capabilities 모두 제거 (restricted 수준)
+
+**plan을 막는 경우**: 레지스트리 없음, 이미지 없음(같은 계정 ECR), ingress를 쓰는데 06 IngressClass 없음, 폐쇄망에서 internet-facing, restricted인데 root 실행
+
+**넣지 않은 것** (보조 배포라 제외, 필요하면 CI/CD에서): CSV 입력, HPA, PVC, Pod Identity(AWS 권한), Secret 참조, namespace 한도, HTTPS 인증서
 
 ## 4. 정할 것
 
 | # | 항목 | 상태 |
 |---|---|---|
-| 1 | 워크로드 배포 방식 | 정함: 이미지 앱 = 07, 소스 빌드 앱 = CI/CD. 한 앱은 한쪽만 |
-| 2 | 앱 입력 형식 | 정함 (3장). 열 이름·기본값은 구현 때 확인 |
+| 1 | 워크로드 배포 방식 | 정함: 기본은 CI/CD, 07은 이미 만들어진 이미지 보조 배포. 한 앱은 한쪽만 |
+| 2 | 앱 입력 형식 | 정함 (3장, 2026-12-11) |
 | 3 | OpenSearch 로그 | 서비스 namespace를 05-eks-node `eks_log_namespaces`에 넣으면 namespace별 로그 그룹·인덱스 |
-| 4 | 이미지 저장소 | 경로 규칙 `app/<서비스>/…` (cicd repo 02-registry와 같음). 저장소를 어디에 만들지(사이트 ECR / DevOps 중앙 ECR)는 레지스트리 입력과 같이 (06 정할 것 9) |
-| 5 | 이미지 반입 | 이미지 앱은 이미 있는 이미지를 반입 (06-eks-pod 4장과 같은 방법) |
-| 6 | namespace 한도 | ResourceQuota·LimitRange를 namespace마다 둘지 (제안: 선택 입력) |
+| 4 | 이미지 저장소 | 경로 규칙 `app/<서비스>/…` (cicd repo 02-registry와 같음). 지금은 같은 계정 ECR, 멀티 계정은 Control Tower 단계에서 |
+| 5 | 이미지 반입 | 이미 있는 이미지를 반입 (06-eks-pod 4장과 같은 방법) |
 
-- 읽는 값: `/iac/<site>/04-eks/cluster`, `/iac/<site>/05-eks-node/nodes`, `/iac/<site>/06-eks-pod/platform`
+- 읽는 값: `/iac/<site>/04-eks/cluster`, `/iac/<site>/05-eks-node/nodes`, `/iac/<site>/06-eks-pod/platform`(있으면), `/iac/<site>/01-network/base`(Ingress를 쓸 때)
+
+## 5. 실계정에서 확인할 것
+
+- 앱 하나(포트·Ingress 포함) 배포 → Pod가 svc 노드에 뜨는지, ALB(internal)가 만들어지고 Pod IP로 연결되는지
+- 이미지가 없는 태그 → plan에서 막히는지
+- restricted namespace에서 기본 보안값으로 Pod가 뜨는지 (이미지가 root 사용자로 만들어졌으면 runAsNonRoot 때문에 실패 → `run_as_root` 또는 이미지 수정)
+- destroy 때 Ingress(ALB)가 지워진 뒤 namespace가 지워지는지

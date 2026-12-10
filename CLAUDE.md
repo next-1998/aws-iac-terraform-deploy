@@ -44,6 +44,17 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-11 (④ 07-eks-app 앱 보조 배포 구현, mock 테스트만, 실계정 검증 전, 커밋 전)**
+  - **사용자 결정**: 07은 **보조 배포**(이미 만들어진 이미지를 바로 올림). 앱 배포의 기본은 CI/CD → 범위 축소: CSV·HPA·PVC·Pod Identity·Secret 참조·namespace 한도·공용 Helm 차트 **안 함**. 이미지 확인은 **A안**(06 코드를 공용으로 빼서 같이 씀)
+  - 새 공용 조합 `deployment/ecr-image-check` (조회만: 같은 계정·리전 ECR이면 `aws_ecr_repositories`+`aws_ecr_images`로 태그 확인, 출력 is_ecr·same_ecr·account·prefix·repos·missing). **06 `platform.tf`도 이것을 씀** (06 테스트 override 대상만 `module.image_check[0].data...`로 바꿈, 21개 그대로 통과)
+  - 07 `apps.tf` + 새 조합 `deployment/eks-app` (kubernetes 리소스: namespace, Deployment, Service, Ingress, PDB)
+    - 입력 `apps` (tfvars만): namespace, image(`app/<서비스>/<이름>:<태그>`, latest 거부), replicas(2), cpu·memory requests(필수), cpu_limit(없음)·memory_limit(=memory), port, ingress{host, path "/", scheme internal}, env, run_as_root(false). `image_registry`(null이면 06 계약)
+    - 06 계약은 `aws_ssm_parameters_by_path`로 읽음 (06에서 아무것도 안 켜서 계약이 없어도 오류 아님)
+    - 자동: svc 배치, 06 Pod Security 라벨을 07 namespace에, 컨테이너 보안 기본(runAsNonRoot, seccomp RuntimeDefault, 권한 상승 금지, capabilities drop ALL), PDB(replicas ≥ 2, maxUnavailable 1), Ingress annotation scheme·target-type ip
+    - plan 막음: 레지스트리 없음, ECR에 이미지 없음, ingress인데 06 IngressClass 없음, 폐쇄망 internet-facing, restricted인데 run_as_root. 다른 레지스트리는 check 경고
+  - 테스트: 07 14개 통과 (새 8), 06 21개 회귀 통과
+  - 문서: 07 README 전면 갱신(3장 입력, 넣지 않은 것, 5장 실계정 확인), 06 README 8장 코드 줄, 루트 README 07 줄, tfvars 예시
+  - 다음: ⑤ 06 나머지 선택형 (Istio, Kyverno, KEDA, External Secrets, Prometheus·Grafana) 또는 06·07 실계정 검증
 - **2026-12-10 (06·07 README 설계 반영, 코드 변경 없음)** — 진행 순서 ①
   - `06-eks-pod/README.md`: 3장 구성요소 전부 선택형(기본 꺼짐) 표 + Pod Identity, 노드 확장 CA/Karpenter 택1(Karpenter는 svc만), 4장 이미지·차트 반입(경로 규칙 = cicd 02-registry `ecr-public/`·`k8s/`·`quay/`·`docker-hub/`·`app/<서비스>/`, 입력 `image_registry`, 필요 이미지 목록·없는 이미지 plan 막기), 5장 정할 것, 6장 구현 순서
   - `07-eks-app/README.md`: 이미지 앱만(소스 빌드 앱은 CI/CD, 한 앱은 한쪽만), 3장 앱 입력(`src/apps.csv`/tfvars) 항목과 만드는 것
