@@ -1,0 +1,5 @@
+apiVersion: v2
+name: karpenter-nodes
+description: Karpenter EC2NodeClass and NodePool for svc nodes (values are built by Terraform, deployment/eks-platform/karpenter.tf)
+type: application
+version: 1.0.0

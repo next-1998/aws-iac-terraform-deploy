@@ -437,7 +437,9 @@ run "cluster_autoscaler_version_mismatch_blocks" {
   expect_failures = [output.platform, check.images_not_verified]
 }
 
-run "karpenter_not_yet" {
+# ── Karpenter (svc 노드만) ─────────────────────────────────
+# 04-eks 계약에 svc1 칸 서브넷·클러스터 SG, 05-eks-node 계약에 svc1 노드그룹(EKS 최적화 AMI)이 있는 클러스터
+run "karpenter_on" {
   command = plan
 
   variables {
@@ -447,9 +449,201 @@ run "karpenter_not_yet" {
   }
 
   override_data {
+    target = data.aws_ssm_parameter.cluster[0]
+    values = { insecure_value = "{\"cluster_name\":\"hw-iac-dev-an2-eks-main-01\",\"name\":\"hw-iac-dev-an2-eks-main-01\",\"version\":\"1.37\",\"endpoint\":\"https://MOCK.gr7.ap-northeast-2.eks.amazonaws.com\",\"certificate_authority\":\"Q0E=\",\"cluster_security_group_id\":\"sg-cluster\",\"slot_subnet_ids\":{\"mgmt\":{\"ap-northeast-2a\":\"subnet-m1\"},\"svc1\":{\"ap-northeast-2a\":\"subnet-s1a\",\"ap-northeast-2c\":\"subnet-s1c\"}}}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.nodes[0]
+    values = { insecure_value = "{\"cluster_name\":\"hw-iac-dev-an2-eks-main-01\",\"placement\":{\"separated\":true,\"label_key\":\"iac/role\",\"mgmt_selector\":{\"iac/role\":\"mgmt\"},\"svc_selector\":{\"iac/role\":\"svc\"},\"mgmt_tolerations\":[{\"key\":\"CriticalAddonsOnly\",\"operator\":\"Exists\",\"effect\":\"NoSchedule\"}],\"mgmt_taint\":\"CriticalAddonsOnly=true:NoSchedule\"},\"node_groups\":{\"mgmt\":{\"slot\":\"mgmt\",\"sg_id\":\"sg-ngmgmt\",\"ami\":\"AL2023_x86_64_STANDARD\",\"release_version\":\"1.37.0-20261101\"},\"app\":{\"slot\":\"svc1\",\"sg_id\":\"sg-ngapp\",\"ami\":\"AL2023_x86_64_STANDARD\",\"release_version\":\"1.37.0-20261120\"}}}" }
+  }
+  override_data {
     target = data.aws_ssm_parameter.network_base[0]
-    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":false}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_endpoints[0]
+    values = { insecure_value = "{\"interface\":[\"ec2\",\"eks\",\"sts\",\"sqs\",\"ssm\"]}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_kms[0]
+    values = { insecure_value = "{\"key_arns\":{\"ebs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/ebs\"}}" }
+  }
+  override_data {
+    target = data.aws_ecr_repositories.this[0]
+    values = { names = ["hw-iac/ecr-public/karpenter/controller", "hw-iac/charts/karpenter"] }
+  }
+  override_data {
+    target = data.aws_ecr_images.this["hw-iac/ecr-public/karpenter/controller"]
+    values = { image_ids = [{ image_tag = "1.15.4", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = data.aws_ecr_images.this["hw-iac/charts/karpenter"]
+    values = { image_ids = [{ image_tag = "1.15.4", image_digest = "sha256:b" }] }
   }
 
-  expect_failures = [output.platform]
+  assert {
+    condition     = length(local.platform_errors) == 0 && module.platform[0].platform.node_autoscaler == "karpenter" && module.platform[0].platform.karpenter.node_pool == "svc"
+    error_message = "오류 없이 만들어야 합니다: ${jsonencode(local.platform_errors)}"
+  }
+  assert {
+    condition     = jsonencode(local.kp_subnets) == jsonencode(["subnet-s1a", "subnet-s1c"]) && jsonencode(module.platform[0].settings.kp_node_class.subnetSelectorTerms) == jsonencode([{ id = "subnet-s1a" }, { id = "subnet-s1c" }])
+    error_message = "노드 서브넷은 04-eks svc1 칸이어야 합니다: ${jsonencode(module.platform[0].settings.kp_node_class.subnetSelectorTerms)}"
+  }
+  assert {
+    condition     = jsonencode(module.platform[0].settings.kp_node_class.securityGroupSelectorTerms) == jsonencode([{ id = "sg-cluster" }, { id = "sg-ngapp" }])
+    error_message = "노드 SG는 클러스터 SG + 같은 칸 노드그룹 SG여야 합니다: ${jsonencode(module.platform[0].settings.kp_node_class.securityGroupSelectorTerms)}"
+  }
+  assert {
+    condition     = jsonencode(module.platform[0].settings.kp_node_class.amiSelectorTerms) == jsonencode([{ alias = "al2023@v20261120" }]) && !contains(keys(module.platform[0].settings.kp_node_class), "amiFamily")
+    error_message = "AMI는 같은 칸 노드그룹 release_version 날짜의 alias여야 합니다: ${jsonencode(module.platform[0].settings.kp_node_class.amiSelectorTerms)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.kp_node_class.blockDeviceMappings[0].ebs.kmsKeyID == "arn:aws:kms:ap-northeast-2:111111111111:key/ebs" && module.platform[0].settings.kp_node_class.blockDeviceMappings[0].ebs.volumeSize == "50Gi" && module.platform[0].settings.kp_node_class.metadataOptions.httpPutResponseHopLimit == 2
+    error_message = "루트 디스크·IMDS: ${jsonencode(module.platform[0].settings.kp_node_class)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.kp_node_pool.template.metadata.labels["iac/role"] == "svc" && !contains(keys(module.platform[0].settings.kp_node_pool.template.spec), "taints") && module.platform[0].settings.kp_node_pool.limits.cpu == "100"
+    error_message = "NodePool: ${jsonencode(module.platform[0].settings.kp_node_pool)}"
+  }
+  assert {
+    condition     = jsonencode([for r in module.platform[0].settings.kp_node_pool.template.spec.requirements : r.values if r.key == "kubernetes.io/arch"][0]) == jsonencode(["amd64"])
+    error_message = "기본 아키텍처는 같은 칸 노드그룹(x86_64) → amd64여야 합니다."
+  }
+  assert {
+    condition     = module.platform[0].settings.kp_values.settings.isolatedVPC && module.platform[0].settings.kp_values.settings.clusterEndpoint == "https://MOCK.gr7.ap-northeast-2.eks.amazonaws.com" && module.platform[0].settings.kp_values.controller.image.repository == "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/ecr-public/karpenter/controller" && module.platform[0].settings.kp_values.controller.image.digest == "" && module.platform[0].settings.kp_values.serviceAccount.name == "karpenter" && module.platform[0].settings.kp_values.nodeSelector["iac/role"] == "mgmt"
+    error_message = "컨트롤러 값: ${jsonencode(module.platform[0].settings.kp_values)}"
+  }
+  assert {
+    condition     = length(module.platform[0].settings.kp_events) == 5 && jsonencode(module.platform[0].settings.kp_events.spot["detail-type"]) == jsonencode(["EC2 Spot Instance Interruption Warning"])
+    error_message = "중단 알림 EventBridge 규칙 5개: ${jsonencode(module.platform[0].settings.kp_events)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.kp_chart.repository == "oci://111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/charts" && module.platform[0].settings.kp_chart.version == "1.15.4" && module.platform[0].settings.ca_values == null
+    error_message = "차트: ${jsonencode(module.platform[0].settings.kp_chart)}"
+  }
+}
+
+# custom AMI 노드그룹 → 그 AMI id + amiFamily AL2023, arm 노드그룹 → arm64, taint·라벨 사용자 값
+run "karpenter_custom_ami_from_node_group" {
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "harbor.example.internal/iac"
+    chart_source    = "local"
+    node_autoscaler = "karpenter"
+    karpenter = {
+      slot   = "svc2"
+      labels = { team = "a", "iac/role" = "x" }
+      taints = [{ key = "dedicated", value = "batch", effect = "NoSchedule" }]
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.cluster[0]
+    values = { insecure_value = "{\"cluster_name\":\"hw-iac-dev-an2-eks-main-01\",\"name\":\"hw-iac-dev-an2-eks-main-01\",\"version\":\"1.37\",\"endpoint\":\"https://MOCK.gr7.ap-northeast-2.eks.amazonaws.com\",\"certificate_authority\":\"Q0E=\",\"cluster_security_group_id\":\"sg-cluster\",\"slot_subnet_ids\":{\"svc2\":{\"ap-northeast-2a\":\"subnet-s2a\"}}}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.nodes[0]
+    values = { insecure_value = "{\"cluster_name\":\"hw-iac-dev-an2-eks-main-01\",\"placement\":{\"separated\":true,\"label_key\":\"iac/role\",\"mgmt_selector\":{\"iac/role\":\"mgmt\"},\"svc_selector\":{\"iac/role\":\"svc\"},\"mgmt_tolerations\":[],\"mgmt_taint\":null},\"node_groups\":{\"batch\":{\"slot\":\"svc2\",\"sg_id\":\"sg-ngbatch\",\"ami\":\"ami-0abc\",\"release_version\":null},\"arm\":{\"slot\":\"svc2\",\"sg_id\":\"sg-ngarm\",\"ami\":\"AL2023_ARM_64_STANDARD\",\"release_version\":\"1.37.0-20261120\"}}}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":true}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_kms[0]
+    values = { insecure_value = "{\"key_arns\":{\"ebs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/ebs\"}}" }
+  }
+
+  assert {
+    condition     = local.kp_ami_id == "ami-0abc" && local.kp_ami_alias == null && local.kp_arm
+    error_message = "custom AMI 노드그룹이 있으면 그 AMI: id=${coalesce(local.kp_ami_id, "null")}, alias=${coalesce(local.kp_ami_alias, "null")}"
+  }
+  assert {
+    condition     = jsonencode(local.karpenter_settings.labels) == jsonencode({ "iac/role" = "svc", team = "a" }) && local.karpenter_settings.isolated_vpc == false
+    error_message = "라벨은 사용자 값 + iac/role = svc(코드 우선): ${jsonencode(local.karpenter_settings.labels)}"
+  }
+  # 차트 .tgz가 없어 막힘 (local), 다른 레지스트리라 경고
+  expect_failures = [output.platform, check.images_not_verified]
+}
+
+run "karpenter_missing_endpoint_and_ami_blocks" {
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "harbor.example.internal/iac"
+    chart_source    = "local"
+    node_autoscaler = "karpenter"
+  }
+
+  # svc1 칸 노드그룹이 없음 → AMI를 정할 수 없음
+  override_data {
+    target = data.aws_ssm_parameter.cluster[0]
+    values = { insecure_value = "{\"cluster_name\":\"hw-iac-dev-an2-eks-main-01\",\"name\":\"hw-iac-dev-an2-eks-main-01\",\"version\":\"1.37\",\"endpoint\":\"https://MOCK.gr7.ap-northeast-2.eks.amazonaws.com\",\"certificate_authority\":\"Q0E=\",\"cluster_security_group_id\":\"sg-cluster\",\"slot_subnet_ids\":{\"svc1\":{\"ap-northeast-2a\":\"subnet-s1a\"}}}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":false}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_endpoints[0]
+    values = { insecure_value = "{\"interface\":[\"ec2\",\"eks\",\"sts\"]}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_kms[0]
+    values = { insecure_value = "{\"key_arns\":{\"ebs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/ebs\"}}" }
+  }
+
+  assert {
+    condition     = jsonencode(local.kp_missing_ep) == jsonencode(["sqs", "ssm"]) && local.kp_ami_id == null && local.kp_ami_alias == null
+    error_message = "sqs·ssm endpoint와 AMI가 없다고 나와야 합니다: ${jsonencode(local.kp_missing_ep)}"
+  }
+  assert {
+    condition     = length(module.platform) == 0
+    error_message = "오류가 있으면 아무것도 만들지 않아야 합니다."
+  }
+  expect_failures = [output.platform, check.images_not_verified]
+}
+
+run "karpenter_requires_separate_mgmt_nodes" {
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "harbor.example.internal/iac"
+    chart_source    = "local"
+    node_autoscaler = "karpenter"
+    karpenter       = { ami_alias = "al2023@v20261120" }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.nodes[0]
+    values = { insecure_value = "{\"cluster_name\":\"hw-iac-dev-an2-eks-main-01\",\"placement\":{\"separated\":false,\"label_key\":\"iac/role\",\"mgmt_selector\":{},\"svc_selector\":{},\"mgmt_tolerations\":[],\"mgmt_taint\":null}}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":true}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_kms[0]
+    values = { insecure_value = "{\"key_arns\":{\"ebs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/ebs\"}}" }
+  }
+
+  assert {
+    condition     = length([for e in local.platform_errors : e if strcontains(e, "관리 노드(mgmt)가 따로 없습니다")]) == 1
+    error_message = "관리 노드가 따로 없으면 막아야 합니다: ${jsonencode(local.platform_errors)}"
+  }
+  expect_failures = [output.platform, check.images_not_verified]
+}
+
+run "reject_karpenter_latest_alias" {
+  command = plan
+
+  variables {
+    karpenter = { ami_alias = "al2023@latest" }
+  }
+
+  expect_failures = [var.karpenter]
 }

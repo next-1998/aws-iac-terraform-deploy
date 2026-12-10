@@ -4,6 +4,8 @@
 #   04-eks(클러스터: vpc-cni `cni`)와 05-eks-node(노드 addon 역할)가 같이 씀
 ############################################################
 data "aws_partition" "current" {}
+data "aws_region" "current" {}
+data "aws_caller_identity" "current" {}
 
 locals {
   pod_template_vars = {
@@ -13,6 +15,11 @@ locals {
     zone_id         = coalesce(var.private_zone_id, "-")
     opensearch_arn  = coalesce(var.opensearch_arn, "-") # fluentbit: OpenSearch 쓰기 (IAM aoss:APIAccessAll + 05-eks-node data access 정책)
     cluster_name    = var.cluster_name                  # ca: 이 클러스터 노드그룹 ASG(태그 k8s.io/cluster-autoscaler/<클러스터> = owned)만 조정
+    region          = data.aws_region.current.region
+    account_id      = data.aws_caller_identity.current.account_id
+    # karpenter: 노드 역할 PassRole, 중단 알림 큐 읽기 (인스턴스 프로필은 Terraform이 미리 만들어 생성·삭제 권한 없음)
+    karpenter_node_role_arn = coalesce(var.karpenter.node_role_arn, "-")
+    karpenter_queue_arn     = coalesce(var.karpenter.queue_arn, "-")
   }
 }
 

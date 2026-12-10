@@ -136,7 +136,7 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 ## 6. 구현 순서 (제안)
 
 1. **기반** — **구현함 (2026-12-10, 8장)**: StorageClass(gp3·EFS), LB Controller + IngressClass, PriorityClass·namespace 기본값, 이미지 경로 규칙·필요 이미지 목록·없는 이미지 검사
-2. **노드 확장** — Cluster Autoscaler **구현함 (2026-12-10, 8장)**, Karpenter 다음 작업
+2. **노드 확장** — Cluster Autoscaler·Karpenter **구현함 (2026-12-10, 8장)**
 3. 07-eks-app 이미지 앱
 4. 나머지 선택형: Istio, Kyverno, KEDA, External Secrets, Prometheus·Grafana
 
@@ -147,7 +147,7 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 
 04-eks → 05-eks-node → **06-eks-pod** → 07-eks-app
 
-## 8. 구현한 기반 구성요소 (2026-12-10, mock 테스트 17개 통과, 실계정 검증 전)
+## 8. 구현한 기반 구성요소 (2026-12-10, mock 테스트 21개 통과, 실계정 검증 전)
 
 코드: 단계 `platform.tf`(입력 검사·이미지 목록·ECR 확인·계약) + `deployment/eks-platform`(Kubernetes 리소스·Helm) + `deployment/eks-pod-roles` 템플릿 `lbc`.
 
@@ -157,13 +157,35 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 | `storage_classes.efs` | StorageClass `efs` (액세스 포인트 동적 프로비저닝) | 05-eks-node `aws-efs-csi-driver`, 02-efs 파일 시스템 (여러 개면 `file_system`) |
 | `lb_controller` | Pod Identity 역할 `<np>-role-podlbc-01`(공식 정책 v3.7.1) + 연결, Helm `aws-load-balancer-controller`(kube-system, 2개, mgmt 배치), IngressClass `alb`(기본 표시) | `image_registry`, 이미지·차트 반입 |
 | `node_autoscaler = "cluster-autoscaler"` + `cluster_autoscaler` | Pod Identity 역할 `<np>-role-podca-01`(이 클러스터 ASG만 크기 조정) + 연결, Helm `cluster-autoscaler` 9.61.0 (이미지 v1.37.0, mgmt 배치, least-waste, 비슷한 노드그룹 균형) | `image_registry`, 이미지·차트 반입, 폐쇄망 endpoint `autoscaling`, 이미지 minor = 클러스터 minor |
-| `node_autoscaler = "cluster-autoscaler"` + `cluster_autoscaler` | Pod Identity 역할 `<np>-role-podca-01`(이 클러스터 노드그룹 ASG만 크기 조정) + 연결, Helm `cluster-autoscaler` 9.61.0 (이미지 v1.37.0, mgmt 배치, least-waste, 비슷한 노드그룹 균형) | `image_registry`, 이미지·차트 반입, 폐쇄망 endpoint `autoscaling`, 이미지 minor = 클러스터 minor |
+| `node_autoscaler = "karpenter"` + `karpenter` | 아래 "Karpenter" | `image_registry`, 이미지·차트 반입, 폐쇄망 endpoint `sqs`·`ssm`, 04-eks 칸 서브넷, AMI, 00-bootstrap ebs 키, 관리 노드(mgmt) 분리 |
 | `priority_classes` | `iac-platform`(1000000, 06 구성요소가 씀), `iac-service-high`(100000) | - |
 | `pod_security` | 지정한 namespace에 Pod Security 라벨 (enforce baseline, warn·audit restricted) | 시스템 namespace는 거부 |
 
 - 계약 `/iac/<site>/06-eks-pod/platform`: StorageClass 이름·기본값, IngressClass, LB Controller 버전, PriorityClass, Pod Security 수준, `image_registry`, 배치 값 → 07-eks-app
 - 출력 `images`: 켠 구성요소의 이미지·차트 목록 (반입 목록), `verified` = 같은 계정 ECR에서 확인했는지
 - LB Controller 값: `vpcId`·`region`을 넣어 IMDS 없이 동작, Shield·WAF 끔(폐쇄망에 endpoint 없음), 대상 = Pod IP, 차트 기본 웹훅 인증서(cert-manager 불필요)
+
+### Karpenter (svc 노드만)
+
+- **mgmt 노드는 05-eks-node managed 노드그룹 그대로**, 컨트롤러는 mgmt 노드에서 실행 (관리 노드가 따로 없으면 plan 막음). svc 노드를 Karpenter가 띄움 → 05의 svc 노드그룹은 줄이거나 빼는 것을 권장 (남겨 두면 그 SG·AMI를 Karpenter 노드가 따름)
+- Terraform이 미리 만드는 것 (IAM은 VPC endpoint가 없어 컨트롤러가 IAM을 만들지 않게 함)
+  - 컨트롤러 Pod Identity 역할 `<np>-role-podkarpenter-01` (공식 정책 v1.15.4에서 인스턴스 프로필 생성·삭제 권한만 뺌)
+  - 노드 역할 `<np>-role-kpnode-01` (05 노드그룹 역할과 같은 정책) + 인스턴스 프로필 `<np>-ipf-kpnode-01` + access entry (`EC2_LINUX`)
+  - 중단 알림 SQS `<np>-sqs-karpenter-01` (보관 300초, SSE-SQS, HTTP 거부) + EventBridge 규칙 5개 `<np>-evb-rule-kp{health,spot,rebalance,state,capres}-01`
+- 설치: Helm `karpenter` (kube-system, CRD 포함, 2개, `isolatedVPC` = 폐쇄망이면 true, 이미지 digest 비움) → Helm `karpenter-nodes` (repo 안 차트 `deployment/eks-platform/charts/karpenter-nodes`, 값은 Terraform이 만듦)
+  - 노드 정의를 `kubernetes_manifest`로 만들지 않는 이유: CRD가 plan 때 없으면 plan이 실패
+- EC2NodeClass·NodePool `svc` 값 (앞 단계 계약에서 정함)
+
+| 항목 | 값 |
+|---|---|
+| 서브넷 | 04-eks 계약 `slot_subnet_ids[karpenter.slot]` (기본 `svc1`) |
+| SG | 클러스터 SG + 같은 칸 05 노드그룹 SG |
+| AMI | `ami_id` → `ami_alias`(`al2023@v<날짜>`, latest 금지) → 같은 칸 05 노드그룹의 custom AMI → 그 노드그룹 release_version 날짜. 못 정하면 plan 막음 |
+| 루트 디스크 | gp3, 00-bootstrap ebs 키, `disk_size`(기본 50) |
+| IMDS | hop limit `metadata_hop_limit`(기본 2), 토큰 필수 |
+| 라벨·taint | 사용자 `labels` + `iac/role = svc`(코드 우선), `taints` |
+| 조건 (`requirements`) | 기본: linux, 같은 칸 노드그룹 아키텍처(기본 amd64), on-demand, c·m·r 5세대 이상 |
+| 한도·정리 | `limits` cpu 100·memory 400Gi, `expire_after` 720h, `WhenEmptyOrUnderutilized` 1m |
 
 ### 반입 (예: 인터넷 되는 PC → 같은 계정 ECR)
 
@@ -187,3 +209,10 @@ helm push aws-load-balancer-controller-3.7.1.tgz oci://$R/charts
 - EKS가 만든 옛 StorageClass `gp2`가 기본 표시로 남아 있으면 기본이 둘 → 확인 후 정리
 - `kubernetes_labels`(Pod Security)는 namespace가 먼저 있어야 함
 - oci 차트 받기: Terraform 실행 서버에서 ECR(`ecr.api`·`ecr.dkr` endpoint)에 닿는지, 인증 토큰(12시간)
+- Karpenter
+  - 반입: `public.ecr.aws/karpenter/controller:1.15.4` → `ecr-public/karpenter/controller:1.15.4`, 차트 `oci://public.ecr.aws/karpenter/karpenter` 1.15.4 → `charts/karpenter`
+  - 폐쇄망에서 IAM API(`iam:GetInstanceProfile`·`ListInstanceProfiles`)를 못 불러 로그 오류가 나는지 (미리 만든 프로필을 쓰므로 노드 생성에는 영향 없을 것으로 봄)
+  - 노드가 뜨고 클러스터에 붙는지 (access entry, nodeadm), 라벨 `iac/role = svc`, 루트 디스크 ebs 키 암호화 (ebs 키 정책이 EC2 경유 사용을 허용)
+  - 중단 알림: 스팟을 안 써도 상태 변경 이벤트가 큐에 들어오는지
+  - 지울 때: `karpenter-nodes`가 먼저 지워져 Karpenter 노드가 정리되는지. 남으면 컨트롤러를 지우기 전에 `kubectl delete nodepool svc`
+  - 클러스터 버전과 Karpenter 호환 표 (Karpenter 문서 "Compatibility")

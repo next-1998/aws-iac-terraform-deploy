@@ -69,6 +69,16 @@ bash tests/nested_checks.sh
   - **module repo**: `aws-eks-workload/node-group` `lifecycle.ignore_changes = [scaling_config[0].desired_size]` → 05 apply가 Autoscaler가 바꾼 노드 수를 되돌리지 않음. desired는 처음 만들 때만, min·max는 반영
   - 테스트: 06 17개 (새 4), 05-eks-node 24개, 04-eks 17개 통과
   - 다음: Karpenter (svc 노드만, 노드 정의는 repo 안 Helm 차트, 노드 역할·인스턴스 프로필은 Terraform이 미리, SQS·EventBridge, endpoint sqs·ssm) → ④ 07 이미지 앱 → ⑤ 나머지 선택형
+- **2026-12-10 4차 (③ 노드 확장: Karpenter, mock 테스트만, 실계정 검증 전)**
+  - 06 `node_autoscaler = "karpenter"` + `karpenter` 입력 (이미지·차트 1.15.4, replicas 2, slot 기본 svc1, ami_id/ami_alias, disk_size, metadata_hop_limit, labels, taints, requirements, limits, expire_after, consolidation). 이미지 `ecr-public/karpenter/controller`, 차트 `charts/karpenter`
+  - eks-platform `karpenter.tf`: 노드 역할 `<np>-role-kpnode-01`(05 노드그룹과 같은 정책 + logs-guard) + 인스턴스 프로필 `<np>-ipf-kpnode-01` + access entry EC2_LINUX, SQS `<np>-sqs-karpenter-01` + 큐 정책 + EventBridge 규칙 5개(`<np>-evb-rule-kp*-01`, target `pass_event`), Pod Identity, Helm `karpenter`(mgmt 배치, isolatedVPC = 폐쇄망, digest 비움, clusterEndpoint) → Helm `karpenter-nodes`(repo 안 차트 `deployment/eks-platform/charts/karpenter-nodes`, EC2NodeClass·NodePool `svc`, 값은 Terraform이 만듦)
+  - eks-pod-roles 템플릿 `pod-karpenter.json.tftpl` (공식 v1.15.4, 인스턴스 프로필 생성·삭제 권한 뺌), 템플릿 변수 `region`·`account_id`·`karpenter_node_role_arn`·`karpenter_queue_arn` 추가 (data aws_region·aws_caller_identity 추가)
+  - 노드 값: 서브넷 = 04 `slot_subnet_ids[slot]`, SG = 클러스터 SG + 같은 칸 05 노드그룹 SG, AMI = ami_id → ami_alias → 같은 칸 노드그룹 custom AMI → release_version 날짜 `al2023@v<날짜>`, 라벨 `iac/role = svc`, 루트 디스크 ebs 키
+  - plan 막음: 폐쇄망 endpoint `sqs`·`ssm` 없음, 칸 서브넷 없음, AMI 못 정함, ebs 키 없음, 관리 노드 분리 안 됨. `ami_alias` latest 거부
+  - module repo: SQS 모듈 2개, event-target `pass_event`. NAMING.md `sqs`·kpnode, 06 README 8장 "Karpenter"·실계정 확인 목록, tfvars 예시. 06 README 8장 표의 CA 중복 줄 정리
+  - 테스트: 06 21개 통과 (새 5, "karpenter_not_yet" 제거), 회귀 05-eks-node 24개·04-eks 17개 통과 (eks-pod-roles 변경)
+  - 다음: ④ 07 이미지 앱 → ⑤ 나머지 선택형 (Istio, Kyverno, KEDA, External Secrets, Prometheus·Grafana)
+  - **2026-12-10 마감 (다른 환경에서 이어 감)**: module·deploy repo 모두 push함. 새 환경에서는 세 repo(module, deploy, deploy-cicd)를 `git pull` 한 뒤 ④ 07-eks-app 이미지 앱부터 (설계는 `07-eks-app/README.md` 3장, 앱 입력 `src/apps.csv`/tfvars → namespace, Deployment, Service, Ingress, HPA, PDB, Pod Identity). 06 구성요소(LB Controller, CA, Karpenter) 실계정 검증은 아직 (06 README 8장 "실계정에서 확인할 것", eksadm terraform 설치 "2번" 결정 필요)
 - **2026-12-09 (Runner 외부 출구)** IAM·Route 53 API 경로 결정: cicd 03-runner tfvars `egress` — 폐쇄망은 고객 프록시(`egress.proxy.url`, 기본), 폐쇄망이 아니면 NAT. 프록시는 Runner가 job 환경 변수로 넣으므로 **이 repo 코드·tfvars 변경 없음** (`ci/README.md` 설명만). 실계정 확인은 cicd HANDOFF 8장
 - **2026-12-08 마감 (다른 환경에서 이어 감)** → cicd repo **`HANDOFF.md` 맨 위 "다른 환경에서 이어 갈 때"** 부터. 코드 변경 없음, 테스트 계정 test-iac 중지함. 다음: IAM·Route 53 경로 결정 → 서비스 계정 단계 → 이 repo 06·07
 - **2026-12-08 2차 (GitLab 파이프라인 실계정 실행 검증, cicd repo와 같이)**

@@ -1,6 +1,6 @@
 ############################################################
 # eks-platform (06-eks-pod 기반): StorageClass, PriorityClass, namespace Pod Security 라벨,
-#   AWS Load Balancer Controller (Pod Identity 역할 + Helm) + IngressClass
+#   AWS Load Balancer Controller (Pod Identity 역할 + Helm) + IngressClass, Cluster Autoscaler, Karpenter (karpenter.tf)
 #   kubernetes/helm provider는 단계 루트가 넘김 (04-eks 주소·CA + aws eks get-token)
 ############################################################
 
@@ -14,7 +14,11 @@ module "pod_roles" {
   site         = var.site
   cluster_name = var.cluster.name
   pod_roles    = var.pod_roles
-  common_tags  = var.common_tags
+  karpenter = {
+    node_role_arn = try(module.kp_node_role[0].arn, null)
+    queue_arn     = try(module.kp_queue[0].arn, null)
+  }
+  common_tags = var.common_tags
 }
 
 locals {

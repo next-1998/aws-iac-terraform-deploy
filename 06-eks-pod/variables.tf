@@ -148,7 +148,7 @@ variable "node_autoscaler" {
     노드 자동 확장 (사이트마다 하나만)
       null                 : 없음 (05-eks-node 노드그룹 크기 그대로)
       "cluster-autoscaler" : 05 managed 노드그룹(mgmt·svc)을 min~max 안에서 조정 (cluster_autoscaler 설정)
-      "karpenter"          : svc 노드를 Karpenter가 띄움 (다음 작업에서 구현, 지금은 plan 막음)
+      "karpenter"          : svc 노드를 Karpenter가 띄움 (karpenter 설정). mgmt 노드는 05 노드그룹 그대로
   EOT
   type        = string
   default     = null
@@ -176,5 +176,85 @@ variable "cluster_autoscaler" {
   validation {
     condition     = can(regex("^v[0-9]+[.][0-9]+[.][0-9]+$", var.cluster_autoscaler.image_tag)) && var.cluster_autoscaler.replicas >= 1
     error_message = "cluster_autoscaler.image_tag는 v1.37.0 형식이어야 하고, replicas는 1 이상이어야 합니다."
+  }
+}
+
+variable "karpenter" {
+  description = <<-EOT
+    Karpenter 설정 (node_autoscaler = "karpenter"일 때). svc 노드만 띄움, 컨트롤러는 mgmt 노드에서 실행
+      chart_version, image_tag (기본 1.15.4: 이미지 ecr-public/karpenter/controller, 차트 charts/karpenter), replicas (기본 2)
+      slot        : 노드 서브넷 칸 (04-eks svc1·svc2·svc3, 기본 svc1). 같은 칸 05 노드그룹이 있으면 그 SG·AMI를 따름
+      ami_id      : custom AMI (없으면 같은 칸 05 노드그룹의 custom AMI)
+      ami_alias   : EKS 최적화 AL2023 고정 (예: al2023@v20251201). 없으면 같은 칸 05 노드그룹 release_version의 날짜
+      disk_size (기본 50), metadata_hop_limit (기본 2), labels, taints, node_tags
+      requirements: NodePool 조건 (null이면 linux, 같은 칸 노드그룹 아키텍처(기본 amd64), on-demand, c·m·r 5세대 이상)
+      limits      : 이 NodePool이 띄울 노드 합계 한도 { cpu (기본 100), memory (기본 400Gi) }
+      expire_after (기본 720h), consolidation_policy (기본 WhenEmptyOrUnderutilized), consolidate_after (기본 1m)
+    만드는 것: 컨트롤러 Pod Identity 역할 <np>-role-podkarpenter-01, 노드 역할 <np>-role-kpnode-01 + 인스턴스 프로필 <np>-ipf-kpnode-01
+      + access entry, 중단 알림 SQS <np>-sqs-karpenter-01 + EventBridge 규칙 5개, EC2NodeClass·NodePool (이름 svc)
+    폐쇄망 endpoint: sqs, ssm (+ 04-eks 필수 목록의 ec2, eks, sts 등)
+  EOT
+  type = object({
+    chart_version      = optional(string, "1.15.4")
+    image_tag          = optional(string, "1.15.4")
+    replicas           = optional(number, 2)
+    slot               = optional(string, "svc1")
+    ami_id             = optional(string)
+    ami_alias          = optional(string)
+    disk_size          = optional(number, 50)
+    metadata_hop_limit = optional(number, 2)
+    labels             = optional(map(string), {})
+    taints = optional(list(object({
+      key    = string
+      value  = optional(string)
+      effect = string
+    })), [])
+    node_tags = optional(map(string), {})
+    requirements = optional(list(object({
+      key      = string
+      operator = string
+      values   = optional(list(string))
+    })))
+    limits = optional(object({
+      cpu    = optional(number, 100)
+      memory = optional(string, "400Gi")
+    }), {})
+    expire_after         = optional(string, "720h")
+    consolidation_policy = optional(string, "WhenEmptyOrUnderutilized")
+    consolidate_after    = optional(string, "1m")
+  })
+  default = {}
+
+  validation {
+    condition     = can(regex("^[0-9]+[.][0-9]+[.][0-9]+$", var.karpenter.image_tag)) && var.karpenter.replicas >= 1
+    error_message = "karpenter.image_tag는 1.15.4 형식(v 없음)이어야 하고, replicas는 1 이상이어야 합니다."
+  }
+  validation {
+    condition     = contains(["svc1", "svc2", "svc3"], var.karpenter.slot)
+    error_message = "karpenter.slot은 svc1, svc2, svc3 중 하나입니다 (Karpenter는 svc 노드만, mgmt 칸은 05 노드그룹)."
+  }
+  validation {
+    condition     = var.karpenter.ami_id == null || var.karpenter.ami_alias == null
+    error_message = "karpenter.ami_id와 ami_alias는 하나만 넣습니다."
+  }
+  validation {
+    condition     = var.karpenter.ami_alias == null || can(regex("^al2023@v[0-9]{8}$", coalesce(var.karpenter.ami_alias, "-")))
+    error_message = "karpenter.ami_alias는 al2023@v<날짜 8자리> 형식입니다 (latest는 노드가 예고 없이 바뀌어 쓰지 않음)."
+  }
+  validation {
+    condition     = var.karpenter.ami_id == null || can(regex("^ami-[0-9a-f]+$", coalesce(var.karpenter.ami_id, "-")))
+    error_message = "karpenter.ami_id는 ami-로 시작해야 합니다."
+  }
+  validation {
+    condition     = var.karpenter.metadata_hop_limit >= 1 && var.karpenter.metadata_hop_limit <= 2
+    error_message = "karpenter.metadata_hop_limit은 1 또는 2입니다."
+  }
+  validation {
+    condition     = contains(["WhenEmptyOrUnderutilized", "WhenEmpty"], var.karpenter.consolidation_policy)
+    error_message = "karpenter.consolidation_policy는 WhenEmptyOrUnderutilized 또는 WhenEmpty입니다."
+  }
+  validation {
+    condition     = alltrue([for t in var.karpenter.taints : contains(["NoSchedule", "PreferNoSchedule", "NoExecute"], t.effect)])
+    error_message = "karpenter.taints effect는 NoSchedule, PreferNoSchedule, NoExecute 중 하나입니다."
   }
 }

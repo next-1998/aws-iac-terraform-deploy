@@ -31,6 +31,7 @@ variable "pod_roles" {
                     fluentbit (Pod·노드 로그 그룹에 쓰기만), ebs-kms (EBS 키로 볼륨 암호화), externaldns (private zone 레코드만)
                     lbc (AWS Load Balancer Controller 공식 정책 v3.7.1, docs/install/iam_policy.json)
                     ca (Cluster Autoscaler: 조회 + 이 클러스터 ASG만 크기 조정)
+                    karpenter (Karpenter v1.15.4 공식 정책. 인스턴스 프로필 생성·삭제 권한은 뺌: 미리 만든 프로필 사용)
   EOT
   type = map(object({
     policy_arns = optional(list(string), [])
@@ -61,6 +62,15 @@ variable "opensearch_arn" {
   description = "fluentbit 템플릿: OpenSearch Serverless 컬렉션 ARN (05-eks-node eks_logs_to_opensearch). null이면 권한 없음"
   type        = string
   default     = null
+}
+
+variable "karpenter" {
+  description = "karpenter 템플릿: { node_role_arn (노드 역할, PassRole 대상), queue_arn (중단 알림 SQS) }"
+  type = object({
+    node_role_arn = optional(string)
+    queue_arn     = optional(string)
+  })
+  default = {}
 }
 
 variable "common_tags" {

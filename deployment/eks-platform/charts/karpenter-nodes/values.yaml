@@ -1,0 +1,4 @@
+# Terraform(deployment/eks-platform/karpenter.tf)이 모두 채움. 직접 고치지 않음
+name: svc
+nodeClass: {}
+nodePool: {}

@@ -43,9 +43,17 @@ pod_security = {
 
 # ── 노드 확장 (택1, 기본 없음) ─────────────────────────────
 # "cluster-autoscaler": 05 노드그룹을 min~max 안에서 조정 (폐쇄망 endpoint autoscaling 필요)
-# "karpenter"        : svc 노드를 Karpenter가 띄움 (다음 작업에서 구현)
+# "karpenter"        : svc 노드를 Karpenter가 띄움 (mgmt 노드그룹 필요, 폐쇄망 endpoint sqs·ssm 필요)
 node_autoscaler = null
 cluster_autoscaler = {
   # chart_version = "9.61.0"
   # image_tag     = "v1.37.0" # 클러스터 버전과 minor가 같아야 함
+}
+karpenter = {
+  # chart_version = "1.15.4"
+  # image_tag     = "1.15.4"
+  # slot          = "svc1"              # 04-eks 칸 (svc1~3)
+  # ami_alias     = "al2023@v20261120"  # 없으면 같은 칸 05 노드그룹 AMI·release_version을 따름
+  # limits        = { cpu = 100, memory = "400Gi" }
+  # taints        = [{ key = "dedicated", value = "batch", effect = "NoSchedule" }]
 }

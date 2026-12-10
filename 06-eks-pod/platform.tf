@@ -14,7 +14,7 @@ locals {
   kp_on  = var.node_autoscaler == "karpenter"
   any_on = local.gp3_on || local.efs_on || local.lbc_on || local.pc_on || local.ps_on || local.ca_on || local.kp_on
   # 이미지·차트를 쓰는 구성요소
-  needs_images = local.lbc_on || local.ca_on
+  needs_images = local.lbc_on || local.ca_on || local.kp_on
 }
 
 # ── 앞 단계 계약 (켠 구성요소가 쓰는 것만) ──────────────────
@@ -24,13 +24,13 @@ data "aws_ssm_parameter" "network_base" {
 }
 
 data "aws_ssm_parameter" "bootstrap_kms" {
-  count = local.enabled && local.gp3_on ? 1 : 0
+  count = local.enabled && (local.gp3_on || local.kp_on) ? 1 : 0
   name  = "/iac/_account/00-bootstrap/kms"
 }
 
-# 폐쇄망 endpoint 확인 (Cluster Autoscaler: autoscaling)
+# 폐쇄망 endpoint 확인 (Cluster Autoscaler: autoscaling, Karpenter: sqs·ssm)
 data "aws_ssm_parameter" "network_endpoints" {
-  count = local.enabled && local.ca_on ? 1 : 0
+  count = local.enabled && (local.ca_on || local.kp_on) ? 1 : 0
   name  = "/iac/${var.site}/01-network/endpoints"
 }
 
@@ -53,6 +53,31 @@ locals {
   # Cluster Autoscaler는 클러스터와 minor 버전이 같아야 함 (v1.37.x ↔ 1.37)
   cluster_minor = try(regex("^([0-9]+[.][0-9]+)", module.eks_access[0].cluster.version)[0], null)
   ca_minor      = try(regex("^v([0-9]+[.][0-9]+)", var.cluster_autoscaler.image_tag)[0], null)
+  kp_missing_ep = local.kp_on && local.closed_net ? [for e in ["sqs", "ssm"] : e if !contains(local.interface_eps, e)] : []
+}
+
+# ── Karpenter 노드 값 (04-eks 칸 서브넷, 같은 칸 05 노드그룹의 SG·AMI) ──
+locals {
+  cluster_c  = try(jsondecode(data.aws_ssm_parameter.cluster[0].insecure_value), {})
+  kp_subnets = local.kp_on ? sort(values(try(local.cluster_c.slot_subnet_ids[var.karpenter.slot], {}))) : []
+  # 같은 칸 05 노드그룹 (있으면 SG·AMI·아키텍처를 따름. Karpenter 노드가 같은 칸 managed 노드와 같은 규칙을 받음)
+  kp_slot_ngs = local.kp_on ? { for k, g in try(local.nodes.node_groups, {}) : k => g if try(g.slot, null) == var.karpenter.slot } : {}
+  kp_ng_sgs   = sort(distinct(compact([for k, g in local.kp_slot_ngs : try(g.sg_id, "")])))
+  kp_ng_amis  = distinct([for k, g in local.kp_slot_ngs : g.ami if can(regex("^ami-", try(g.ami, "")))])
+  kp_ng_dates = distinct(compact([for k, g in local.kp_slot_ngs : try(regex("-([0-9]{8})$", g.release_version)[0], "") if !can(regex("^ami-", try(g.ami, "")))]))
+  kp_ami_id   = var.karpenter.ami_id != null ? var.karpenter.ami_id : var.karpenter.ami_alias == null && length(local.kp_ng_amis) == 1 ? local.kp_ng_amis[0] : null
+  kp_ami_alias = local.kp_ami_id != null ? null : var.karpenter.ami_alias != null ? var.karpenter.ami_alias : (
+    length(local.kp_ng_dates) == 1 ? "al2023@v${local.kp_ng_dates[0]}" : null
+  )
+  kp_arm = anytrue([for k, g in local.kp_slot_ngs : strcontains(try(g.ami, ""), "ARM")])
+  kp_requirements = var.karpenter.requirements != null ? var.karpenter.requirements : [
+    { key = "kubernetes.io/os", operator = "In", values = ["linux"] },
+    { key = "kubernetes.io/arch", operator = "In", values = [local.kp_arm ? "arm64" : "amd64"] },
+    { key = "karpenter.sh/capacity-type", operator = "In", values = ["on-demand"] },
+    { key = "karpenter.k8s.aws/instance-category", operator = "In", values = ["c", "m", "r"] },
+    { key = "karpenter.k8s.aws/instance-generation", operator = "Gt", values = ["4"] },
+  ]
+  kp_label_key = try(module.eks_access[0].placement.label_key, "iac/role")
 }
 
 # ── 이미지·차트 목록 (경로 규칙 고정: README 4장) ──────────
@@ -63,11 +88,13 @@ locals {
   images = merge(
     local.lbc_on ? { lbc = "ecr-public/eks/aws-load-balancer-controller:${var.lb_controller.image_tag}" } : {},
     local.ca_on ? { ca = "k8s/autoscaling/cluster-autoscaler:${var.cluster_autoscaler.image_tag}" } : {},
+    local.kp_on ? { karpenter = "ecr-public/karpenter/controller:${var.karpenter.image_tag}" } : {},
   )
   # 구성요소 → 차트 { name, version }
   charts = merge(
     local.lbc_on ? { lbc = { name = "aws-load-balancer-controller", version = var.lb_controller.chart_version } } : {},
     local.ca_on ? { ca = { name = "cluster-autoscaler", version = var.cluster_autoscaler.chart_version } } : {},
+    local.kp_on ? { karpenter = { name = "karpenter", version = var.karpenter.chart_version } } : {},
   )
 
   # 레지스트리에 있어야 하는 것 (oci 차트는 <레지스트리>/charts/<차트>:<버전>)
@@ -123,7 +150,11 @@ locals {
 locals {
   platform_errors = local.enabled ? compact([
     local.needs_images && local.registry == null ? "image_registry가 없습니다: 이미지·차트를 둔 레지스트리(예: <계정>.dkr.ecr.<리전>.amazonaws.com/<접두어>)를 넣으세요." : "",
-    local.kp_on ? "node_autoscaler = \"karpenter\"는 아직 구현 전입니다 (다음 작업). 지금은 null 또는 \"cluster-autoscaler\"를 쓰세요." : "",
+    length(local.kp_missing_ep) > 0 ? "Karpenter용 VPC endpoint가 없습니다: ${join(", ", local.kp_missing_ep)}. 01-network interface_endpoints에 추가하세요." : "",
+    local.kp_on && length(local.kp_subnets) == 0 ? "karpenter.slot(${var.karpenter.slot}): 04-eks 계약에 그 칸 서브넷이 없습니다 (04-eks EKS 서브넷 칸 확인)." : "",
+    local.kp_on && local.kp_ami_id == null && local.kp_ami_alias == null ? "karpenter: AMI를 정하지 못했습니다. 같은 칸(${var.karpenter.slot}) 05 노드그룹이 없거나 AMI가 여러 개입니다 → karpenter.ami_id 또는 ami_alias(al2023@v<날짜>)를 넣으세요." : "",
+    local.kp_on && local.ebs_kms_key == null ? "karpenter: 00-bootstrap kms 계약에 ebs 키가 없습니다 (노드 루트 디스크 암호화)." : "",
+    local.kp_on && !try(module.eks_access[0].placement.separated, false) ? "karpenter: 관리 노드(mgmt)가 따로 없습니다. Karpenter는 svc 노드만 맡으므로 05-eks-node에 mgmt 노드그룹(컨트롤러 실행 위치)을 두세요." : "",
     length(local.ca_missing_ep) > 0 ? "Cluster Autoscaler용 VPC endpoint가 없습니다: ${join(", ", local.ca_missing_ep)}. 01-network interface_endpoints에 추가하세요." : "",
     local.ca_on && local.cluster_minor != null && local.ca_minor != local.cluster_minor ? "cluster_autoscaler.image_tag(${var.cluster_autoscaler.image_tag})는 클러스터 버전(${local.cluster_minor})과 minor가 같아야 합니다 (예: v${coalesce(local.cluster_minor, "1.x")}.0). chart_version도 그 버전용으로 맞추세요." : "",
     local.needs_images && var.chart_source == "oci" && !local.is_ecr && local.registry != null ? "chart_source = \"oci\"는 ECR 레지스트리만 지원합니다 (인증 토큰). 다른 레지스트리면 chart_source = \"local\"로 차트 .tgz를 charts/에 두세요." : "",
@@ -153,9 +184,10 @@ module "platform" {
   common_tags = var.common_tags
 
   cluster = {
-    name   = module.eks_access[0].cluster.name
-    region = data.aws_region.current.region
-    vpc_id = local.network_base.vpc_id
+    name     = module.eks_access[0].cluster.name
+    region   = data.aws_region.current.region
+    vpc_id   = local.network_base.vpc_id
+    endpoint = local.cluster_c.endpoint
   }
   placement = module.eks_access[0].placement.mgmt
 
@@ -190,7 +222,9 @@ module "platform" {
   pod_roles = merge(
     local.lbc_on ? { lbc = { template = "lbc" } } : {},
     local.ca_on ? { ca = { template = "ca" } } : {},
+    local.kp_on ? { karpenter = { template = "karpenter" } } : {},
   )
+  karpenter = local.karpenter_settings
   cluster_autoscaler = local.ca_on ? {
     chart = var.chart_source == "oci" ? {
       repository = "oci://${local.registry}/charts"
@@ -250,4 +284,38 @@ module "contract" {
   site        = var.site
   stack       = "06-eks-pod"
   key_target  = "contract"
+}
+
+# Karpenter 값 (eks-platform karpenter 입력)
+locals {
+  karpenter_settings = local.kp_on ? {
+    chart = var.chart_source == "oci" ? {
+      repository = "oci://${local.registry}/charts"
+      name       = local.charts.karpenter.name
+      version    = local.charts.karpenter.version
+      } : {
+      repository = null
+      name       = local.local_charts.karpenter
+      version    = null
+    }
+    image              = "${local.registry}/${split(":", local.images.karpenter)[0]}"
+    image_tag          = var.karpenter.image_tag
+    replicas           = var.karpenter.replicas
+    isolated_vpc       = local.closed_net
+    subnet_ids         = local.kp_subnets
+    security_group_ids = compact(concat([try(local.cluster_c.cluster_security_group_id, "")], local.kp_ng_sgs))
+    ami                = { id = local.kp_ami_id, alias = local.kp_ami_alias }
+    kms_key_arn        = local.ebs_kms_key
+    disk_size          = var.karpenter.disk_size
+    metadata_hop_limit = var.karpenter.metadata_hop_limit
+    node_tags          = merge(var.common_tags, var.karpenter.node_tags)
+    # 서비스용 Pod가 nodeSelector(iac/role = svc)로 고르는 라벨 (05 svc 노드그룹과 같음, 코드 값 우선)
+    labels               = merge(var.karpenter.labels, { (local.kp_label_key) = "svc" })
+    taints               = var.karpenter.taints
+    requirements         = local.kp_requirements
+    limits               = var.karpenter.limits
+    expire_after         = var.karpenter.expire_after
+    consolidation_policy = var.karpenter.consolidation_policy
+    consolidate_after    = var.karpenter.consolidate_after
+  } : null
 }

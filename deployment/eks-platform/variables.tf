@@ -17,11 +17,12 @@ variable "common_tags" {
 }
 
 variable "cluster" {
-  description = "클러스터 { name, region, vpc_id }"
+  description = "클러스터 { name, region, vpc_id, endpoint (Karpenter clusterEndpoint) }"
   type = object({
-    name   = string
-    region = string
-    vpc_id = string
+    name     = string
+    region   = string
+    vpc_id   = string
+    endpoint = optional(string)
   })
 }
 
@@ -137,4 +138,57 @@ variable "pod_roles" {
     template    = optional(string)
   }))
   default = {}
+}
+
+variable "karpenter" {
+  description = <<-EOT
+    Karpenter (svc 노드만). null이면 안 만듦. 단계 루트가 계약에서 정한 값을 넘김
+      chart, image, image_tag, replicas : 컨트롤러 (Cluster Autoscaler와 같은 형식)
+      isolated_vpc       : 폐쇄망이면 true (가격 API 안 부름)
+      subnet_ids         : svc 노드 서브넷 (04-eks 칸)
+      security_group_ids : 노드 SG (클러스터 SG + 같은 칸 05 노드그룹 SG)
+      ami                : { id (custom AMI) 또는 alias (al2023@v<날짜>) } 중 하나
+      kms_key_arn, disk_size, metadata_hop_limit, node_tags : EC2NodeClass
+      labels, taints, requirements, limits { cpu, memory }, expire_after, consolidation_policy, consolidate_after : NodePool
+  EOT
+  type = object({
+    chart = object({
+      repository = optional(string)
+      name       = string
+      version    = optional(string)
+    })
+    image              = string
+    image_tag          = string
+    replicas           = number
+    isolated_vpc       = bool
+    subnet_ids         = list(string)
+    security_group_ids = list(string)
+    ami = object({
+      id    = optional(string)
+      alias = optional(string)
+    })
+    kms_key_arn        = string
+    disk_size          = number
+    metadata_hop_limit = number
+    node_tags          = map(string)
+    labels             = map(string)
+    taints = list(object({
+      key    = string
+      value  = optional(string)
+      effect = string
+    }))
+    requirements = list(object({
+      key      = string
+      operator = string
+      values   = optional(list(string))
+    }))
+    limits = object({
+      cpu    = number
+      memory = string
+    })
+    expire_after         = string
+    consolidation_policy = string
+    consolidate_after    = string
+  })
+  default = null
 }
