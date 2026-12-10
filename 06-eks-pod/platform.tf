@@ -1,0 +1,216 @@
+############################################################
+# 06-eks-pod 기반 구성요소 (README 3·4장)
+#   입력 검사 → 필요한 이미지·차트 목록 → (같은 계정 ECR이면) 있는지 확인 → deployment/eks-platform
+#   오류가 하나라도 있으면 아무것도 만들지 않고 output platform이 이유를 보여 주며 막음
+############################################################
+
+locals {
+  gp3_on = var.storage_classes.gp3.enabled
+  efs_on = var.storage_classes.efs.enabled
+  lbc_on = var.lb_controller.enabled
+  pc_on  = var.priority_classes.enabled
+  ps_on  = var.pod_security.enabled
+  any_on = local.gp3_on || local.efs_on || local.lbc_on || local.pc_on || local.ps_on
+  # 이미지·차트를 쓰는 구성요소
+  needs_images = local.lbc_on
+}
+
+# ── 앞 단계 계약 (켠 구성요소가 쓰는 것만) ──────────────────
+data "aws_ssm_parameter" "network_base" {
+  count = local.enabled && local.any_on ? 1 : 0
+  name  = "/iac/${var.site}/01-network/base"
+}
+
+data "aws_ssm_parameter" "bootstrap_kms" {
+  count = local.enabled && local.gp3_on ? 1 : 0
+  name  = "/iac/_account/00-bootstrap/kms"
+}
+
+data "aws_ssm_parameter" "efs" {
+  count = local.enabled && local.efs_on ? 1 : 0
+  name  = "/iac/${var.site}/02-efs/efs"
+}
+
+locals {
+  network_base = try(jsondecode(data.aws_ssm_parameter.network_base[0].insecure_value), {})
+  nodes        = try(jsondecode(data.aws_ssm_parameter.nodes[0].insecure_value), {})
+  addons       = keys(try(local.nodes.addons, {}))
+  ebs_kms_key  = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms[0].insecure_value).key_arns.ebs, null)
+  efs_all      = try(jsondecode(data.aws_ssm_parameter.efs[0].insecure_value), {})
+  efs_key      = var.storage_classes.efs.file_system != null ? var.storage_classes.efs.file_system : try(one(keys(local.efs_all)), null)
+  efs_id       = try(local.efs_all[local.efs_key].id, null)
+}
+
+# ── 이미지·차트 목록 (경로 규칙 고정: README 4장) ──────────
+locals {
+  registry = var.image_registry == null ? null : trimsuffix(var.image_registry, "/")
+
+  # 구성요소 → 이미지 (레지스트리 아래 경로:태그)
+  images = merge(
+    local.lbc_on ? { lbc = "ecr-public/eks/aws-load-balancer-controller:${var.lb_controller.image_tag}" } : {},
+  )
+  # 구성요소 → 차트 { name, version }
+  charts = merge(
+    local.lbc_on ? { lbc = { name = "aws-load-balancer-controller", version = var.lb_controller.chart_version } } : {},
+  )
+
+  # 레지스트리에 있어야 하는 것 (oci 차트는 <레지스트리>/charts/<차트>:<버전>)
+  required_refs = merge(
+    { for k, p in local.images : "image:${k}" => p },
+    var.chart_source == "oci" ? { for k, c in local.charts : "chart:${k}" => "charts/${c.name}:${c.version}" } : {},
+  )
+  local_charts         = var.chart_source == "local" ? { for k, c in local.charts : k => "${path.module}/charts/${c.name}-${c.version}.tgz" } : {}
+  missing_local_charts = [for k, p in local.local_charts : p if !fileexists(p)]
+
+  # 같은 계정·리전 ECR이면 있는지 확인 (다른 계정 ECR·다른 레지스트리는 확인 못 함 → check 경고)
+  ecr_match   = local.registry == null ? null : regex("^(?:([0-9]{12})\\.dkr\\.ecr\\.([a-z0-9-]+)\\.amazonaws\\.com(?:/(.*))?)?", local.registry)
+  ecr_account = try(local.ecr_match[0], null)
+  ecr_region  = try(local.ecr_match[1], null)
+  ecr_prefix  = try(local.ecr_match[2], null)
+  is_ecr      = local.ecr_account != null
+  same_ecr    = local.is_ecr && local.ecr_account == try(data.aws_caller_identity.current[0].account_id, "") && local.ecr_region == data.aws_region.current.region
+  check_ecr   = local.enabled && local.needs_images && local.same_ecr
+
+  # 저장소 이름 → 필요한 태그
+  ref_repo = { for k, p in local.required_refs : k => {
+    repo = join("/", compact([local.ecr_prefix, split(":", p)[0]]))
+    tag  = split(":", p)[1]
+  } }
+}
+
+data "aws_caller_identity" "current" {
+  count = local.enabled && local.needs_images && local.registry != null ? 1 : 0
+}
+
+data "aws_ecr_repositories" "this" {
+  count = local.check_ecr ? 1 : 0
+}
+
+locals {
+  existing_repos = toset(try(data.aws_ecr_repositories.this[0].names, []))
+  repos_to_read  = local.check_ecr ? toset([for k, r in local.ref_repo : r.repo if contains(local.existing_repos, r.repo)]) : toset([])
+}
+
+data "aws_ecr_images" "this" {
+  for_each        = local.repos_to_read
+  repository_name = each.key
+}
+
+locals {
+  repo_tags = { for r, d in data.aws_ecr_images.this : r => toset(compact([for i in d.image_ids : try(i.image_tag, "")])) }
+  missing_refs = local.check_ecr ? sort([
+    for k, r in local.ref_repo : "${r.repo}:${r.tag}" if !contains(try(local.repo_tags[r.repo], toset([])), r.tag)
+  ]) : []
+}
+
+# ── 입력 오류 (하나라도 있으면 만들지 않음) ─────────────────
+locals {
+  platform_errors = local.enabled ? compact([
+    local.needs_images && local.registry == null ? "image_registry가 없습니다: 이미지·차트를 둔 레지스트리(예: <계정>.dkr.ecr.<리전>.amazonaws.com/<접두어>)를 넣으세요." : "",
+    local.lbc_on && var.chart_source == "oci" && !local.is_ecr && local.registry != null ? "chart_source = \"oci\"는 ECR 레지스트리만 지원합니다 (인증 토큰). 다른 레지스트리면 chart_source = \"local\"로 차트 .tgz를 charts/에 두세요." : "",
+    length(local.missing_local_charts) > 0 ? "차트 파일이 없습니다: ${join(", ", local.missing_local_charts)} (chart_source = \"local\")." : "",
+    length(local.missing_refs) > 0 ? "레지스트리에 없는 이미지·차트: ${join(", ", local.missing_refs)}. 반입한 뒤 다시 plan하세요 (README 4장)." : "",
+    local.gp3_on && !contains(local.addons, "aws-ebs-csi-driver") ? "storage_classes.gp3: 05-eks-node에 aws-ebs-csi-driver addon이 없습니다." : "",
+    local.gp3_on && local.ebs_kms_key == null ? "storage_classes.gp3: 00-bootstrap kms 계약에 ebs 키가 없습니다." : "",
+    local.efs_on && !contains(local.addons, "aws-efs-csi-driver") ? "storage_classes.efs: 05-eks-node에 aws-efs-csi-driver addon이 없습니다." : "",
+    local.efs_on && local.efs_id == null ? "storage_classes.efs: 02-efs 파일 시스템을 찾지 못했습니다 (file_system = 02-efs 키${length(local.efs_all) > 1 ? ", 여러 개라 꼭 지정: ${join(", ", sort(keys(local.efs_all)))}" : ""})." : "",
+    local.any_on && try(local.network_base.vpc_id, null) == null ? "01-network base 계약에 vpc_id가 없습니다." : "",
+  ]) : []
+  platform_on = local.access_ok && local.any_on && length(local.platform_errors) == 0
+}
+
+# ECR 인증 (oci 차트를 ECR에서 받을 때)
+data "aws_ecr_authorization_token" "charts" {
+  count       = local.platform_on && local.lbc_on && var.chart_source == "oci" ? 1 : 0
+  registry_id = local.ecr_account
+}
+
+module "platform" {
+  source = "../deployment/eks-platform"
+  count  = local.platform_on ? 1 : 0
+
+  np          = local.network_base.name_prefix
+  site        = var.site
+  common_tags = var.common_tags
+
+  cluster = {
+    name   = module.eks_access[0].cluster.name
+    region = data.aws_region.current.region
+    vpc_id = local.network_base.vpc_id
+  }
+  placement = module.eks_access[0].placement.mgmt
+
+  storage = {
+    gp3 = local.gp3_on ? {
+      name        = var.storage_classes.gp3.name
+      default     = var.storage_classes.gp3.default
+      kms_key_arn = local.ebs_kms_key
+      iops        = var.storage_classes.gp3.iops
+      throughput  = var.storage_classes.gp3.throughput
+    } : null
+    efs = local.efs_on ? {
+      name            = var.storage_classes.efs.name
+      file_system_id  = local.efs_id
+      directory_perms = var.storage_classes.efs.directory_perms
+    } : null
+  }
+
+  priority_classes        = local.pc_on ? var.priority_classes.classes : {}
+  platform_priority_class = local.pc_on && contains(keys(var.priority_classes.classes), "iac-platform") ? "iac-platform" : null
+  pod_security = local.ps_on ? {
+    enforce    = var.pod_security.enforce
+    warn       = var.pod_security.warn
+    namespaces = var.pod_security.namespaces
+  } : null
+
+  chart_auth = length(data.aws_ecr_authorization_token.charts) > 0 ? {
+    username = data.aws_ecr_authorization_token.charts[0].user_name
+    password = data.aws_ecr_authorization_token.charts[0].password
+  } : null
+
+  pod_roles = local.lbc_on ? { lbc = { template = "lbc" } } : {}
+  lb_controller = local.lbc_on ? {
+    chart = var.chart_source == "oci" ? {
+      repository = "oci://${local.registry}/charts"
+      name       = local.charts.lbc.name
+      version    = local.charts.lbc.version
+      } : {
+      repository = null
+      name       = local.local_charts.lbc
+      version    = null
+    }
+    image                 = "${local.registry}/${split(":", local.images.lbc)[0]}"
+    image_tag             = var.lb_controller.image_tag
+    replicas              = var.lb_controller.replicas
+    ingress_class         = var.lb_controller.ingress_class
+    default_ingress_class = var.lb_controller.default_ingress_class
+  } : null
+}
+
+# 같은 계정 ECR이 아니면 이미지가 있는지 확인하지 못함 (경고만)
+check "images_not_verified" {
+  assert {
+    condition     = !(local.enabled && local.needs_images && local.registry != null && !local.same_ecr)
+    error_message = "image_registry가 같은 계정·리전 ECR이 아니라 이미지·차트가 있는지 확인하지 않았습니다. 필요한 목록은 output images를 보세요."
+  }
+}
+
+# ── 계약 /iac/<site>/06-eks-pod/platform (07-eks-app이 읽음) ──
+module "contract" {
+  source = "../../aws-iac-terraform-module/module/management/aws-ssm-parameter-workload"
+  count  = local.platform_on ? 1 : 0
+
+  path_prefix = "/iac/${var.site}/06-eks-pod"
+  description = "06-eks-pod 묶음 (StorageClass, IngressClass, 켠 구성요소, 배치 값)"
+  parameters = {
+    platform = merge(module.platform[0].platform, {
+      image_registry = local.registry
+      placement      = module.eks_access[0].placement
+    })
+  }
+
+  common_tags = var.common_tags
+  site        = var.site
+  stack       = "06-eks-pod"
+  key_target  = "contract"
+}

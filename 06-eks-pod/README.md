@@ -1,6 +1,6 @@
 # 06-eks-pod — 관리용 Pod (설계 초안)
 
-> **상태**: 설계 초안 + **EKS 접속 골격 (2026-12-04, 실계정 검증 전)**. 관리용 구성요소 코드는 아직 없음. 서비스용 Pod는 [07-eks-app](../07-eks-app/README.md)에서 다룹니다.
+> **상태**: **설계 (2026-12-10 반영: 구성요소 전부 선택형, 노드 확장 택1, 이미지 경로 규칙)** + EKS 접속 골격 (2026-12-04). 기반 구성요소 **구현함 (2026-12-10, mock 테스트만, 실계정 검증 전 → 8장)**. 나머지 구성요소는 6장 순서대로. 서비스용 Pod는 [07-eks-app](../07-eks-app/README.md)에서 다룹니다.
 
 ## 0. EKS 접속 (06·07 공용, 코드 있음)
 
@@ -63,40 +63,124 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 
 - taint는 자동으로 붙이지 않습니다. 관리·서비스 Pod 모두 `nodeSelector`로 자기 자리를 지정하므로 분리가 됩니다. (mgmt 노드에 taint를 걸면 EKS addon마다 toleration을 넣어야 해서 범위가 커짐 → 필요 시 별도 결정)
 
-## 3. 이 단계가 만드는 것 (초안)
+## 3. 이 단계가 만드는 것 (사용자 결정 2026-12-04: **모두 제공, 전부 선택형**)
 
 **설치 주체와 실행 위치를 나눕니다.** 플랫폼 구성요소는 모두 06-eks-pod가 설치하지만, **서비스 트래픽이 Pod를 지나가는 것(데이터 플레인)은 svc 노드**에 둡니다. 관리 노드가 따로 없으면 모두 같은 노드입니다.
 
-| 구성요소 | 역할 | 트래픽이 Pod를 지나가나 | 실행 위치 (분리 시) |
-|---|---|---|---|
-| 기본 StorageClass | gp3, ebs 키 암호화, `WaitForFirstConsumer` (지금 클러스터에 기본 StorageClass 없음) | - (리소스만) | - |
-| **AWS Load Balancer Controller** | ALB·NLB를 만들고 대상 등록 (ALB는 AWS 관리형, 대상은 Pod IP로 직접) | 아니요 (컨트롤러만) | **mgmt** |
-| IngressClass `alb` | LB Controller용 | - | - |
-| **NGINX Ingress Controller** | L7 프록시. 앞단은 NLB(LB Controller가 생성) | **예** (모든 요청이 nginx Pod 통과) | **svc** (또는 전용 ingress 노드그룹) |
-| **Istio** istiod (컨트롤 플레인) | 설정 배포, 인증서 | 아니요 | **mgmt** |
-| **Istio** ingress/egress gateway | 메시 출입구. 앞단은 NLB | **예** | **svc** |
-| **Istio** sidecar (또는 ambient ztunnel) | 서비스 Pod 옆에서 트래픽 처리 | **예** | 서비스 Pod를 따라감 (07-eks-app namespace에 주입 켬) |
-| (선택) 운영 도구 | 사이트가 고름 (예: 대시보드 등) | 아니요 | mgmt |
+구성요소마다 tfvars 스위치가 있고 **기본은 모두 꺼짐**입니다. 사이트가 필요한 것만 켭니다.
 
-- 데이터 플레인을 mgmt 노드에 두면 서비스 트래픽 증가가 관리 도구에 영향을 주고, mgmt 노드 크기를 서비스 기준으로 키워야 함 → svc 노드에 둠
-- L7 입구는 **ALB만(기본) 또는 Istio** 중 사이트가 선택 (정할 것 6, 사용자 결정). NGINX 행은 나중에 추가할 때의 배치 기준으로 남겨 둠
-- 폐쇄망: 세 차트 모두 이미지를 리전 ECR(또는 사설 레지스트리)로 옮겨 두고 설치
+| 묶음 | 구성요소 | 하는 일 | 실행 위치 (분리 시) | AWS 권한 (Pod Identity) |
+|---|---|---|---|---|
+| **기반** | 기본 StorageClass (gp3) | ebs 키 암호화, `WaitForFirstConsumer`. 지금 클러스터에 기본 StorageClass 없음 | - (리소스만) | - |
+| | EFS StorageClass | 02-efs 파일 시스템으로 동적 프로비저닝 (05-eks-node efs-csi addon 필요) | - | - |
+| | **AWS Load Balancer Controller** + IngressClass `alb` | ALB·NLB 생성, 대상 = Pod IP | mgmt | 있음 (LB 생성) |
+| | PriorityClass, namespace 기본값 | 관리용 Pod 우선순위, Pod Security 기본 수준 | - | - |
+| **노드 확장** (택1, 기본 없음) | Cluster Autoscaler | 05-eks-node managed 노드그룹 크기 조정 | mgmt | 있음 (ASG) |
+| | Karpenter | svc 노드를 직접 띄움 (아래 "노드 확장") | mgmt | 있음 (EC2·SQS) |
+| **L7 입구** (사용자 결정: ALB만 기본 / Istio 선택) | Istio istiod | 메시 컨트롤 플레인 | mgmt | - |
+| | Istio ingress gateway | 메시 입구, 앞단 NLB | **svc** (트래픽이 지나감) | - |
+| **운영** | Kyverno | 규칙 강제 (이미지 출처, 리소스 한도 등) | mgmt | - |
+| | KEDA | 이벤트 기반 Pod 확장 | mgmt | 이벤트 소스에 따라 |
+| | External Secrets | Secrets Manager·Parameter Store → k8s Secret | mgmt | 있음 (읽기) |
+| | Prometheus (AMP로 전송) + Grafana | 지표 수집·대시보드 | mgmt | 있음 (AMP 쓰기) |
+| 보류 | Argo CD | CI/CD 설계 때 결정 (AWS 관리형 EKS Capability for Argo CD 우선 검토: Identity Center 필수, 시간당 과금) | - | - |
 
-- 읽는 값: `/iac/<site>/04-eks/cluster` (주소, CA, OIDC), `/iac/<site>/05-eks-node/nodes` (Pod Identity 역할, 노드그룹·배치)
-- 결과: `/iac/<site>/06-eks-pod/platform` (StorageClass 이름, IngressClass 이름, LB Controller 준비 여부, 배치 값) → 07-eks-app이 읽음
+- 데이터 플레인을 mgmt 노드에 두면 서비스 트래픽이 관리 도구에 영향을 주고 mgmt 노드를 서비스 기준으로 키워야 함 → svc 노드에 둠
+- Pod Identity 역할은 이 단계가 만듭니다 (이름 `<np>-role-pod<역할 키>-01`, 05-eks-node `eks-pod-roles`와 같은 규칙)
+- NGINX Ingress는 만들지 않음 (나중에 추가할 때 데이터 플레인 = svc)
 
-## 4. 정할 것
+### 노드 확장 (Cluster Autoscaler / Karpenter, 택1)
 
-| # | 항목 | 제안 |
+| | Cluster Autoscaler | Karpenter |
 |---|---|---|
-| 1 | 서비스 단계 이름 | `07-eks-app` |
-| 2 | 노드 라벨 키 | `iac/role` (값 `mgmt` / `svc`) |
-| 3 | 관리용 구성 범위 | StorageClass + LB Controller + IngressClass부터 |
-| 4 | Helm 차트 반입 (폐쇄망) | 차트를 tools 버킷(S3)이나 ECR(OCI)에 미리 올려 두고 거기서 설치 |
-| 5 | Terraform 실행 위치 | **정함 (사용자, 2026-12-04)**: 같은 코드로 eksadm(지금) 또는 VPC 밖 실행 서버(TGW, 나중에) → 0장 "실행 위치" |
-| 6 | L7 입구 | **결정 (사용자)**: 사이트별로 **ALB만**(기본) 또는 **Istio**(NLB → Istio ingress gateway) 중 선택. NGINX는 지금 만들지 않고 나중에 추가 가능하게 둠 |
-| 7 | 데이터 플레인 전용 노드 | 기본은 svc 노드. 트래픽이 크면 ingress 전용 노드그룹(svc 칸, 라벨 `iac/role = ingress`) 옵션 |
+| 대상 | 05-eks-node managed 노드그룹 (min~max 안에서) | **svc 노드만** (mgmt는 managed 노드그룹 고정) |
+| 노드 정의 | 05-eks-node CSV 그대로 | NodePool·EC2NodeClass: 05 칸 규칙(서브넷 칸, 라벨 `iac/role = svc`, taint, AMI 규칙)을 이 단계가 반영 |
+| 추가로 필요한 것 | IAM 역할 | 중단 알림 SQS + EventBridge 규칙, 노드 역할·access entry, 인스턴스 프로필 |
+| 장점 | 단순, 노드그룹 그대로 | 빠름, 인스턴스 종류를 고름, 빈 노드 정리 |
 
-## 5. 배포 순서
+- 둘 다 켜면 plan 에러. Karpenter를 켜면 svc 노드그룹은 05-eks-node에서 줄이거나 빼는 것을 권장 (README에 절차)
+
+## 4. 이미지·차트 반입 (폐쇄망)
+
+**이미지 경로 규칙은 cicd repo `02-registry`와 같습니다** (pull-through cache 경로와 맞춤). 반입 방법이 바뀌어도 코드는 그대로입니다.
+
+| 경로 | 용도 | 예 |
+|---|---|---|
+| `<레지스트리>/ecr-public/…` | public.ecr.aws 이미지 | `ecr-public/eks/aws-load-balancer-controller:v2.x` |
+| `<레지스트리>/k8s/…` | registry.k8s.io 이미지 | `k8s/autoscaling/cluster-autoscaler:v1.x` |
+| `<레지스트리>/quay/…`, `docker-hub/…` | 그 밖의 공개 이미지 | `quay/jetstack/...` |
+
+- `<레지스트리>`: tfvars `image_registry` (예: 같은 계정 ECR `<계정>.dkr.ecr.<리전>.amazonaws.com/<접두어>`, 또는 DevOps 중앙 ECR `url_prefix`)
+- 반입 방법 (어느 것이든 같은 경로)
+  1. **수동 (지금)**: 인터넷이 되는 곳에서 `skopeo copy`로 반입
+  2. pull-through cache: ECR이 외부에서 받아 옴 (VPC는 폐쇄망 그대로, 고객 협의)
+  3. DevOps 중앙 ECR (cicd repo 02-registry): 교차 계정 pull — **멀티 계정은 Control Tower 단계에서** (2026-12-10)
+- 이 단계는 **켠 구성요소에 필요한 이미지 목록을 출력**하고, 저장소에 없는 이미지가 있으면 plan을 막습니다 (확인 방법은 구현 때: 같은 계정이면 ECR 조회)
+- **Helm 차트**: ECR(OCI, `<레지스트리>/charts/<차트>`) 또는 repo 안 `.tgz` 중 선택 (정할 것 4)
+
+## 5. 정할 것
+
+| # | 항목 | 상태 |
+|---|---|---|
+| 1 | 서비스 단계 이름 | 정함: `07-eks-app` |
+| 2 | 노드 라벨 키 | 정함: `iac/role` (값 `mgmt` / `svc`) |
+| 3 | 관리용 구성 범위 | **정함 (2026-12-04): 3장 전부 제공, 전부 선택형 (기본 꺼짐)** |
+| 4 | Helm 차트 반입 | 정함 (2026-12-10): ECR OCI `charts/<차트>` 기본 + `charts/<차트>-<버전>.tgz` 선택 (`chart_source`) |
+| 5 | Terraform 실행 위치 | 정함: 같은 코드로 eksadm(지금) 또는 VPC 밖 실행 서버(TGW, 나중에) → 0장 |
+| 6 | L7 입구 | 정함: 사이트별 **ALB만**(기본) 또는 **Istio** |
+| 7 | 데이터 플레인 전용 노드 | 기본 svc 노드. 트래픽이 크면 ingress 전용 노드그룹 옵션 |
+| 8 | 노드 확장 | 정함: Cluster Autoscaler / Karpenter 둘 다 제공, 택1, 기본 없음. Karpenter는 svc 노드만 (2026-12-10) |
+| 9 | 이미지 레지스트리 입력 | 정함 (2026-12-10): tfvars `image_registry` 하나, 경로 규칙은 4장 고정 |
+
+## 6. 구현 순서 (제안)
+
+1. **기반** — **구현함 (2026-12-10, 8장)**: StorageClass(gp3·EFS), LB Controller + IngressClass, PriorityClass·namespace 기본값, 이미지 경로 규칙·필요 이미지 목록·없는 이미지 검사
+2. **노드 확장**: Cluster Autoscaler, Karpenter
+3. 07-eks-app 이미지 앱
+4. 나머지 선택형: Istio, Kyverno, KEDA, External Secrets, Prometheus·Grafana
+
+- 읽는 값: `/iac/<site>/04-eks/cluster` (주소, CA, OIDC), `/iac/<site>/05-eks-node/nodes` (노드그룹, 배치, Pod Identity 역할)
+- 결과: `/iac/<site>/06-eks-pod/platform` (StorageClass 이름, IngressClass 이름, 켠 구성요소, 배치 값) → 07-eks-app이 읽음
+
+## 7. 배포 순서
 
 04-eks → 05-eks-node → **06-eks-pod** → 07-eks-app
+
+## 8. 구현한 기반 구성요소 (2026-12-10, mock 테스트 13개 통과, 실계정 검증 전)
+
+코드: 단계 `platform.tf`(입력 검사·이미지 목록·ECR 확인·계약) + `deployment/eks-platform`(Kubernetes 리소스·Helm) + `deployment/eks-pod-roles` 템플릿 `lbc`.
+
+| 입력 (`terraform.tfvars`) | 만드는 것 | 필요한 것 (없으면 plan 막음) |
+|---|---|---|
+| `storage_classes.gp3` | StorageClass `gp3` (기본 표시, ebs 키 암호화, `WaitForFirstConsumer`, 볼륨 확장 허용) | 05-eks-node `aws-ebs-csi-driver`, 00-bootstrap ebs 키 |
+| `storage_classes.efs` | StorageClass `efs` (액세스 포인트 동적 프로비저닝) | 05-eks-node `aws-efs-csi-driver`, 02-efs 파일 시스템 (여러 개면 `file_system`) |
+| `lb_controller` | Pod Identity 역할 `<np>-role-podlbc-01`(공식 정책 v3.7.1) + 연결, Helm `aws-load-balancer-controller`(kube-system, 2개, mgmt 배치), IngressClass `alb`(기본 표시) | `image_registry`, 이미지·차트 반입 |
+| `priority_classes` | `iac-platform`(1000000, 06 구성요소가 씀), `iac-service-high`(100000) | - |
+| `pod_security` | 지정한 namespace에 Pod Security 라벨 (enforce baseline, warn·audit restricted) | 시스템 namespace는 거부 |
+
+- 계약 `/iac/<site>/06-eks-pod/platform`: StorageClass 이름·기본값, IngressClass, LB Controller 버전, PriorityClass, Pod Security 수준, `image_registry`, 배치 값 → 07-eks-app
+- 출력 `images`: 켠 구성요소의 이미지·차트 목록 (반입 목록), `verified` = 같은 계정 ECR에서 확인했는지
+- LB Controller 값: `vpcId`·`region`을 넣어 IMDS 없이 동작, Shield·WAF 끔(폐쇄망에 endpoint 없음), 대상 = Pod IP, 차트 기본 웹훅 인증서(cert-manager 불필요)
+
+### 반입 (예: 인터넷 되는 PC → 같은 계정 ECR)
+
+```bash
+R=<계정>.dkr.ecr.ap-northeast-2.amazonaws.com/<접두어>
+# 저장소는 미리 (ECR IMMUTABLE 권장): <접두어>/ecr-public/eks/aws-load-balancer-controller, <접두어>/charts/aws-load-balancer-controller
+aws ecr get-login-password | skopeo login --username AWS --password-stdin ${R%%/*}
+skopeo copy --all docker://public.ecr.aws/eks/aws-load-balancer-controller:v3.7.1 docker://$R/ecr-public/eks/aws-load-balancer-controller:v3.7.1
+
+helm repo add eks https://aws.github.io/eks-charts && helm pull eks/aws-load-balancer-controller --version 3.7.1
+aws ecr get-login-password | helm registry login --username AWS --password-stdin ${R%%/*}
+helm push aws-load-balancer-controller-3.7.1.tgz oci://$R/charts
+```
+
+- `chart_source = "local"`이면 `.tgz`를 이 단계 `charts/`에 둡니다 (repo가 공개라 공개 차트만).
+
+### 실계정에서 확인할 것
+
+- ALB·NLB 서브넷 찾기: LB Controller는 태그 `kubernetes.io/role/internal-elb = 1`(내부)·`kubernetes.io/role/elb = 1`(공인)로 찾음. 01-network(network-base)가 edge·public 서브넷에 붙임 → 실제로 그 서브넷에 만들어지는지 확인
+- HTTPS 리스너(ACM 인증서)를 쓰면 폐쇄망 endpoint `acm` 필요
+- EKS가 만든 옛 StorageClass `gp2`가 기본 표시로 남아 있으면 기본이 둘 → 확인 후 정리
+- `kubernetes_labels`(Pod Security)는 namespace가 먼저 있어야 함
+- oci 차트 받기: Terraform 실행 서버에서 ECR(`ecr.api`·`ecr.dkr` endpoint)에 닿는지, 인증 토큰(12시간)

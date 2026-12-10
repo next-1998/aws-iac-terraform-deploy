@@ -4,6 +4,15 @@ mock_provider "aws" {
   mock_data "aws_region" {
     defaults = { region = "ap-northeast-2" }
   }
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "111111111111" }
+  }
+  mock_data "aws_partition" {
+    defaults = { partition = "aws" }
+  }
+  mock_data "aws_ecr_authorization_token" {
+    defaults = { user_name = "AWS", password = "token" }
+  }
 }
 
 mock_provider "kubernetes" {
@@ -128,4 +137,204 @@ run "reject_bad_exec_role" {
   }
 
   expect_failures = [output.cluster]
+}
+
+############################################################
+# 기반 구성요소 (platform.tf)
+############################################################
+
+run "base_components_all_on" {
+  # gp3·EFS StorageClass, LB Controller(oci 차트), PriorityClass, Pod Security. 같은 계정 ECR에 이미지·차트가 있음
+  command = plan
+
+  variables {
+    eks_pod_enabled  = true
+    image_registry   = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
+    storage_classes  = { gp3 = { enabled = true }, efs = { enabled = true } }
+    lb_controller    = { enabled = true }
+    priority_classes = { enabled = true }
+    pod_security     = { enabled = true, namespaces = ["app-a"] }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.nodes[0]
+    values = { insecure_value = "{\"cluster_name\":\"hw-iac-dev-an2-eks-main-01\",\"addons\":{\"aws-ebs-csi-driver\":{},\"aws-efs-csi-driver\":{}},\"placement\":{\"separated\":true,\"label_key\":\"iac/role\",\"mgmt_selector\":{\"iac/role\":\"mgmt\"},\"svc_selector\":{\"iac/role\":\"svc\"},\"mgmt_tolerations\":[{\"key\":\"CriticalAddonsOnly\",\"operator\":\"Exists\",\"effect\":\"NoSchedule\"}],\"mgmt_taint\":\"CriticalAddonsOnly=true:NoSchedule\"}}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_kms[0]
+    values = { insecure_value = "{\"key_arns\":{\"ebs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/ebs\"}}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.efs[0]
+    values = { insecure_value = "{\"main\":{\"id\":\"fs-0123\"}}" }
+  }
+  override_data {
+    target = data.aws_ecr_repositories.this[0]
+    values = { names = ["hw-iac/ecr-public/eks/aws-load-balancer-controller", "hw-iac/charts/aws-load-balancer-controller"] }
+  }
+  override_data {
+    target = data.aws_ecr_images.this["hw-iac/ecr-public/eks/aws-load-balancer-controller"]
+    values = { image_ids = [{ image_tag = "v3.7.1", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = data.aws_ecr_images.this["hw-iac/charts/aws-load-balancer-controller"]
+    values = { image_ids = [{ image_tag = "3.7.1", image_digest = "sha256:b" }] }
+  }
+
+  assert {
+    condition     = length(local.platform_errors) == 0 && length(module.platform) == 1 && length(module.contract) == 1
+    error_message = "오류 없이 만들어야 합니다: ${jsonencode(local.platform_errors)}"
+  }
+  assert {
+    condition     = module.platform[0].platform.default_storage_class == "gp3" && module.platform[0].platform.efs_storage_class == "efs" && module.platform[0].platform.ingress_class == "alb"
+    error_message = "StorageClass·IngressClass: ${jsonencode(module.platform[0].platform)}"
+  }
+  assert {
+    condition     = jsonencode(sort(module.platform[0].platform.priority_classes)) == jsonencode(["iac-platform", "iac-service-high"]) && module.platform[0].platform.pod_security.enforce == "baseline"
+    error_message = "PriorityClass·Pod Security: ${jsonencode(module.platform[0].platform)}"
+  }
+  assert {
+    condition     = output.images.verified && output.images.refs["image:lbc"] == "ecr-public/eks/aws-load-balancer-controller:v3.7.1" && output.images.refs["chart:lbc"] == "charts/aws-load-balancer-controller:3.7.1"
+    error_message = "이미지 목록: ${jsonencode(output.images)}"
+  }
+  assert {
+    condition     = local.ref_repo["image:lbc"].repo == "hw-iac/ecr-public/eks/aws-load-balancer-controller" && local.ecr_prefix == "hw-iac"
+    error_message = "ECR 저장소 이름은 <접두어>/<경로>여야 합니다."
+  }
+  assert {
+    condition     = module.platform[0].settings.lbc_values.image.repository == "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/ecr-public/eks/aws-load-balancer-controller" && module.platform[0].settings.lbc_values.nodeSelector["iac/role"] == "mgmt" && module.platform[0].settings.lbc_values.priorityClassName == "iac-platform" && module.platform[0].settings.lbc_values.vpcId == "vpc-0123"
+    error_message = "LB Controller 값: ${jsonencode(module.platform[0].settings.lbc_values)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.lbc_chart.repository == "oci://111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/charts" && module.platform[0].settings.gp3_parameters.kmsKeyId == "arn:aws:kms:ap-northeast-2:111111111111:key/ebs" && module.platform[0].settings.efs_parameters.fileSystemId == "fs-0123"
+    error_message = "차트 주소·StorageClass 값이 다릅니다."
+  }
+}
+
+run "missing_image_blocks" {
+  # 이미지 태그가 저장소에 없으면 만들지 않고 막음
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
+    lb_controller   = { enabled = true }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
+  }
+  override_data {
+    target = data.aws_ecr_repositories.this[0]
+    values = { names = ["hw-iac/ecr-public/eks/aws-load-balancer-controller"] }
+  }
+  override_data {
+    target = data.aws_ecr_images.this["hw-iac/ecr-public/eks/aws-load-balancer-controller"]
+    values = { image_ids = [{ image_tag = "v3.6.0", image_digest = "sha256:a" }] }
+  }
+
+  assert {
+    condition     = jsonencode(local.missing_refs) == jsonencode(["hw-iac/charts/aws-load-balancer-controller:3.7.1", "hw-iac/ecr-public/eks/aws-load-balancer-controller:v3.7.1"]) && length(module.platform) == 0
+    error_message = "없는 이미지·차트: ${jsonencode(local.missing_refs)}"
+  }
+  expect_failures = [output.platform]
+}
+
+run "no_registry_blocks" {
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    lb_controller   = { enabled = true }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
+  }
+
+  expect_failures = [output.platform]
+}
+
+run "gp3_without_ebs_addon_blocks" {
+  # 파일 위 기본 노드 계약에는 addon이 없음
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    storage_classes = { gp3 = { enabled = true } }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_kms[0]
+    values = { insecure_value = "{\"key_arns\":{\"ebs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/ebs\"}}" }
+  }
+
+  expect_failures = [output.platform]
+}
+
+run "efs_needs_key_when_several" {
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    storage_classes = { efs = { enabled = true } }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.nodes[0]
+    values = { insecure_value = "{\"cluster_name\":\"hw-iac-dev-an2-eks-main-01\",\"addons\":{\"aws-efs-csi-driver\":{}},\"placement\":{\"separated\":false}}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.efs[0]
+    values = { insecure_value = "{\"main\":{\"id\":\"fs-1\"},\"logs\":{\"id\":\"fs-2\"}}" }
+  }
+
+  expect_failures = [output.platform]
+}
+
+run "other_registry_local_chart_missing" {
+  # ECR이 아닌 레지스트리: 이미지 확인 안 함(check 경고), 로컬 차트 파일이 없으면 막음
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "harbor.example.internal/iac"
+    chart_source    = "local"
+    lb_controller   = { enabled = true }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
+  }
+
+  assert {
+    condition     = !local.same_ecr && length(data.aws_ecr_repositories.this) == 0 && output.images.charts.lbc == "./charts/aws-load-balancer-controller-3.7.1.tgz"
+    error_message = "다른 레지스트리는 ECR 조회를 하지 않고, 로컬 차트 경로를 보여야 합니다: ${jsonencode(output.images)}"
+  }
+  expect_failures = [output.platform, check.images_not_verified]
+}
+
+run "system_namespace_rejected" {
+  command = plan
+
+  variables {
+    pod_security = { enabled = true, namespaces = ["kube-system"] }
+  }
+
+  expect_failures = [var.pod_security]
 }

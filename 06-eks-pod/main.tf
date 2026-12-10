@@ -1,7 +1,7 @@
 ############################################################
 # 06-eks-pod (관리용 Pod)
-#   지금은 EKS 접속 골격만: 04-eks·05-eks-node 계약 → kubernetes/helm provider (versions.tf) → 접속 확인
-#   관리용 구성요소(StorageClass, LB Controller, IngressClass 등)는 README "정할 것" 결정 뒤 추가
+#   EKS 접속: 04-eks·05-eks-node 계약 → kubernetes/helm provider (versions.tf) → 접속 확인
+#   기반 구성요소 (StorageClass, LB Controller + IngressClass, PriorityClass, Pod Security): platform.tf
 #   읽는 값: /iac/<site>/04-eks/cluster, /iac/<site>/05-eks-node/nodes
 #   배치: module.eks_access[0].placement.mgmt (관리 노드가 따로 있으면 nodeSelector + toleration)
 ############################################################

@@ -27,8 +27,8 @@ workspace/
 | `03-opensearch` | 사이트 | **선택**. 로그 검색용 OpenSearch Serverless 컬렉션 (`opensearch-core`): VPC 안에서만, 보관 기간 정책. 05-eks-node fluent-bit가 Pod 로그를 직접 보냄 | 구현 (실계정 검증 전) |
 | `04-eks` | 사이트 | **EKS 클러스터**: 내부 대역 EKS 서브넷(4칸), KMS, 클러스터 역할·SG, 클러스터, access entry, 노드보다 먼저 까는 addon 3개(vpc-cni·kube-proxy·eks-pod-identity-agent), 컨트롤 플레인 로그, **EKS 관리 서버 eksadm** (routable 서브넷, 03-compute 없이 EKS만 가능). tfvars 또는 `src/cluster.csv` | 구현 |
 | `05-eks-node` | 사이트 | **EKS 노드**: 노드그룹(라벨·관리 노드 taint), 나머지 addon·Pod Identity 역할, Pod·노드 로그 그룹, (선택) OpenSearch 전송, eksadm kubeconfig. tfvars 또는 `src/node_groups.csv`, `src/addons.csv` | 구현 (실계정 검증 전) |
-| `06-eks-pod` | 사이트 | **관리용(플랫폼) Pod**: StorageClass, AWS LB Controller, (선택) NGINX·Istio. 관리 노드가 따로 있으면 컨트롤러는 mgmt 노드, 데이터 플레인은 svc 노드 | 설계 중 |
-| `07-eks-app` | 사이트 | **선택**. **서비스용 Pod** (업무 워크로드). 업무 앱을 컨테이너 이미지로 만들어 EKS에 올리는 프로젝트에서만 씀. 06-eks-pod 기반 사용, 관리 노드가 따로 있으면 svc 노드에만 | 설계 중 |
+| `06-eks-pod` | 사이트 | **관리용(플랫폼) Pod** (전부 선택형): StorageClass, AWS LB Controller, 노드 확장(CA·Karpenter 택1), Istio, Kyverno, KEDA, External Secrets, Prometheus·Grafana. 관리 노드가 따로 있으면 컨트롤러는 mgmt 노드, 데이터 플레인은 svc 노드 | 설계 중 |
+| `07-eks-app` | 사이트 | **선택**. **서비스용 Pod** (업무 워크로드). 이미지 앱만 (소스 빌드 앱은 CI/CD). 06-eks-pod 기반 사용, 관리 노드가 따로 있으면 svc 노드에만 | 설계 중 |
 
 - 단계마다 state가 따로 있고(`<site>/<단계>/terraform.tfstate`), 값은 **Parameter Store**로 넘깁니다.
 - **번호 규칙: 같은 번호는 서로 의존하지 않아 병렬로 apply해도 되는 단계**입니다. 앞 번호 단계의 값을 읽는 단계는 번호를 하나 올립니다.

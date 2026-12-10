@@ -1,5 +1,5 @@
 ############################################################
-# 06-eks-pod 입력 (관리용 Pod). 지금은 EKS 접속 골격만 (구성요소는 README "정할 것" 결정 뒤 추가)
+# 06-eks-pod 입력 (관리용 Pod). EKS 접속 + 기반 구성요소 (README 3·4장, 전부 선택형·기본 꺼짐)
 ############################################################
 
 variable "eks_pod_enabled" {
@@ -15,4 +15,126 @@ variable "eks_exec_role_arn" {
   EOT
   type        = string
   default     = null
+}
+
+############################################################
+# 이미지·차트 (README 4장). 경로 규칙은 cicd repo 02-registry와 같음
+#   이미지: <image_registry>/ecr-public/eks/aws-load-balancer-controller:<태그> 등
+#   차트  : oci = <image_registry>/charts/<차트>:<차트 버전> (ECR OCI), local = 이 단계 charts/<차트>-<차트 버전>.tgz
+############################################################
+
+variable "image_registry" {
+  description = <<-EOT
+    이미지·차트를 둔 레지스트리 (경로 접두어까지). 구성요소를 하나라도 켜면 필수
+      예: 같은 계정 ECR "<계정>.dkr.ecr.ap-northeast-2.amazonaws.com/<접두어>"
+          (멀티 계정이 되면 DevOps 중앙 ECR cicd 02-registry url_prefix)
+    같은 계정·리전 ECR이면 필요한 이미지·차트가 있는지 plan 때 확인하고, 없으면 막음
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.image_registry == null || can(regex("^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._/-]+)?$", var.image_registry))
+    error_message = "image_registry는 <호스트>[/<경로>] 형식이어야 합니다 (https://·태그 없이)."
+  }
+}
+
+variable "chart_source" {
+  description = "Helm 차트 위치: oci (기본, <image_registry>/charts/<차트>) | local (이 단계 charts/<차트>-<버전>.tgz)"
+  type        = string
+  default     = "oci"
+
+  validation {
+    condition     = contains(["oci", "local"], var.chart_source)
+    error_message = "chart_source는 oci 또는 local이어야 합니다."
+  }
+}
+
+############################################################
+# 기반 구성요소 (README 3장, 전부 선택형·기본 꺼짐)
+############################################################
+
+variable "storage_classes" {
+  description = <<-EOT
+    StorageClass
+      gp3 : EBS gp3 (00-bootstrap ebs 키 암호화, WaitForFirstConsumer). 05-eks-node aws-ebs-csi-driver 필요
+            { enabled, name (기본 gp3), default (기본 StorageClass로 표시, 기본 true), iops, throughput }
+      efs : EFS 액세스 포인트 동적 프로비저닝. 02-efs 파일 시스템 + 05-eks-node aws-efs-csi-driver 필요
+            { enabled, name (기본 efs), file_system (02-efs 키), directory_perms (기본 700) }
+  EOT
+  type = object({
+    gp3 = optional(object({
+      enabled    = optional(bool, false)
+      name       = optional(string, "gp3")
+      default    = optional(bool, true)
+      iops       = optional(number)
+      throughput = optional(number)
+    }), {})
+    efs = optional(object({
+      enabled         = optional(bool, false)
+      name            = optional(string, "efs")
+      file_system     = optional(string)
+      directory_perms = optional(string, "700")
+    }), {})
+  })
+  default = {}
+}
+
+variable "lb_controller" {
+  description = <<-EOT
+    AWS Load Balancer Controller + IngressClass (ALB·NLB를 만들고 Pod IP를 대상으로 등록)
+      enabled, chart_version (기본 3.7.1), image_tag (기본 v3.7.1), replicas (기본 2),
+      ingress_class (기본 alb), default_ingress_class (기본 IngressClass로 표시, 기본 true)
+    권한: Pod Identity 역할 <np>-role-podlbc-01 (공식 정책). 폐쇄망 endpoint: ec2, elasticloadbalancing, sts (04-eks 필수 목록에 있음)
+  EOT
+  type = object({
+    enabled               = optional(bool, false)
+    chart_version         = optional(string, "3.7.1")
+    image_tag             = optional(string, "v3.7.1")
+    replicas              = optional(number, 2)
+    ingress_class         = optional(string, "alb")
+    default_ingress_class = optional(bool, true)
+  })
+  default = {}
+
+  validation {
+    condition     = var.lb_controller.image_tag != "latest" && var.lb_controller.replicas >= 1
+    error_message = "lb_controller.image_tag는 latest를 쓸 수 없고, replicas는 1 이상이어야 합니다."
+  }
+}
+
+variable "priority_classes" {
+  description = <<-EOT
+    PriorityClass { enabled, classes (이름 → 값) }
+      기본 classes: iac-platform (1000000, 06 구성요소가 씀), iac-service-high (100000, 07 앱이 고를 수 있음)
+  EOT
+  type = object({
+    enabled = optional(bool, false)
+    classes = optional(map(number), { "iac-platform" = 1000000, "iac-service-high" = 100000 })
+  })
+  default = {}
+}
+
+variable "pod_security" {
+  description = <<-EOT
+    namespace Pod Security 기본값 { enabled, enforce (기본 baseline), warn (기본 restricted), namespaces }
+      namespaces: 라벨을 붙일 이미 있는 namespace (kube-system 등 시스템 namespace는 넣지 않음)
+      07-eks-app이 만드는 namespace에도 같은 값을 씀 (계약 platform.pod_security)
+  EOT
+  type = object({
+    enabled    = optional(bool, false)
+    enforce    = optional(string, "baseline")
+    warn       = optional(string, "restricted")
+    namespaces = optional(list(string), [])
+  })
+  default = {}
+
+  validation {
+    condition     = alltrue([for l in [var.pod_security.enforce, var.pod_security.warn] : contains(["privileged", "baseline", "restricted"], l)])
+    error_message = "pod_security.enforce·warn은 privileged, baseline, restricted 중 하나여야 합니다."
+  }
+  validation {
+    condition     = length(setintersection(var.pod_security.namespaces, ["kube-system", "kube-public", "kube-node-lease", "default"])) == 0
+    error_message = "pod_security.namespaces에 시스템 namespace(kube-system, kube-public, kube-node-lease, default)는 넣지 않습니다."
+  }
 }

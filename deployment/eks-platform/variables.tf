@@ -1,0 +1,121 @@
+############################################################
+# eks-platform 입력 (06-eks-pod 기반 구성요소). 단계 루트가 계약·입력 검사를 끝낸 값만 넘김
+############################################################
+
+variable "np" {
+  description = "이름 접두어 (01-network base.name_prefix)"
+  type        = string
+}
+
+variable "site" {
+  type = string
+}
+
+variable "common_tags" {
+  type    = map(string)
+  default = {}
+}
+
+variable "cluster" {
+  description = "클러스터 { name, region, vpc_id }"
+  type = object({
+    name   = string
+    region = string
+    vpc_id = string
+  })
+}
+
+variable "placement" {
+  description = "관리용 Pod 배치 { node_selector, tolerations } (eks-k8s-access placement.mgmt)"
+  type = object({
+    node_selector = map(string)
+    tolerations   = list(any)
+  })
+}
+
+variable "storage" {
+  description = <<-EOT
+    StorageClass
+      gp3 : null이면 안 만듦. { name, default, kms_key_arn, iops, throughput }
+      efs : null이면 안 만듦. { name, file_system_id, directory_perms }
+  EOT
+  type = object({
+    gp3 = optional(object({
+      name        = string
+      default     = bool
+      kms_key_arn = string
+      iops        = optional(number)
+      throughput  = optional(number)
+    }))
+    efs = optional(object({
+      name            = string
+      file_system_id  = string
+      directory_perms = string
+    }))
+  })
+  default = {}
+}
+
+variable "priority_classes" {
+  description = "PriorityClass 이름 → 값. 비면 안 만듦"
+  type        = map(number)
+  default     = {}
+}
+
+variable "platform_priority_class" {
+  description = "06 구성요소 Pod가 쓸 PriorityClass 이름 (null이면 차트 기본)"
+  type        = string
+  default     = null
+}
+
+variable "pod_security" {
+  description = "namespace Pod Security 라벨. null이면 안 붙임. { enforce, warn, namespaces }"
+  type = object({
+    enforce    = string
+    warn       = string
+    namespaces = list(string)
+  })
+  default = null
+}
+
+variable "lb_controller" {
+  description = <<-EOT
+    AWS Load Balancer Controller. null이면 안 만듦
+      chart        : { repository (oci://… 또는 null), name (repository가 있을 때) 또는 로컬 .tgz 경로, version }
+      image        : 이미지 저장소 (태그 제외)
+      image_tag    : 이미지 태그
+      replicas, ingress_class, default_ingress_class
+  EOT
+  type = object({
+    chart = object({
+      repository = optional(string)
+      name       = string
+      version    = optional(string)
+    })
+    image                 = string
+    image_tag             = string
+    replicas              = number
+    ingress_class         = string
+    default_ingress_class = bool
+  })
+  default = null
+}
+
+variable "chart_auth" {
+  description = "oci 차트 레지스트리 인증 { username, password } (ECR 토큰). null이면 인증 없음"
+  type = object({
+    username = string
+    password = string
+  })
+  default   = null
+  sensitive = true
+}
+
+variable "pod_roles" {
+  description = "Pod Identity 역할 (eks-pod-roles pod_roles 형식). 키 lbc 등"
+  type = map(object({
+    policy_arns = optional(list(string), [])
+    template    = optional(string)
+  }))
+  default = {}
+}

@@ -44,6 +44,22 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-10 (06·07 README 설계 반영, 코드 변경 없음)** — 진행 순서 ①
+  - `06-eks-pod/README.md`: 3장 구성요소 전부 선택형(기본 꺼짐) 표 + Pod Identity, 노드 확장 CA/Karpenter 택1(Karpenter는 svc만), 4장 이미지·차트 반입(경로 규칙 = cicd 02-registry `ecr-public/`·`k8s/`·`quay/`·`docker-hub/`·`app/<서비스>/`, 입력 `image_registry`, 필요 이미지 목록·없는 이미지 plan 막기), 5장 정할 것, 6장 구현 순서
+  - `07-eks-app/README.md`: 이미지 앱만(소스 빌드 앱은 CI/CD, 한 앱은 한쪽만), 3장 앱 입력(`src/apps.csv`/tfvars) 항목과 만드는 것
+  - 루트 README 단계 표 06·07 줄
+  - 멀티 계정(중앙 ECR 교차 계정 pull)은 Control Tower 단계에서 (cicd repo 2026-12-10 결정) → 지금은 같은 계정 ECR 기준
+  - **사용자 결정 (권장대로)**: Helm 차트 ECR OCI `charts/<차트>` 기본 + `.tgz` 선택(`chart_source`), Karpenter는 svc 노드만, `image_registry` 입력 하나, 07 namespace 한도는 선택 입력
+- **2026-12-10 2차 (② 06 기반 구현, mock 테스트만, 실계정 검증 전)**
+  - 06-eks-pod `platform.tf` + 새 조합 `deployment/eks-platform` + `eks-pod-roles` 템플릿 `pod-lbc.json.tftpl`(LB Controller 공식 정책 v3.7.1, `arn:${partition}`)
+  - 입력 (전부 기본 꺼짐): `image_registry`, `chart_source`(oci|local), `storage_classes.gp3`(ebs 키, 기본 표시)·`.efs`(02-efs 키), `lb_controller`(차트 3.7.1, 이미지 v3.7.1, 2개, IngressClass `alb`), `priority_classes`(iac-platform 1000000·iac-service-high 100000), `pod_security`(baseline/restricted, 시스템 namespace 거부)
+  - 읽는 계약 추가: 01-network base(vpc_id, name_prefix), 00-bootstrap kms(gp3), 02-efs(efs). 05 계약 `addons`로 ebs·efs csi 확인
+  - 이미지 검사: 경로 규칙 고정, 같은 계정·리전 ECR이면 `aws_ecr_repositories`+`aws_ecr_images`로 이미지·oci 차트 태그 확인 → 없으면 output `platform` precondition으로 막음(아무것도 안 만듦). 다른 레지스트리는 check 경고. 출력 `images`(반입 목록)
+  - ECR oci 차트 인증: `aws_ecr_authorization_token` → eks-platform `chart_auth`(sensitive 변수, 출력에 안 섞이게)
+  - 계약 `/iac/<site>/06-eks-pod/platform` (07이 읽음)
+  - 테스트 13개 통과 (기존 6 + 새 7). eks-platform 출력 `settings`로 Helm 값·StorageClass 값 검사 (테스트가 모듈 안 리소스를 직접 못 봄)
+  - 문서: 06 README 3·5·6장 갱신, 8장 "구현한 기반 구성요소"(반입 명령, 실계정 확인 목록: ELB 서브넷 태그, acm endpoint, 옛 gp2 기본, oci 인증)
+  - 다음: ③ 노드 확장(Cluster Autoscaler / Karpenter) → ④ 07 이미지 앱 → ⑤ 나머지 선택형. 실계정 검증은 한 계정 테스트 때 (eksadm terraform 설치 "2번" 필요)
 - **2026-12-09 (Runner 외부 출구)** IAM·Route 53 API 경로 결정: cicd 03-runner tfvars `egress` — 폐쇄망은 고객 프록시(`egress.proxy.url`, 기본), 폐쇄망이 아니면 NAT. 프록시는 Runner가 job 환경 변수로 넣으므로 **이 repo 코드·tfvars 변경 없음** (`ci/README.md` 설명만). 실계정 확인은 cicd HANDOFF 8장
 - **2026-12-08 마감 (다른 환경에서 이어 감)** → cicd repo **`HANDOFF.md` 맨 위 "다른 환경에서 이어 갈 때"** 부터. 코드 변경 없음, 테스트 계정 test-iac 중지함. 다음: IAM·Route 53 경로 결정 → 서비스 계정 단계 → 이 repo 06·07
 - **2026-12-08 2차 (GitLab 파이프라인 실계정 실행 검증, cicd repo와 같이)**

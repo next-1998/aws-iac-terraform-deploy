@@ -29,6 +29,7 @@ variable "pod_roles" {
       policy_arns : 연결할 관리형 정책 ARN
       template    : 이 폴더 policies/pod-<template>.json.tftpl 인라인 정책 (null이면 없음)
                     fluentbit (Pod·노드 로그 그룹에 쓰기만), ebs-kms (EBS 키로 볼륨 암호화), externaldns (private zone 레코드만)
+                    lbc (AWS Load Balancer Controller 공식 정책 v3.7.1, docs/install/iam_policy.json)
   EOT
   type = map(object({
     policy_arns = optional(list(string), [])

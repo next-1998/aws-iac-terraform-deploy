@@ -1,6 +1,6 @@
 ############################################################
 # 06-eks-pod (관리용 Pod) — 사이트: simple (예시 값. 실제 값으로 바꿔서 사용)
-#   지금은 EKS 접속 골격만. 관리용 구성요소는 README "정할 것" 결정 뒤 추가
+#   기반 구성요소는 모두 선택형(기본 꺼짐). 켠 구성요소의 이미지·차트를 image_registry에 먼저 반입 (README 4장, output images)
 #
 # 실행 위치: EKS API가 private 전용이라 VPC 안(eksadm)에서 실행 (README "실행 위치")
 # 배포 순서: 04-eks → 05-eks-node → 06-eks-pod
@@ -15,3 +15,28 @@ eks_pod_enabled = false
 
 # 토큰용 assume 역할. 실행 주체가 클러스터 관리자가 아닐 때만 (eksadm에서 실행하면 비워 둠)
 eks_exec_role_arn = null
+
+# ── 이미지·차트 (README 4장) ────────────────────────────────
+# 경로 규칙: <image_registry>/ecr-public/eks/aws-load-balancer-controller:v3.7.1, 차트 <image_registry>/charts/aws-load-balancer-controller:3.7.1
+# 같은 계정·리전 ECR이면 plan 때 있는지 확인하고 없으면 막음
+image_registry = null  # 예: "<계정>.dkr.ecr.ap-northeast-2.amazonaws.com/<접두어>"
+chart_source   = "oci" # oci: ECR OCI / local: 06-eks-pod/charts/<차트>-<버전>.tgz
+
+# ── 기반 구성요소 (전부 선택형, 기본 꺼짐) ─────────────────
+storage_classes = {
+  gp3 = { enabled = false } # 기본 StorageClass gp3 (ebs 키 암호화). 05-eks-node aws-ebs-csi-driver 필요
+  efs = { enabled = false } # EFS 동적 프로비저닝. 02-efs 파일 시스템 + aws-efs-csi-driver 필요 (여러 개면 file_system = "<02-efs 키>")
+}
+
+lb_controller = {
+  enabled = false # AWS Load Balancer Controller + IngressClass alb (Pod Identity 역할 <np>-role-podlbc-01)
+  # chart_version = "3.7.1"
+  # image_tag     = "v3.7.1"
+}
+
+priority_classes = { enabled = false } # iac-platform(06 구성요소), iac-service-high(07 앱 선택)
+
+pod_security = {
+  enabled = false # namespace Pod Security 라벨 (enforce baseline, warn restricted). 07-eks-app namespace도 같은 값
+  # namespaces = ["<이미 있는 namespace>"]
+}
