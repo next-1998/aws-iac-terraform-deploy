@@ -12,9 +12,11 @@ locals {
   ps_on  = var.pod_security.enabled
   ca_on  = var.node_autoscaler == "cluster-autoscaler"
   kp_on  = var.node_autoscaler == "karpenter"
-  any_on = local.gp3_on || local.efs_on || local.lbc_on || local.pc_on || local.ps_on || local.ca_on || local.kp_on
+  is_on  = var.istio.enabled
+  igw_on = local.is_on && var.istio.gateway.enabled
+  any_on = local.gp3_on || local.efs_on || local.lbc_on || local.pc_on || local.ps_on || local.ca_on || local.kp_on || local.is_on
   # 이미지·차트를 쓰는 구성요소
-  needs_images = local.lbc_on || local.ca_on || local.kp_on
+  needs_images = local.lbc_on || local.ca_on || local.kp_on || local.is_on
 }
 
 # ── 앞 단계 계약 (켠 구성요소가 쓰는 것만) ──────────────────
@@ -89,12 +91,23 @@ locals {
     local.lbc_on ? { lbc = "ecr-public/eks/aws-load-balancer-controller:${var.lb_controller.image_tag}" } : {},
     local.ca_on ? { ca = "k8s/autoscaling/cluster-autoscaler:${var.cluster_autoscaler.image_tag}" } : {},
     local.kp_on ? { karpenter = "ecr-public/karpenter/controller:${var.karpenter.image_tag}" } : {},
+    local.is_on ? {
+      istio_pilot = "docker-hub/istio/pilot:${var.istio.version}"
+      istio_proxy = "docker-hub/istio/proxyv2:${var.istio.version}"
+      istio_cni   = "docker-hub/istio/install-cni:${var.istio.version}"
+    } : {},
   )
   # 구성요소 → 차트 { name, version }
   charts = merge(
     local.lbc_on ? { lbc = { name = "aws-load-balancer-controller", version = var.lb_controller.chart_version } } : {},
     local.ca_on ? { ca = { name = "cluster-autoscaler", version = var.cluster_autoscaler.chart_version } } : {},
     local.kp_on ? { karpenter = { name = "karpenter", version = var.karpenter.chart_version } } : {},
+    local.is_on ? {
+      istio_base = { name = "base", version = var.istio.version }
+      istio_cni  = { name = "cni", version = var.istio.version }
+      istiod     = { name = "istiod", version = var.istio.version }
+    } : {},
+    local.igw_on ? { istio_gateway = { name = "gateway", version = var.istio.version } } : {},
   )
 
   # 레지스트리에 있어야 하는 것 (oci 차트는 <레지스트리>/charts/<차트>:<버전>)
@@ -143,6 +156,10 @@ locals {
     local.efs_on && !contains(local.addons, "aws-efs-csi-driver") ? "storage_classes.efs: 05-eks-node에 aws-efs-csi-driver addon이 없습니다." : "",
     local.efs_on && local.efs_id == null ? "storage_classes.efs: 02-efs 파일 시스템을 찾지 못했습니다 (file_system = 02-efs 키${length(local.efs_all) > 1 ? ", 여러 개라 꼭 지정: ${join(", ", sort(keys(local.efs_all)))}" : ""})." : "",
     local.any_on && try(local.network_base.vpc_id, null) == null ? "01-network base 계약에 vpc_id가 없습니다." : "",
+    local.igw_on && !local.lbc_on ? "istio.gateway: 앞단 NLB를 LB Controller가 만듭니다 → lb_controller를 켜세요 (gateway 없이 메시만 쓰려면 istio.gateway.enabled = false)." : "",
+    local.igw_on && local.closed_net && var.istio.gateway.scheme == "internet-facing" ? "폐쇄망 사이트는 istio.gateway.scheme = \"internet-facing\"을 쓸 수 없습니다." : "",
+    local.igw_on && length(local.istio_nlb_name) > 32 ? "Istio NLB 이름(${local.istio_nlb_name})이 32자를 넘습니다." : "",
+    local.is_on && local.ps_on && contains(var.pod_security.namespaces, "istio-system") ? "pod_security.namespaces에 istio-system은 넣지 않습니다 (istio-cni가 노드 권한으로 실행)." : "",
   ]) : []
   platform_on = local.access_ok && local.any_on && length(local.platform_errors) == 0
 }
@@ -203,6 +220,7 @@ module "platform" {
     local.kp_on ? { karpenter = { template = "karpenter" } } : {},
   )
   karpenter = local.karpenter_settings
+  istio     = local.istio_settings
   cluster_autoscaler = local.ca_on ? {
     chart = var.chart_source == "oci" ? {
       repository = "oci://${local.registry}/charts"
@@ -295,5 +313,40 @@ locals {
     expire_after         = var.karpenter.expire_after
     consolidation_policy = var.karpenter.consolidation_policy
     consolidate_after    = var.karpenter.consolidate_after
+  } : null
+}
+
+# Istio 값 (eks-platform istio 입력). istiod는 mgmt, gateway는 svc 노드
+locals {
+  istio_nlb_name = "${try(local.network_base.name_prefix, "")}-nlb-istio-01"
+  # 만들 때만 (오류가 있으면 레지스트리·차트 파일이 없을 수 있음)
+  chart_refs = !local.platform_on ? {} : { for k, c in local.charts : k => var.chart_source == "oci" ? {
+    repository = "oci://${local.registry}/charts"
+    name       = c.name
+    version    = c.version
+    } : {
+    repository = null
+    name       = local.local_charts[k]
+    version    = null
+  } }
+
+  istio_settings = local.platform_on && local.is_on ? {
+    charts = merge(
+      { base = local.chart_refs.istio_base, cni = local.chart_refs.istio_cni, istiod = local.chart_refs.istiod },
+      local.igw_on ? { gateway = local.chart_refs.istio_gateway } : {},
+    )
+    hub             = "${local.registry}/docker-hub/istio"
+    tag             = var.istio.version
+    istiod_replicas = var.istio.istiod_replicas
+    ingress_class   = var.istio.ingress_class
+    strict_mtls     = var.istio.strict_mtls
+    inject_apps     = var.istio.inject_app_namespaces
+    gateway = local.igw_on ? {
+      scheme       = var.istio.gateway.scheme
+      replicas     = var.istio.gateway.replicas
+      max_replicas = var.istio.gateway.max_replicas
+      autoscaling  = contains(local.addons, "metrics-server") # HPA는 metrics-server가 있을 때만, 없으면 replicas 고정
+      placement    = module.eks_access[0].placement.svc
+    } : null
   } : null
 }

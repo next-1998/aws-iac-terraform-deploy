@@ -41,3 +41,9 @@ variable "ingress_class" {
   type        = string
   default     = null
 }
+
+variable "ingress_alb" {
+  description = "Ingress가 ALB(LB Controller)를 만드는지. true면 ALB 주석(scheme, target-type ip)을 붙임. 06 Istio gateway가 받으면 false"
+  type        = bool
+  default     = true
+}

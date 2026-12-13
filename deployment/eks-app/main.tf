@@ -32,10 +32,11 @@ locals {
   # PDB: 두 개 이상일 때만 (하나면 노드 교체 때 PDB가 drain을 막음)
   with_pdb = { for k, a in var.apps : k => a if a.replicas >= 2 }
 
-  ingress_annotations = { for k, a in local.with_ingress : k => {
+  # ALB 주석은 IngressClass alb(LB Controller)일 때만. Istio(istio)면 앞단 NLB는 06 gateway가 가짐
+  ingress_annotations = { for k, a in local.with_ingress : k => var.ingress_alb ? {
     "alb.ingress.kubernetes.io/scheme"      = a.ingress.scheme
     "alb.ingress.kubernetes.io/target-type" = "ip"
-  } }
+  } : {} }
 }
 
 # ── namespace (앱이 쓰는 것만, Pod Security 라벨은 단계 루트가 06 값으로 넘김) ──

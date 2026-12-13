@@ -31,6 +31,10 @@ locals {
   registry      = var.image_registry != null ? trimsuffix(var.image_registry, "/") : try(trimsuffix(local.platform.image_registry, "/"), null)
   ingress_class = try(local.platform.ingress_class, null)
   pod_security  = try(local.platform.pod_security, null)
+  # Istio를 고른 사이트: Ingress는 gateway가 받고(앞단 NLB scheme은 06이 정함), namespace에 sidecar 주입 라벨
+  istio         = try(local.platform.istio, null)
+  istio_ingress = try(local.istio.gateway, null) != null
+  istio_scheme  = try(local.istio.gateway.scheme, null)
 }
 
 # ── 이미지 확인 (06-eks-pod와 같은 코드) ─────────────────────
@@ -51,22 +55,25 @@ locals {
 locals {
   internet_apps = sort([for k, a in var.apps : k if try(a.ingress.scheme, "") == "internet-facing"])
   root_apps     = sort([for k, a in var.apps : k if a.run_as_root])
+  # Istio gateway 앞단 NLB와 scheme이 다른 앱 (앱마다 다른 LB를 만들지 않음)
+  scheme_mismatch = local.istio_ingress ? sort([for k, a in var.apps : k if a.ingress != null && try(a.ingress.scheme, "") != local.istio_scheme]) : []
 
   apps_errors = local.apps_on ? compact([
     local.registry == null ? "image_registry가 없습니다: 07 image_registry를 넣거나 06-eks-pod image_registry가 계약에 있어야 합니다." : "",
     local.ingress_on && local.ingress_class == null ? "ingress를 쓰는 앱이 있는데 06-eks-pod IngressClass가 없습니다: 06 lb_controller를 켜세요." : "",
     local.closed_net && length(local.internet_apps) > 0 ? "폐쇄망 사이트는 internet-facing Ingress를 쓸 수 없습니다: ${join(", ", local.internet_apps)}." : "",
     try(local.pod_security.enforce, "") == "restricted" && length(local.root_apps) > 0 ? "06 Pod Security가 restricted라 root 실행(run_as_root)을 쓸 수 없습니다: ${join(", ", local.root_apps)}." : "",
+    length(local.scheme_mismatch) > 0 ? "06 Istio gateway(앞단 NLB ${coalesce(local.istio_scheme, "-")})를 지나므로 ingress.scheme이 같아야 합니다: ${join(", ", local.scheme_mismatch)}." : "",
     length(local.missing_refs) > 0 ? "레지스트리에 없는 이미지: ${join(", ", local.missing_refs)}. 반입한 뒤 다시 plan하세요 (06-eks-pod README 4장)." : "",
   ]) : []
   apps_ok = local.access_ok && local.apps_on && length(local.apps_errors) == 0
 
-  # namespace → 라벨 (06 Pod Security 값이 있으면 같은 라벨)
-  app_namespaces = { for ns in distinct([for k, a in var.apps : a.namespace]) : ns => local.pod_security == null ? {} : {
+  # namespace → 라벨 (06 Pod Security 값이 있으면 같은 라벨, 06 Istio 주입 라벨)
+  app_namespaces = { for ns in distinct([for k, a in var.apps : a.namespace]) : ns => merge(local.pod_security == null ? {} : {
     "pod-security.kubernetes.io/enforce" = local.pod_security.enforce
     "pod-security.kubernetes.io/warn"    = local.pod_security.warn
     "pod-security.kubernetes.io/audit"   = local.pod_security.warn
-  } }
+  }, try(local.istio.inject_label, {})) }
 }
 
 module "apps" {
@@ -79,6 +86,7 @@ module "apps" {
   namespaces    = local.app_namespaces
   placement     = module.eks_access[0].placement.svc
   ingress_class = local.ingress_on ? local.ingress_class : null
+  ingress_alb   = !local.istio_ingress
 }
 
 # 같은 계정 ECR이 아니면 이미지가 있는지 확인하지 못함 (경고만)

@@ -44,6 +44,15 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-13 (⑤-1 06 Istio 구현, mock 테스트만, 실계정 검증 전, 커밋 전)** — 06 README 9장
+  - 사용자 결정: sidecar + istio-cni (Pod Security baseline 통과), gateway 앞단 **NLB**(LB Controller, Pod IP, 기본 internal. ALB는 WAF 필요 시 나중에 선택형), 07은 06 계약 따라 자동, mTLS 기본 PERMISSIVE + `strict_mtls` 선택
+  - 06 입력 `istio` { enabled, version 1.32.1, istiod_replicas 2, strict_mtls, inject_app_namespaces, ingress_class istio, gateway { enabled, scheme, replicas 2, max_replicas 5 } }
+  - `deployment/eks-platform/istio.tf`: Helm base → cni → istiod(mgmt) → gateway(svc, NLB `<np>-nlb-istio-01`), IngressClass `istio`, STRICT용 repo 차트 `charts/istio-mesh`. 순서는 앞 릴리스 namespace 값 참조, gateway Service 주석에 LB Controller 릴리스 이름 참조(지울 때 NLB 먼저) — depends_on 없음
+  - 이미지 `docker-hub/istio/{pilot,proxyv2,install-cni}`, 차트 `charts/{base,cni,istiod,gateway}`. HPA는 05 addon metrics-server 있을 때만
+  - plan 막음: gateway인데 lb_controller 꺼짐, 폐쇄망 internet-facing, pod_security에 istio-system, NLB 이름 32자 초과
+  - 계약 platform: gateway가 있으면 `ingress_class = "istio"`, `istio { version, inject_label, strict_mtls, gateway }` → 07: namespace에 `istio-injection=enabled`, Ingress ALB 주석 생략(`deployment/eks-app` 입력 `ingress_alb`), scheme이 gateway와 다르면 막음
+  - 테스트: 06 25개(새 4), 07 16개(새 2) 통과
+  - 다음: ⑤ 나머지 (Kyverno, KEDA, External Secrets, Prometheus·Grafana) 또는 06·07 실계정 검증
 - **2026-12-11 (④ 07-eks-app 앱 보조 배포 구현, mock 테스트만, 실계정 검증 전, push `df77021`)**
   - **사용자 결정**: 07은 **보조 배포**(이미 만들어진 이미지를 바로 올림). 앱 배포의 기본은 CI/CD → 범위 축소: CSV·HPA·PVC·Pod Identity·Secret 참조·namespace 한도·공용 Helm 차트 **안 함**. 이미지 확인은 **A안**(06 코드를 공용으로 빼서 같이 씀)
   - 새 공용 조합 `deployment/ecr-image-check` (조회만: 같은 계정·리전 ECR이면 `aws_ecr_repositories`+`aws_ecr_images`로 태그 확인, 출력 is_ecr·same_ecr·account·prefix·repos·missing). **06 `platform.tf`도 이것을 씀** (06 테스트 override 대상만 `module.image_check[0].data...`로 바꿈, 21개 그대로 통과)

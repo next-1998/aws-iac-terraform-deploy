@@ -1,0 +1,11 @@
+{{- if .Values.strictMtls }}
+# 메시 전체 mTLS STRICT (메시 루트 namespace istio-system에 둠)
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: {{ .Release.Namespace }}
+spec:
+  mtls:
+    mode: STRICT
+{{- end }}

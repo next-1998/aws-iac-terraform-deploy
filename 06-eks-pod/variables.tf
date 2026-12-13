@@ -258,3 +258,53 @@ variable "karpenter" {
     error_message = "karpenter.taints effect는 NoSchedule, PreferNoSchedule, NoExecute 중 하나입니다."
   }
 }
+
+############################################################
+# L7 입구 Istio (README 3장 "Istio", 선택형·기본 꺼짐). 사이트 L7 입구 = ALB만(기본) 또는 Istio
+############################################################
+
+variable "istio" {
+  description = <<-EOT
+    Istio 서비스 메시 (sidecar + istio-cni) + ingress gateway (앞단 NLB)
+      enabled, version (기본 1.32.1: 차트·이미지 같은 버전. 지원 Kubernetes 1.33~1.37), istiod_replicas (기본 2, mgmt 노드)
+      strict_mtls           : 메시 전체 mTLS STRICT (기본 false = PERMISSIVE, 평문도 받음)
+      inject_app_namespaces : 07-eks-app namespace에 sidecar 주입 라벨 (기본 true)
+      ingress_class         : Kubernetes Ingress를 gateway가 받을 IngressClass (기본 istio). 07-eks-app Ingress가 이것을 씀
+      gateway               : { enabled (기본 true), scheme (internal 기본 | internet-facing: 폐쇄망 불가), replicas (기본 2), max_replicas (기본 5) }
+                              svc 노드에 배치, 앞단 NLB <np>-nlb-istio-01 (대상 = Pod IP)은 lb_controller가 만듦 → lb_controller 필요
+    이미지: <image_registry>/docker-hub/istio/{pilot,proxyv2,install-cni}:<version>
+    차트  : <image_registry>/charts/{base,cni,istiod,gateway}:<version> (chart_source = local이면 charts/<차트>-<version>.tgz)
+  EOT
+  type = object({
+    enabled               = optional(bool, false)
+    version               = optional(string, "1.32.1")
+    istiod_replicas       = optional(number, 2)
+    strict_mtls           = optional(bool, false)
+    inject_app_namespaces = optional(bool, true)
+    ingress_class         = optional(string, "istio")
+    gateway = optional(object({
+      enabled      = optional(bool, true)
+      scheme       = optional(string, "internal")
+      replicas     = optional(number, 2)
+      max_replicas = optional(number, 5)
+    }), {})
+  })
+  default = {}
+
+  validation {
+    condition     = can(regex("^[0-9]+[.][0-9]+[.][0-9]+$", var.istio.version)) && var.istio.istiod_replicas >= 1
+    error_message = "istio.version은 1.32.1 형식(v 없음)이어야 하고, istiod_replicas는 1 이상이어야 합니다."
+  }
+  validation {
+    condition     = contains(["internal", "internet-facing"], var.istio.gateway.scheme)
+    error_message = "istio.gateway.scheme은 internal 또는 internet-facing입니다."
+  }
+  validation {
+    condition     = var.istio.gateway.replicas >= 1 && var.istio.gateway.max_replicas >= var.istio.gateway.replicas
+    error_message = "istio.gateway.replicas는 1 이상, max_replicas는 replicas 이상이어야 합니다."
+  }
+  validation {
+    condition     = var.istio.ingress_class != "alb"
+    error_message = "istio.ingress_class는 LB Controller의 alb와 달라야 합니다."
+  }
+}

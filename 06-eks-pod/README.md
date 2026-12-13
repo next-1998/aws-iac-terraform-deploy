@@ -1,6 +1,6 @@
 # 06-eks-pod — 관리용 Pod (설계 초안)
 
-> **상태**: **설계 (2026-12-10 반영: 구성요소 전부 선택형, 노드 확장 택1, 이미지 경로 규칙)** + EKS 접속 골격 (2026-12-04). 기반 구성요소 **구현함 (2026-12-10, mock 테스트만, 실계정 검증 전 → 8장)**. 나머지 구성요소는 6장 순서대로. 서비스용 Pod는 [07-eks-app](../07-eks-app/README.md)에서 다룹니다.
+> **상태**: **설계 (2026-12-10 반영: 구성요소 전부 선택형, 노드 확장 택1, 이미지 경로 규칙)** + EKS 접속 골격 (2026-12-04). 기반 구성요소 **구현함 (2026-12-10, mock 테스트만, 실계정 검증 전 → 8장)**, Istio **구현함 (2026-12-13, mock 테스트만 → 9장)**. 나머지 구성요소는 6장 순서대로. 서비스용 Pod는 [07-eks-app](../07-eks-app/README.md)에서 다룹니다.
 
 ## 0. EKS 접속 (06·07 공용, 코드 있음)
 
@@ -138,7 +138,7 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 1. **기반** — **구현함 (2026-12-10, 8장)**: StorageClass(gp3·EFS), LB Controller + IngressClass, PriorityClass·namespace 기본값, 이미지 경로 규칙·필요 이미지 목록·없는 이미지 검사
 2. **노드 확장** — Cluster Autoscaler·Karpenter **구현함 (2026-12-10, 8장)**
 3. 07-eks-app 이미지 앱
-4. 나머지 선택형: Istio, Kyverno, KEDA, External Secrets, Prometheus·Grafana
+4. 나머지 선택형: Istio **구현함 (2026-12-13, 9장)**, Kyverno, KEDA, External Secrets, Prometheus·Grafana
 
 - 읽는 값: `/iac/<site>/04-eks/cluster` (주소, CA, OIDC), `/iac/<site>/05-eks-node/nodes` (노드그룹, 배치, Pod Identity 역할)
 - 결과: `/iac/<site>/06-eks-pod/platform` (StorageClass 이름, IngressClass 이름, 켠 구성요소, 배치 값) → 07-eks-app이 읽음
@@ -216,3 +216,66 @@ helm push aws-load-balancer-controller-3.7.1.tgz oci://$R/charts
   - 중단 알림: 스팟을 안 써도 상태 변경 이벤트가 큐에 들어오는지
   - 지울 때: `karpenter-nodes`가 먼저 지워져 Karpenter 노드가 정리되는지. 남으면 컨트롤러를 지우기 전에 `kubectl delete nodepool svc`
   - 클러스터 버전과 Karpenter 호환 표 (Karpenter 문서 "Compatibility")
+
+## 9. Istio (2026-12-13 구현, mock 테스트 4개 추가 · 25개 통과, 실계정 검증 전)
+
+사이트 L7 입구를 **Istio**로 고를 때 켭니다 (기본 L7 입구는 ALB = `lb_controller`). 코드: 단계 `platform.tf`(입력 검사·이미지 목록) + `deployment/eks-platform/istio.tf` + 차트 `deployment/eks-platform/charts/istio-mesh`.
+
+### 사용자 결정 (2026-12-13)
+
+| 항목 | 결정 |
+|---|---|
+| 데이터 플레인 | **sidecar + istio-cni**. 앱 Pod에 NET_ADMIN이 필요 없어 07 namespace Pod Security baseline을 통과 (ambient는 쓰지 않음) |
+| gateway 앞단 | **NLB** (LB Controller, 대상 = Pod IP). L7은 gateway가 처리하므로 앞단은 TCP만. ALB는 WAF가 필요한 사이트가 생기면 선택형으로 추가 |
+| 07 연동 | 06 계약을 보고 자동: 07 namespace에 `istio-injection=enabled`, 07 Ingress는 IngressClass `istio` (07 입력 추가 없음) |
+| mTLS | 기본 PERMISSIVE (Istio 기본값), `istio.strict_mtls = true`면 메시 전체 STRICT |
+
+### 만드는 것 (`istio.enabled = true`)
+
+| 순서 | Helm 릴리스 (istio-system) | 배치 | 내용 |
+|---|---|---|---|
+| 1 | `istio-base` (차트 `base`) | - | CRD, namespace `istio-system` 생성 |
+| 2 | `istio-cni` (차트 `cni`) | 모든 노드 (DaemonSet, 차트 기본 toleration) | AWS VPC CNI 뒤에 연결(chained), kube-system 제외 |
+| 3 | `istiod` (차트 `istiod`) | mgmt | `istiod_replicas`(기본 2) 고정, `cni.enabled`, Kubernetes Ingress(`istio` 클래스)를 gateway가 받게 `meshConfig` 설정, 접근 로그 stdout |
+| 4 | `istio-ingressgateway` (차트 `gateway`) | **svc** | `gateway.replicas`(기본 2)~`max_replicas`(5) HPA (05 addon `metrics-server`가 있을 때만, 없으면 개수 고정), PDB minAvailable 1 |
+| - | NLB `<np>-nlb-istio-01` | - | LB Controller가 gateway Service 주석으로 만듦: `gateway.scheme`(기본 internal), 대상 Pod IP, 헬스 체크 15021 `/healthz/ready`, `common_tags` |
+| - | IngressClass `istio` | - | 컨트롤러 `istio.io/ingress-controller` |
+| - | `istio-mesh` (repo 안 차트) | - | `strict_mtls`일 때 PeerAuthentication `default` STRICT (istio-system = 메시 전체) |
+
+- 설치 순서는 앞 릴리스의 namespace 값을 넘겨 받아 정함 (depends_on 없음). gateway Service 주석에 LB Controller 릴리스 이름을 참조 → 지울 때 gateway(NLB)가 LB Controller보다 먼저 지워짐
+- 계약 `platform`: `ingress_class = "istio"` (gateway가 있으면), `istio = { version, inject_label, strict_mtls, gateway { service, namespace, scheme, nlb } }`
+- `istio.gateway.enabled = false`면 메시만 (gateway·NLB·IngressClass 없음, LB Controller 필요 없음, 계약 ingress_class는 alb 그대로)
+
+### 막는 경우 (plan 에러)
+
+- gateway를 켰는데 `lb_controller`가 꺼져 있음
+- 폐쇄망(01-network `enable_public = false`)에서 `gateway.scheme = "internet-facing"`
+- `pod_security.namespaces`에 `istio-system` (istio-cni가 노드 권한으로 실행)
+- NLB 이름 32자 초과, 이미지·차트가 레지스트리에 없음 (8장과 같음)
+
+### 반입 (버전 1.32.1 예)
+
+| 원본 | 레지스트리 경로 |
+|---|---|
+| `docker.io/istio/pilot:1.32.1` | `docker-hub/istio/pilot:1.32.1` |
+| `docker.io/istio/proxyv2:1.32.1` | `docker-hub/istio/proxyv2:1.32.1` (sidecar·gateway) |
+| `docker.io/istio/install-cni:1.32.1` | `docker-hub/istio/install-cni:1.32.1` |
+| 차트 `https://istio-release.storage.googleapis.com/charts` base·cni·istiod·gateway 1.32.1 | `charts/base`, `charts/cni`, `charts/istiod`, `charts/gateway` (태그 1.32.1) |
+
+```bash
+for i in pilot proxyv2 install-cni; do skopeo copy --all docker://docker.io/istio/$i:1.32.1 docker://$R/docker-hub/istio/$i:1.32.1; done
+helm repo add istio https://istio-release.storage.googleapis.com/charts
+for c in base cni istiod gateway; do helm pull istio/$c --version 1.32.1 && helm push $c-1.32.1.tgz oci://$R/charts; done
+```
+
+- Istio 1.32 지원 Kubernetes: 1.33~1.37 (Istio 문서 "Supported Releases"). 클러스터를 올릴 때 Istio 버전도 확인
+
+### 실계정에서 확인할 것
+
+- istio-cni가 모든 노드(mgmt taint 포함)에 뜨는지, 앱 Pod가 `istio-validation` 초기 컨테이너를 통과하는지 (AWS VPC CNI chained)
+- 새 노드(Karpenter·CA)에서 istio-cni가 준비되기 전에 앱 Pod가 뜨는 경쟁: 필요하면 노드 taint `cni.istio.io/not-ready` + istiod `taint.enabled` 검토
+- NLB가 internal 서브넷(`kubernetes.io/role/internal-elb`)에 만들어지고 대상(Pod IP)이 healthy인지, 이름 `<np>-nlb-istio-01`
+- 07 Ingress(`istio` 클래스)가 gateway로 라우팅되고 Ingress status에 NLB 주소가 나오는지
+- sidecar 주입 후 Pod Security baseline 경고·거부가 없는지 (warn restricted 경고는 나올 수 있음)
+- `strict_mtls`: sidecar 없는 Pod(관리용 등)에서 메시 Pod로 가는 호출이 막히는지
+- 지울 때 NLB가 남지 않는지 (gateway → LB Controller 순서), istio CRD는 base 차트를 지우면 같이 지워짐

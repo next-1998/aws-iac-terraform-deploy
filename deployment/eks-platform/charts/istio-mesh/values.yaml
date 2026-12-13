@@ -1,0 +1,2 @@
+# Terraform(deployment/eks-platform/istio.tf)이 값을 넘김
+strictMtls: false

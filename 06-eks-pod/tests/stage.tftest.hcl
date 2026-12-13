@@ -647,3 +647,163 @@ run "reject_karpenter_latest_alias" {
 
   expect_failures = [var.karpenter]
 }
+
+############################################################
+# L7 입구 Istio
+############################################################
+
+run "istio_on" {
+  # sidecar + istio-cni, gateway(svc) + 앞단 NLB(LB Controller), 메시 STRICT. 같은 계정 ECR에 이미지·차트가 있음
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
+    lb_controller   = { enabled = true }
+    istio           = { enabled = true, strict_mtls = true }
+    common_tags     = { Owner = "iac" }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.nodes[0]
+    values = { insecure_value = "{\"cluster_name\":\"hw-iac-dev-an2-eks-main-01\",\"addons\":{\"metrics-server\":{}},\"placement\":{\"separated\":true,\"label_key\":\"iac/role\",\"mgmt_selector\":{\"iac/role\":\"mgmt\"},\"svc_selector\":{\"iac/role\":\"svc\"},\"mgmt_tolerations\":[{\"key\":\"CriticalAddonsOnly\",\"operator\":\"Exists\",\"effect\":\"NoSchedule\"}],\"mgmt_taint\":\"CriticalAddonsOnly=true:NoSchedule\"}}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":false}" }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
+    values = { names = ["hw-iac/ecr-public/eks/aws-load-balancer-controller", "hw-iac/charts/aws-load-balancer-controller", "hw-iac/docker-hub/istio/pilot", "hw-iac/docker-hub/istio/proxyv2", "hw-iac/docker-hub/istio/install-cni", "hw-iac/charts/base", "hw-iac/charts/cni", "hw-iac/charts/istiod", "hw-iac/charts/gateway"] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ecr-public/eks/aws-load-balancer-controller"]
+    values = { image_ids = [{ image_tag = "v3.7.1", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/aws-load-balancer-controller"]
+    values = { image_ids = [{ image_tag = "3.7.1", image_digest = "sha256:b" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/docker-hub/istio/pilot"]
+    values = { image_ids = [{ image_tag = "1.32.1", image_digest = "sha256:c" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/docker-hub/istio/proxyv2"]
+    values = { image_ids = [{ image_tag = "1.32.1", image_digest = "sha256:c" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/docker-hub/istio/install-cni"]
+    values = { image_ids = [{ image_tag = "1.32.1", image_digest = "sha256:c" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/base"]
+    values = { image_ids = [{ image_tag = "1.32.1", image_digest = "sha256:c" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/cni"]
+    values = { image_ids = [{ image_tag = "1.32.1", image_digest = "sha256:c" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/istiod"]
+    values = { image_ids = [{ image_tag = "1.32.1", image_digest = "sha256:c" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/gateway"]
+    values = { image_ids = [{ image_tag = "1.32.1", image_digest = "sha256:c" }] }
+  }
+
+  assert {
+    condition     = length(local.platform_errors) == 0 && length(module.platform) == 1
+    error_message = "오류 없이 만들어야 합니다: ${jsonencode(local.platform_errors)}"
+  }
+  assert {
+    condition     = output.images.refs["image:istio_pilot"] == "docker-hub/istio/pilot:1.32.1" && output.images.refs["image:istio_proxy"] == "docker-hub/istio/proxyv2:1.32.1" && output.images.refs["image:istio_cni"] == "docker-hub/istio/install-cni:1.32.1" && output.images.refs["chart:istio_gateway"] == "charts/gateway:1.32.1" && output.images.refs["chart:istiod"] == "charts/istiod:1.32.1"
+    error_message = "Istio 이미지·차트 목록: ${jsonencode(output.images.refs)}"
+  }
+  assert {
+    condition     = jsonencode(sort(keys(module.platform[0].settings.istio_charts))) == jsonencode(["base", "cni", "gateway", "istiod"]) && alltrue([for k, c in module.platform[0].settings.istio_charts : c.namespace == "istio-system" && c.version == "1.32.1" && c.repository == "oci://111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/charts"])
+    error_message = "Istio 차트: ${jsonencode(module.platform[0].settings.istio_charts)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.istio_values.istiod.global.hub == "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/docker-hub/istio" && module.platform[0].settings.istio_values.istiod.global.tag == "1.32.1" && module.platform[0].settings.istio_values.istiod.cni.enabled && module.platform[0].settings.istio_values.istiod.nodeSelector["iac/role"] == "mgmt" && module.platform[0].settings.istio_values.istiod.replicaCount == 2
+    error_message = "istiod 값 (hub, cni, mgmt 배치): ${jsonencode(module.platform[0].settings.istio_values.istiod)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.istio_values.istiod.meshConfig.ingressClass == "istio" && module.platform[0].settings.istio_values.istiod.meshConfig.ingressSelector == "ingressgateway" && module.platform[0].settings.istio_values.istiod.meshConfig.ingressService == "istio-ingressgateway"
+    error_message = "Kubernetes Ingress를 gateway가 받아야 합니다: ${jsonencode(module.platform[0].settings.istio_values.istiod.meshConfig)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.istio_values.gateway.nodeSelector["iac/role"] == "svc" && length(module.platform[0].settings.istio_values.gateway.tolerations) == 0 && module.platform[0].settings.istio_values.gateway.autoscaling.enabled && module.platform[0].settings.istio_values.gateway.autoscaling.minReplicas == 2
+    error_message = "gateway는 svc 노드, metrics-server가 있으면 HPA: ${jsonencode(module.platform[0].settings.istio_values.gateway)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.istio_values.gateway.service.annotations["service.beta.kubernetes.io/aws-load-balancer-scheme"] == "internal" && module.platform[0].settings.istio_values.gateway.service.annotations["service.beta.kubernetes.io/aws-load-balancer-nlb-target-type"] == "ip" && module.platform[0].settings.istio_values.gateway.service.annotations["service.beta.kubernetes.io/aws-load-balancer-name"] == "hw-iac-dev-an2-nlb-istio-01" && module.platform[0].settings.istio_values.gateway.service.annotations["service.beta.kubernetes.io/aws-load-balancer-additional-resource-tags"] == "Owner=iac"
+    error_message = "앞단 NLB 주석: ${jsonencode(module.platform[0].settings.istio_values.gateway.service.annotations)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.istio_values.mesh.strictMtls && module.platform[0].settings.istio_ingress_class == "istio.io/ingress-controller"
+    error_message = "STRICT mTLS 차트와 IngressClass istio가 있어야 합니다."
+  }
+  assert {
+    condition     = module.platform[0].platform.ingress_class == "istio" && module.platform[0].platform.istio.inject_label["istio-injection"] == "enabled" && module.platform[0].platform.istio.gateway.scheme == "internal"
+    error_message = "계약: Istio를 고르면 IngressClass는 istio, 주입 라벨·gateway 값이 있어야 합니다: ${jsonencode(module.platform[0].platform)}"
+  }
+}
+
+run "istio_gateway_needs_lb_controller_and_internal" {
+  # gateway 앞단 NLB는 LB Controller가 만듦, 폐쇄망은 internet-facing 불가, istio-system에 Pod Security 금지
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "registry.example.com/hw-iac"
+    chart_source    = "local"
+    istio           = { enabled = true, gateway = { scheme = "internet-facing" } }
+    pod_security    = { enabled = true, namespaces = ["istio-system"] }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":false}" }
+  }
+
+  assert {
+    condition     = length([for e in local.platform_errors : e if strcontains(e, "lb_controller를 켜세요")]) == 1 && length([for e in local.platform_errors : e if strcontains(e, "internet-facing")]) == 1 && length([for e in local.platform_errors : e if strcontains(e, "istio-system")]) == 1 && length(module.platform) == 0
+    error_message = "막아야 합니다: ${jsonencode(local.platform_errors)}"
+  }
+  expect_failures = [output.platform, check.images_not_verified]
+}
+
+run "istio_mesh_only_without_gateway" {
+  # gateway 없이 메시만: LB Controller 없어도 됨, IngressClass는 그대로(없음), HPA 없음
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "registry.example.com/hw-iac"
+    chart_source    = "local"
+    istio           = { enabled = true, gateway = { enabled = false } }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
+  }
+
+  assert {
+    condition     = jsonencode(local.platform_errors) == jsonencode(["차트 파일이 없습니다: ${path.module}/charts/base-1.32.1.tgz, ${path.module}/charts/cni-1.32.1.tgz, ${path.module}/charts/istiod-1.32.1.tgz (chart_source = \"local\")."])
+    error_message = "gateway가 꺼져 있으면 차트 gateway와 lb_controller 요구가 없어야 합니다: ${jsonencode(local.platform_errors)}"
+  }
+  expect_failures = [output.platform, check.images_not_verified]
+}
+
+run "reject_istio_bad_version" {
+  command = plan
+
+  variables {
+    istio = { enabled = true, version = "latest" }
+  }
+
+  expect_failures = [var.istio]
+}

@@ -1,6 +1,6 @@
 # 07-eks-app — 서비스용 Pod 보조 배포
 
-> **상태**: **구현 (2026-12-11, mock 테스트 14개 통과, 실계정 검증 전)**. 관리용 Pod는 [06-eks-pod](../06-eks-pod/README.md)에서 다룹니다.
+> **상태**: **구현 (2026-12-11, mock 테스트 14개 통과, 실계정 검증 전)**, 06 Istio 연동 (2026-12-13, 16개 통과). 관리용 Pod는 [06-eks-pod](../06-eks-pod/README.md)에서 다룹니다.
 >
 > EKS 접속·실행 위치는 06-eks-pod와 같은 코드입니다 → [06-eks-pod README 0장](../06-eks-pod/README.md#0-eks-접속-0607-공용-코드-있음). 이 단계 스위치는 `eks_app_enabled`, 서비스용 배치 값은 `placement.svc`.
 
@@ -34,13 +34,13 @@
 | `cpu`, `memory` | requests (필수, 예: `250m`, `512Mi`) |
 | `cpu_limit`, `memory_limit` | cpu limit은 넣을 때만 (기본 없음), memory limit 기본 = memory |
 | `port` | 넣으면 Service(ClusterIP) 만듦 |
-| `ingress` | `{ host (선택), path (기본 "/"), scheme (기본 internal) }`. port 필요. 06 LB Controller의 IngressClass(ALB, 대상 = Pod IP), HTTP(80)만. 폐쇄망 사이트는 internet-facing 안 됨 |
+| `ingress` | `{ host (선택), path (기본 "/"), scheme (기본 internal) }`. port 필요. 06 LB Controller의 IngressClass(ALB, 대상 = Pod IP), HTTP(80)만. 폐쇄망 사이트는 internet-facing 안 됨 | 06에서 **Istio**를 골랐으면 IngressClass `istio`로 gateway(앞단 NLB)를 지나고 ALB 주석을 붙이지 않음, scheme은 06 gateway와 같아야 함
 | `env` | 환경 변수 (비밀값은 넣지 않음) |
 | `run_as_root` | 기본 false. 아래 컨테이너 보안 기본값 중 runAsNonRoot만 풂. 06 Pod Security가 restricted면 안 됨 |
 
 예시는 [terraform.tfvars](terraform.tfvars).
 
-**만드는 것**: namespace, Deployment, Service(포트가 있을 때), Ingress(`ingress`가 있을 때), PDB(replicas 2 이상)
+**만드는 것**: namespace, Deployment, Service(포트가 있을 때), Ingress(`ingress`가 있을 때), PDB(replicas 2 이상). 06에서 Istio를 켰으면 namespace에 sidecar 주입 라벨 `istio-injection=enabled`도 (06 `istio.inject_app_namespaces`)
 
 **자동으로 정하는 것**
 - 레지스트리: `image_registry`(null이면 06-eks-pod 계약 `image_registry`)
@@ -48,7 +48,7 @@
 - namespace 라벨: 06 Pod Security 수준(enforce·warn·audit)을 07이 만드는 namespace에도 붙임
 - 컨테이너 보안 기본값: runAsNonRoot, seccomp RuntimeDefault, 권한 상승 금지, capabilities 모두 제거 (restricted 수준)
 
-**plan을 막는 경우**: 레지스트리 없음, 이미지 없음(같은 계정 ECR), ingress를 쓰는데 06 IngressClass 없음, 폐쇄망에서 internet-facing, restricted인데 root 실행
+**plan을 막는 경우**: 레지스트리 없음, 이미지 없음(같은 계정 ECR), ingress를 쓰는데 06 IngressClass 없음, 폐쇄망에서 internet-facing, restricted인데 root 실행, Istio gateway와 scheme이 다른 Ingress
 
 **넣지 않은 것** (보조 배포라 제외, 필요하면 CI/CD에서): CSV 입력, HPA, PVC, Pod Identity(AWS 권한), Secret 참조, namespace 한도, HTTPS 인증서
 
@@ -70,3 +70,4 @@
 - 이미지가 없는 태그 → plan에서 막히는지
 - restricted namespace에서 기본 보안값으로 Pod가 뜨는지 (이미지가 root 사용자로 만들어졌으면 runAsNonRoot 때문에 실패 → `run_as_root` 또는 이미지 수정)
 - destroy 때 Ingress(ALB)가 지워진 뒤 namespace가 지워지는지
+- 06 Istio를 켠 사이트: 앱 Pod에 sidecar가 들어가는지, Ingress(`istio`)로 gateway NLB를 거쳐 응답이 오는지 (06 README 9장)

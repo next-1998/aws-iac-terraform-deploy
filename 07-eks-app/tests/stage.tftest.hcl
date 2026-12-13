@@ -374,3 +374,88 @@ run "reject_ingress_without_port" {
 
   expect_failures = [var.apps]
 }
+
+run "istio_ingress_and_injection" {
+  # 06에서 Istio를 고름: Ingress는 IngressClass istio (ALB 주석 없음), namespace에 sidecar 주입 라벨, scheme은 gateway와 같아야 함
+  command = plan
+
+  variables {
+    eks_app_enabled = true
+    apps = {
+      order-api = {
+        namespace = "order"
+        image     = "app/order/api:1.4.2"
+        cpu       = "250m"
+        memory    = "512Mi"
+        port      = 8080
+        ingress   = { host = "order.example.internal" }
+      }
+      pay-api = {
+        namespace = "pay"
+        image     = "app/pay/api:2.0.0"
+        cpu       = "250m"
+        memory    = "512Mi"
+        port      = 8080
+        ingress   = { host = "pay.example.com", scheme = "internet-facing" }
+      }
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.eks_pod[0]
+    values = {
+      names  = ["/iac/simple/06-eks-pod/platform"]
+      values = [jsonencode({ image_registry = "registry.example.com/hw-iac", ingress_class = "istio", pod_security = { enforce = "baseline", warn = "restricted" }, istio = { version = "1.32.1", inject_label = { "istio-injection" = "enabled" }, strict_mtls = false, gateway = { service = "istio-ingressgateway", namespace = "istio-system", scheme = "internal", nlb = "hw-iac-dev-an2-nlb-istio-01" } } })]
+    }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":true}" }
+  }
+
+  assert {
+    condition     = jsonencode(local.apps_errors) == jsonencode(["06 Istio gateway(앞단 NLB internal)를 지나므로 ingress.scheme이 같아야 합니다: pay-api."]) && length(module.apps) == 0
+    error_message = "gateway와 scheme이 다른 앱은 막아야 합니다: ${jsonencode(local.apps_errors)}"
+  }
+  assert {
+    condition     = local.app_namespaces.order["istio-injection"] == "enabled" && local.app_namespaces.pay["pod-security.kubernetes.io/enforce"] == "baseline"
+    error_message = "namespace에 주입 라벨과 Pod Security 라벨이 같이 있어야 합니다: ${jsonencode(local.app_namespaces)}"
+  }
+  expect_failures = [output.apps, check.images_not_verified]
+}
+
+run "istio_ingress_class_without_alb_annotations" {
+  command = plan
+
+  variables {
+    eks_app_enabled = true
+    apps = {
+      order-api = {
+        namespace = "order"
+        image     = "app/order/api:1.4.2"
+        cpu       = "250m"
+        memory    = "512Mi"
+        port      = 8080
+        ingress   = { host = "order.example.internal" }
+      }
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.eks_pod[0]
+    values = {
+      names  = ["/iac/simple/06-eks-pod/platform"]
+      values = [jsonencode({ image_registry = "registry.example.com/hw-iac", ingress_class = "istio", istio = { version = "1.32.1", inject_label = { "istio-injection" = "enabled" }, strict_mtls = false, gateway = { service = "istio-ingressgateway", namespace = "istio-system", scheme = "internal", nlb = "hw-iac-dev-an2-nlb-istio-01" } } })]
+    }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":false}" }
+  }
+
+  assert {
+    condition     = length(local.apps_errors) == 0 && length(module.apps[0].settings.ingress_annotations["order-api"]) == 0 && module.apps[0].settings.namespaces.order["istio-injection"] == "enabled"
+    error_message = "Istio Ingress에는 ALB 주석이 없어야 하고, namespace에 주입 라벨: ${jsonencode(module.apps[0].settings)}"
+  }
+  expect_failures = [check.images_not_verified]
+}

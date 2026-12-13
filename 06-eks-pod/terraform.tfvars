@@ -57,3 +57,13 @@ karpenter = {
   # limits        = { cpu = 100, memory = "400Gi" }
   # taints        = [{ key = "dedicated", value = "batch", effect = "NoSchedule" }]
 }
+
+# ── L7 입구 Istio (선택형, 기본 꺼짐. 기본 L7 입구는 ALB = lb_controller) ──
+# sidecar + istio-cni, istiod는 mgmt 노드, gateway는 svc 노드 + 앞단 NLB <np>-nlb-istio-01 (lb_controller 필요)
+# 켜면 07-eks-app Ingress는 IngressClass istio로 gateway를 지나고, 07 namespace에 sidecar 주입 라벨이 붙음
+istio = {
+  enabled = false
+  # version     = "1.32.1"                  # 차트·이미지 같은 버전 (지원 Kubernetes 1.33~1.37)
+  # strict_mtls = false                     # true: 메시 전체 mTLS STRICT
+  # gateway     = { scheme = "internal" }   # internet-facing은 공인망 사이트만
+}

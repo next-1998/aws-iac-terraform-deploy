@@ -192,3 +192,41 @@ variable "karpenter" {
   })
   default = null
 }
+
+variable "istio" {
+  description = <<-EOT
+    Istio (sidecar + istio-cni). null이면 안 만듦. 단계 루트가 계약·입력 검사를 끝낸 값을 넘김
+      charts          : base, cni, istiod, gateway → { repository (oci://… 또는 null), name (차트 이름 또는 로컬 .tgz 경로), version }
+      hub, tag        : 이미지 (<레지스트리>/docker-hub/istio, Istio 버전). pilot·proxyv2·install-cni
+      istiod_replicas : istiod 개수 (mgmt 배치 = placement)
+      ingress_class   : Kubernetes Ingress를 받을 IngressClass 이름 (gateway가 있을 때 만듦)
+      strict_mtls     : 메시 전체 PeerAuthentication STRICT
+      inject_apps     : 07-eks-app namespace에 sidecar 주입 라벨을 붙이게 할지 (계약 istio.inject_label)
+      gateway         : null이면 gateway 없음. { scheme (internal | internet-facing), replicas, max_replicas, autoscaling (HPA), placement (svc) }
+                        앞단 NLB는 lb_controller가 만듦 → lb_controller 필요
+  EOT
+  type = object({
+    charts = map(object({
+      repository = optional(string)
+      name       = string
+      version    = optional(string)
+    }))
+    hub             = string
+    tag             = string
+    istiod_replicas = number
+    ingress_class   = string
+    strict_mtls     = bool
+    inject_apps     = bool
+    gateway = optional(object({
+      scheme       = string
+      replicas     = number
+      max_replicas = number
+      autoscaling  = bool
+      placement = object({
+        node_selector = map(string)
+        tolerations   = list(any)
+      })
+    }))
+  })
+  default = null
+}
