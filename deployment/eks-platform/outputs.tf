@@ -11,6 +11,7 @@ output "platform" {
     karpenter        = var.karpenter == null ? null : { node_pool = local.kp_name, node_role = module.kp_node_role[0].name, queue = module.kp_queue[0].name }
     priority_classes = keys(kubernetes_priority_class_v1.this)
     pod_security     = var.pod_security == null ? null : { enforce = var.pod_security.enforce, warn = var.pod_security.warn }
+    keda             = local.keda_on ? { version = helm_release.keda[0].version, aws_scalers = sort(var.keda.aws_scalers), operator_role = try(local.role_arns["keda"], null) } : null
     kyverno          = local.kv_on ? { version = helm_release.kyverno[0].version, action = var.kyverno.action, policies = sort(var.kyverno.policies) } : null
     istio = local.istio_on ? {
       version      = var.istio.tag
@@ -42,6 +43,8 @@ output "settings" {
     efs_parameters        = try(kubernetes_storage_class_v1.efs[0].parameters, null)
     istio_charts          = { for k, r in { base = helm_release.istio_base, cni = helm_release.istio_cni, istiod = helm_release.istiod, gateway = helm_release.istio_gateway } : k => { repository = r[0].repository, chart = r[0].chart, version = r[0].version, namespace = r[0].namespace } if length(r) > 0 }
     istio_values          = { for k, r in { base = helm_release.istio_base, cni = helm_release.istio_cni, istiod = helm_release.istiod, gateway = helm_release.istio_gateway, mesh = helm_release.istio_mesh } : k => yamldecode(r[0].values[0]) if length(r) > 0 }
+    keda_policy           = try(jsondecode(module.pod_roles[0].inline_policies["keda"]), null)
+    keda_values           = local.keda_on ? yamldecode(helm_release.keda[0].values[0]) : null
     kyverno_values        = local.kv_on ? yamldecode(helm_release.kyverno[0].values[0]) : null
     kyverno_policy_values = local.kv_policy_values
     kyverno_policy_chart  = local.kv_on && length(var.kyverno.policies) > 0

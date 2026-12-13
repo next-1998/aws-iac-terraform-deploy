@@ -44,6 +44,14 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-13 (⑤-3 06 KEDA 구현, mock 테스트만, 실계정 검증 전, push 아래 커밋)** — 06 README 11장
+  - 사용자 결정: keda-operator Pod Identity 역할에 읽기 권한, 기본 `aws_scalers = []`(역할·endpoint 요구 없음, 이유는 README 11장), ScaledObject는 CI/CD 매니페스트
+  - 06 입력 `keda` { enabled, chart_version 2.21.1, image_tag 2.21.1, replicas {operator 2, metrics_server 1, webhooks 1}, aws_scalers (sqs, cloudwatch, dynamodb, kinesis) }
+  - `deployment/eks-platform/keda.tf`: Helm keda (namespace keda, mgmt, 이미지 `<reg>/ghcr/kedacore/…`), aws_scalers가 있으면 Pod Identity 연결 (Helm은 연결 출력 cluster_name 참조로 뒤에)
+  - `deployment/eks-pod-roles`: 템플릿 `keda` (`keda.tf`에서 고른 지표만 정책 문, 이 계정·리전), 새 입력 `keda_scalers`, 새 출력 `inline_policies`(확인·테스트용)
+  - 폐쇄망 endpoint 검사: sqs → sqs, cloudwatch → monitoring, kinesis → kinesis-streams, dynamodb → gateway dynamodb
+  - 테스트: 06 33개(새 5), 04-eks 17·05-eks-node 24·07 16 회귀 통과
+  - 다음: ⑤ 나머지 (External Secrets, Prometheus·Grafana) 또는 06·07 실계정 검증
 - **2026-12-13 (⑤-2 06 Kyverno 구현, mock 테스트만, 실계정 검증 전, push `5c2f02b`)** — 06 README 10장
   - 사용자 결정: Kyverno 1.20.0(차트 3.10.0) + **ValidatingPolicy**(CEL) — 1.20부터 ClusterPolicy는 실행 안 됨(사용자가 처음 ClusterPolicy를 골랐다가 이 사실 확인 후 변경). 이미지 경로 새 접두어 **`ghcr/`** (cicd 02-registry 문서에도 추가), repo 안 정책 3개 각각 선택, 기본 **Audit** + 사이트 Enforce
   - 06 입력 `kyverno` { enabled, chart_version, image_tag, replicas {admission 3, background 2, cleanup 2, reports 2}, action, policies, allowed_registries, exclude_namespaces }

@@ -32,6 +32,7 @@ variable "pod_roles" {
                     lbc (AWS Load Balancer Controller 공식 정책 v3.7.1, docs/install/iam_policy.json)
                     ca (Cluster Autoscaler: 조회 + 이 클러스터 ASG만 크기 조정)
                     karpenter (Karpenter v1.15.4 공식 정책. 인스턴스 프로필 생성·삭제 권한은 뺌: 미리 만든 프로필 사용)
+                    keda (KEDA operator: keda_scalers에서 고른 AWS 지표 읽기만, 이 계정·리전)
   EOT
   type = map(object({
     policy_arns = optional(list(string), [])
@@ -76,4 +77,10 @@ variable "karpenter" {
 variable "common_tags" {
   type    = map(string)
   default = {}
+}
+
+variable "keda_scalers" {
+  description = "keda 템플릿: 읽을 AWS 지표 (sqs, cloudwatch, dynamodb, kinesis). 이 계정·리전 리소스 읽기만"
+  type        = list(string)
+  default     = []
 }

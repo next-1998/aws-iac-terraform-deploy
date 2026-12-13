@@ -15,9 +15,10 @@ locals {
   is_on  = var.istio.enabled
   igw_on = local.is_on && var.istio.gateway.enabled
   kv_on  = var.kyverno.enabled
-  any_on = local.gp3_on || local.efs_on || local.lbc_on || local.pc_on || local.ps_on || local.ca_on || local.kp_on || local.is_on || local.kv_on
+  kd_on  = var.keda.enabled
+  any_on = local.gp3_on || local.efs_on || local.lbc_on || local.pc_on || local.ps_on || local.ca_on || local.kp_on || local.is_on || local.kv_on || local.kd_on
   # 이미지·차트를 쓰는 구성요소
-  needs_images = local.lbc_on || local.ca_on || local.kp_on || local.is_on || local.kv_on
+  needs_images = local.lbc_on || local.ca_on || local.kp_on || local.is_on || local.kv_on || local.kd_on
 }
 
 # ── 앞 단계 계약 (켠 구성요소가 쓰는 것만) ──────────────────
@@ -31,9 +32,9 @@ data "aws_ssm_parameter" "bootstrap_kms" {
   name  = "/iac/_account/00-bootstrap/kms"
 }
 
-# 폐쇄망 endpoint 확인 (Cluster Autoscaler: autoscaling, Karpenter: sqs·ssm)
+# 폐쇄망 endpoint 확인 (Cluster Autoscaler: autoscaling, Karpenter: sqs·ssm, KEDA: 고른 AWS 지표)
 data "aws_ssm_parameter" "network_endpoints" {
-  count = local.enabled && (local.ca_on || local.kp_on) ? 1 : 0
+  count = local.enabled && (local.ca_on || local.kp_on || local.kd_aws_on) ? 1 : 0
   name  = "/iac/${var.site}/01-network/endpoints"
 }
 
@@ -57,6 +58,14 @@ locals {
   cluster_minor = try(regex("^([0-9]+[.][0-9]+)", module.eks_access[0].cluster.version)[0], null)
   ca_minor      = try(regex("^v([0-9]+[.][0-9]+)", var.cluster_autoscaler.image_tag)[0], null)
   kp_missing_ep = local.kp_on && local.closed_net ? [for e in ["sqs", "ssm"] : e if !contains(local.interface_eps, e)] : []
+  # KEDA AWS 지표 → endpoint (dynamodb는 gateway)
+  kd_aws_on   = local.kd_on && length(var.keda.aws_scalers) > 0
+  kd_ep_map   = { sqs = "sqs", cloudwatch = "monitoring", kinesis = "kinesis-streams" }
+  gateway_eps = keys(try(jsondecode(data.aws_ssm_parameter.network_endpoints[0].insecure_value).gateway, {}))
+  kd_missing_ep = local.kd_aws_on && local.closed_net ? concat(
+    [for s in var.keda.aws_scalers : local.kd_ep_map[s] if contains(keys(local.kd_ep_map), s) && !contains(local.interface_eps, local.kd_ep_map[s])],
+    contains(var.keda.aws_scalers, "dynamodb") && !contains(local.gateway_eps, "dynamodb") ? ["dynamodb (gateway)"] : [],
+  ) : []
 }
 
 # ── Karpenter 노드 값 (04-eks 칸 서브넷, 같은 칸 05 노드그룹의 SG·AMI) ──
@@ -97,6 +106,7 @@ locals {
       istio_proxy = "docker-hub/istio/proxyv2:${var.istio.version}"
       istio_cni   = "docker-hub/istio/install-cni:${var.istio.version}"
     } : {},
+    local.kd_on ? { for i in ["keda", "keda-metrics-apiserver", "keda-admission-webhooks"] : replace(i, "-", "_") => "ghcr/kedacore/${i}:${var.keda.image_tag}" } : {},
     local.kv_on ? { for i in local.kv_images : "kyverno_${replace(i, "-", "_")}" => "ghcr/kyverno/${i}:${var.kyverno.image_tag}" } : {},
   )
   # 구성요소 → 차트 { name, version }
@@ -111,6 +121,7 @@ locals {
     } : {},
     local.igw_on ? { istio_gateway = { name = "gateway", version = var.istio.version } } : {},
     local.kv_on ? { kyverno = { name = "kyverno", version = var.kyverno.chart_version } } : {},
+    local.kd_on ? { keda = { name = "keda", version = var.keda.chart_version } } : {},
   )
 
   # 레지스트리에 있어야 하는 것 (oci 차트는 <레지스트리>/charts/<차트>:<버전>)
@@ -144,6 +155,7 @@ locals {
 locals {
   platform_errors = local.enabled ? compact([
     local.needs_images && local.registry == null ? "image_registry가 없습니다: 이미지·차트를 둔 레지스트리(예: <계정>.dkr.ecr.<리전>.amazonaws.com/<접두어>)를 넣으세요." : "",
+    length(local.kd_missing_ep) > 0 ? "KEDA aws_scalers용 VPC endpoint가 없습니다: ${join(", ", local.kd_missing_ep)}. 01-network interface_endpoints(gateway는 gateway_endpoints)에 추가하세요." : "",
     length(local.kp_missing_ep) > 0 ? "Karpenter용 VPC endpoint가 없습니다: ${join(", ", local.kp_missing_ep)}. 01-network interface_endpoints에 추가하세요." : "",
     local.kp_on && length(local.kp_subnets) == 0 ? "karpenter.slot(${var.karpenter.slot}): 04-eks 계약에 그 칸 서브넷이 없습니다 (04-eks EKS 서브넷 칸 확인)." : "",
     local.kp_on && local.kp_ami_id == null && local.kp_ami_alias == null ? "karpenter: AMI를 정하지 못했습니다. 같은 칸(${var.karpenter.slot}) 05 노드그룹이 없거나 AMI가 여러 개입니다 → karpenter.ami_id 또는 ami_alias(al2023@v<날짜>)를 넣으세요." : "",
@@ -221,10 +233,12 @@ module "platform" {
     local.lbc_on ? { lbc = { template = "lbc" } } : {},
     local.ca_on ? { ca = { template = "ca" } } : {},
     local.kp_on ? { karpenter = { template = "karpenter" } } : {},
+    local.kd_aws_on ? { keda = { template = "keda" } } : {},
   )
   karpenter = local.karpenter_settings
   istio     = local.istio_settings
   kyverno   = local.kyverno_settings
+  keda      = local.keda_settings
   cluster_autoscaler = local.ca_on ? {
     chart = var.chart_source == "oci" ? {
       repository = "oci://${local.registry}/charts"
@@ -374,5 +388,15 @@ locals {
     # restrict-registries: image_registry + 추가 허용
     allowed_registries = distinct(concat([local.registry], var.kyverno.allowed_registries))
     exclude_namespaces = sort(distinct(concat(local.kv_system_namespaces, var.kyverno.exclude_namespaces)))
+  } : null
+}
+
+# KEDA 값 (eks-platform keda 입력). mgmt 배치, AWS 지표를 고르면 operator Pod Identity 역할
+locals {
+  keda_settings = local.platform_on && local.kd_on ? {
+    chart          = local.chart_refs.keda
+    image_registry = "${local.registry}/ghcr"
+    replicas       = var.keda.replicas
+    aws_scalers    = sort(distinct(var.keda.aws_scalers))
   } : null
 }

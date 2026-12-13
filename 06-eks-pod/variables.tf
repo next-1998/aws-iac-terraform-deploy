@@ -366,3 +366,45 @@ variable "kyverno" {
     error_message = "kyverno.replicas는 모두 1 이상이어야 합니다."
   }
 }
+
+############################################################
+# 운영: KEDA (README 3장, 선택형·기본 꺼짐)
+############################################################
+
+variable "keda" {
+  description = <<-EOT
+    KEDA 이벤트 기반 Pod 확장 엔진 (operator·metrics server·webhooks mgmt 배치). ScaledObject는 앱과 함께 CI/CD가 올림
+      enabled, chart_version (기본 2.21.1), image_tag (기본 2.21.1: 그 차트의 appVersion과 같아야 함)
+      replicas    : { operator (기본 2), metrics_server (기본 1), webhooks (기본 1) } (operator·metrics server는 한 개만 일하고 나머지는 대기)
+      aws_scalers : operator가 읽을 AWS 지표 (기본 없음 = IAM 역할 없음). sqs, cloudwatch, dynamodb, kinesis
+                    → Pod Identity 역할 <np>-role-podkeda-01 (이 계정·리전 읽기만). 앱 TriggerAuthentication: podIdentity.provider = aws
+                    폐쇄망 endpoint: sqs → sqs, cloudwatch → monitoring, kinesis → kinesis-streams, dynamodb → gateway dynamodb
+    이미지: <image_registry>/ghcr/kedacore/{keda,keda-metrics-apiserver,keda-admission-webhooks}:<image_tag>
+    차트  : <image_registry>/charts/keda:<chart_version>
+  EOT
+  type = object({
+    enabled       = optional(bool, false)
+    chart_version = optional(string, "2.21.1")
+    image_tag     = optional(string, "2.21.1")
+    replicas = optional(object({
+      operator       = optional(number, 2)
+      metrics_server = optional(number, 1)
+      webhooks       = optional(number, 1)
+    }), {})
+    aws_scalers = optional(list(string), [])
+  })
+  default = {}
+
+  validation {
+    condition     = can(regex("^[0-9]+[.][0-9]+[.][0-9]+$", var.keda.image_tag)) && can(regex("^[0-9]+[.][0-9]+[.][0-9]+$", var.keda.chart_version))
+    error_message = "keda.image_tag·chart_version은 2.21.1 형식(v 없음)이어야 합니다."
+  }
+  validation {
+    condition     = length(setsubtract(var.keda.aws_scalers, ["sqs", "cloudwatch", "dynamodb", "kinesis"])) == 0
+    error_message = "keda.aws_scalers는 sqs, cloudwatch, dynamodb, kinesis 중에서 고릅니다."
+  }
+  validation {
+    condition     = alltrue([for n in values(var.keda.replicas) : n >= 1])
+    error_message = "keda.replicas는 모두 1 이상이어야 합니다."
+  }
+}

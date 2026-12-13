@@ -917,3 +917,164 @@ run "reject_kyverno_bad_policy" {
 
   expect_failures = [var.kyverno]
 }
+
+############################################################
+# 운영: KEDA
+############################################################
+
+run "keda_on_without_aws" {
+  # 기본: AWS 지표 없음 → IAM 역할·endpoint 확인 없음
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
+    keda            = { enabled = true }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":false}" }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
+    values = { names = ["hw-iac/ghcr/kedacore/keda", "hw-iac/ghcr/kedacore/keda-metrics-apiserver", "hw-iac/ghcr/kedacore/keda-admission-webhooks", "hw-iac/charts/keda"] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kedacore/keda"]
+    values = { image_ids = [{ image_tag = "2.21.1", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kedacore/keda-metrics-apiserver"]
+    values = { image_ids = [{ image_tag = "2.21.1", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kedacore/keda-admission-webhooks"]
+    values = { image_ids = [{ image_tag = "2.21.1", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/keda"]
+    values = { image_ids = [{ image_tag = "2.21.1", image_digest = "sha256:b" }] }
+  }
+
+  assert {
+    condition     = length(local.platform_errors) == 0 && length(data.aws_ssm_parameter.network_endpoints) == 0 && module.platform[0].platform.keda.operator_role == null
+    error_message = "AWS 지표가 없으면 역할·endpoint 확인이 없어야 합니다: ${jsonencode(local.platform_errors)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.keda_values.global.image.registry == "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/ghcr" && module.platform[0].settings.keda_values.nodeSelector["iac/role"] == "mgmt" && module.platform[0].settings.keda_values.operator.replicaCount == 2 && module.platform[0].settings.keda_values.serviceAccount.operator.name == "keda-operator" && module.platform[0].settings.keda_values.clusterName == "hw-iac-dev-an2-eks-main-01"
+    error_message = "KEDA 값: ${jsonencode(module.platform[0].settings.keda_values)}"
+  }
+  assert {
+    condition     = output.images.refs["image:keda_metrics_apiserver"] == "ghcr/kedacore/keda-metrics-apiserver:2.21.1" && output.images.refs["chart:keda"] == "charts/keda:2.21.1"
+    error_message = "KEDA 이미지·차트: ${jsonencode(output.images.refs)}"
+  }
+}
+
+run "keda_aws_scalers" {
+  # sqs·dynamodb: operator Pod Identity 역할 (이 계정·리전 읽기만). endpoint 있음
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "registry.example.com/hw-iac"
+    chart_source    = "local"
+    keda            = { enabled = true, aws_scalers = ["sqs", "dynamodb"] }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":false}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_endpoints[0]
+    values = { insecure_value = "{\"interface\":[\"sqs\"],\"gateway\":{\"s3\":\"vpce-1\",\"dynamodb\":\"vpce-2\"}}" }
+  }
+
+  assert {
+    condition     = jsonencode(local.platform_errors) == jsonencode(["차트 파일이 없습니다: ${path.module}/charts/keda-2.21.1.tgz (chart_source = \"local\")."])
+    error_message = "endpoint가 있으면 차트 파일 말고 오류가 없어야 합니다: ${jsonencode(local.platform_errors)}"
+  }
+  expect_failures = [output.platform, check.images_not_verified]
+}
+
+run "keda_aws_policy" {
+  # 정책 내용 확인 (local 차트 파일 없음을 피하려고 같은 계정 ECR + 공인망)
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
+    keda            = { enabled = true, aws_scalers = ["sqs", "cloudwatch"] }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":true}" }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
+    values = { names = ["hw-iac/ghcr/kedacore/keda", "hw-iac/ghcr/kedacore/keda-metrics-apiserver", "hw-iac/ghcr/kedacore/keda-admission-webhooks", "hw-iac/charts/keda"] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kedacore/keda"]
+    values = { image_ids = [{ image_tag = "2.21.1", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kedacore/keda-metrics-apiserver"]
+    values = { image_ids = [{ image_tag = "2.21.1", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kedacore/keda-admission-webhooks"]
+    values = { image_ids = [{ image_tag = "2.21.1", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/keda"]
+    values = { image_ids = [{ image_tag = "2.21.1", image_digest = "sha256:b" }] }
+  }
+
+  assert {
+    condition     = length(local.platform_errors) == 0 && jsonencode([for s in module.platform[0].settings.keda_policy.Statement : s.Sid]) == jsonencode(["CloudWatchMetrics", "SqsQueueLength"])
+    error_message = "고른 지표만 정책에: ${jsonencode(module.platform[0].settings.keda_policy)}"
+  }
+  assert {
+    condition     = [for s in module.platform[0].settings.keda_policy.Statement : s.Resource if s.Sid == "SqsQueueLength"][0] == "arn:aws:sqs:ap-northeast-2:111111111111:*"
+    error_message = "SQS는 이 계정·리전 큐만"
+  }
+}
+
+run "keda_closed_net_missing_endpoints_blocks" {
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "registry.example.com/hw-iac"
+    chart_source    = "local"
+    keda            = { enabled = true, aws_scalers = ["sqs", "cloudwatch", "dynamodb", "kinesis"] }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\",\"enable_public\":false}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network_endpoints[0]
+    values = { insecure_value = "{\"interface\":[\"sqs\"],\"gateway\":{\"s3\":\"vpce-1\"}}" }
+  }
+
+  assert {
+    condition     = jsonencode(local.kd_missing_ep) == jsonencode(["monitoring", "kinesis-streams", "dynamodb (gateway)"])
+    error_message = "없는 endpoint: ${jsonencode(local.kd_missing_ep)}"
+  }
+  expect_failures = [output.platform, check.images_not_verified]
+}
+
+run "reject_keda_bad_scaler" {
+  command = plan
+
+  variables {
+    keda = { enabled = true, aws_scalers = ["kafka"] }
+  }
+
+  expect_failures = [var.keda]
+}

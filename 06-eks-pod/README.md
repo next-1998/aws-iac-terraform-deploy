@@ -1,6 +1,6 @@
 # 06-eks-pod — 관리용 Pod (설계 초안)
 
-> **상태**: **설계 (2026-12-10 반영: 구성요소 전부 선택형, 노드 확장 택1, 이미지 경로 규칙)** + EKS 접속 골격 (2026-12-04). 기반 구성요소 **구현함 (2026-12-10, mock 테스트만, 실계정 검증 전 → 8장)**, Istio·Kyverno **구현함 (2026-12-13, mock 테스트만 → 9·10장)**. 나머지 구성요소는 6장 순서대로. 서비스용 Pod는 [07-eks-app](../07-eks-app/README.md)에서 다룹니다.
+> **상태**: **설계 (2026-12-10 반영: 구성요소 전부 선택형, 노드 확장 택1, 이미지 경로 규칙)** + EKS 접속 골격 (2026-12-04). 기반 구성요소 **구현함 (2026-12-10, mock 테스트만, 실계정 검증 전 → 8장)**, Istio·Kyverno·KEDA **구현함 (2026-12-13, mock 테스트만 → 9·10·11장)**. 나머지 구성요소는 6장 순서대로. 서비스용 Pod는 [07-eks-app](../07-eks-app/README.md)에서 다룹니다.
 
 ## 0. EKS 접속 (06·07 공용, 코드 있음)
 
@@ -139,7 +139,7 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 1. **기반** — **구현함 (2026-12-10, 8장)**: StorageClass(gp3·EFS), LB Controller + IngressClass, PriorityClass·namespace 기본값, 이미지 경로 규칙·필요 이미지 목록·없는 이미지 검사
 2. **노드 확장** — Cluster Autoscaler·Karpenter **구현함 (2026-12-10, 8장)**
 3. 07-eks-app 이미지 앱
-4. 나머지 선택형: Istio **구현함 (2026-12-13, 9장)**, Kyverno **구현함 (2026-12-13, 10장)**, KEDA, External Secrets, Prometheus·Grafana
+4. 나머지 선택형: Istio **구현함 (2026-12-13, 9장)**, Kyverno **구현함 (2026-12-13, 10장)**, KEDA **구현함 (2026-12-13, 11장)**, External Secrets, Prometheus·Grafana
 
 - 읽는 값: `/iac/<site>/04-eks/cluster` (주소, CA, OIDC), `/iac/<site>/05-eks-node/nodes` (노드그룹, 배치, Pod Identity 역할)
 - 결과: `/iac/<site>/06-eks-pod/platform` (StorageClass 이름, IngressClass 이름, 켠 구성요소, 배치 값) → 07-eks-app이 읽음
@@ -332,3 +332,47 @@ helm push kyverno-3.10.0.tgz oci://$R/charts
 - Istio sidecar(proxyv2, `image_registry`)·istio-validation 초기 컨테이너가 require-resources·restrict-registries를 통과하는지
 - 지울 때 webhook 정리 훅이 돌고 `kyverno` webhook 설정이 남지 않는지 (남으면 API 요청이 막힐 수 있음)
 - mgmt 노드 자원: Kyverno 컨트롤러 9개 Pod
+
+## 11. KEDA (2026-12-13 구현, mock 테스트 5개 추가 · 33개 통과, 실계정 검증 전)
+
+이벤트 기반 Pod 확장 엔진입니다. 코드: 단계 `platform.tf` + `deployment/eks-platform/keda.tf` + `deployment/eks-pod-roles` 템플릿 `keda`.
+
+### 사용자 결정 (2026-12-13)
+
+| 항목 | 결정 |
+|---|---|
+| AWS 권한 | keda-operator **Pod Identity 역할에 읽기 권한** (앱 TriggerAuthentication은 `podIdentity.provider: aws`, identityOwner keda) |
+| 기본 AWS 지표 | **없음** (`aws_scalers = []` → IAM 역할·endpoint 요구 없음). 이유: 폐쇄망 endpoint 비용·vpce 서브넷 자리(/28에 interface 11개), AWS 권한이 필요 없는 scaler(cron, CPU·메모리, Prometheus, Kafka)도 많음, 06 "기본 꺼짐" 원칙 |
+| ScaledObject | **CI/CD 매니페스트** (06은 엔진·권한만, 07은 보조라 넣지 않음) |
+
+### 만드는 것 (`keda.enabled = true`)
+
+| 항목 | 내용 |
+|---|---|
+| Helm `keda` (namespace keda, CRD 포함) | operator 2 (리더 하나만 일함), metrics server 1, webhooks 1. mgmt 배치, 이미지 `<image_registry>/ghcr/kedacore/…` |
+| `aws_scalers`가 있을 때 | Pod Identity 역할 `<np>-role-podkeda-01` + 연결 (keda/keda-operator). 설치는 연결 출력 값을 받아 연결 뒤에 (depends_on 없음) |
+
+| aws_scalers | 권한 (이 계정·리전) | 폐쇄망 endpoint |
+|---|---|---|
+| sqs | `sqs:GetQueueAttributes`, `GetQueueUrl` (큐 `*`) | interface `sqs` |
+| cloudwatch | `cloudwatch:GetMetricData`, `GetMetricStatistics`, `ListMetrics` (리소스 지정 불가 → `*`) | interface `monitoring` |
+| dynamodb | `dynamodb:DescribeTable`, `Query`, `DescribeStream`, `ListStreams` (`table/*`) | gateway `dynamodb` |
+| kinesis | `kinesis:DescribeStreamSummary` (`stream/*`) | interface `kinesis-streams` |
+
+- 막는 경우: 폐쇄망에서 고른 지표의 endpoint가 없음, 이미지·차트 없음 (8장과 같음)
+- 앱 예 (CI/CD): `TriggerAuthentication` spec `podIdentity: { provider: aws }` + `ScaledObject` trigger `aws-sqs-queue` (`queueURL`, `queueLength`, `awsRegion`, `authenticationRef`)
+- 05 addon `metrics-server`(metrics.k8s.io)와 KEDA(external.metrics.k8s.io)는 겹치지 않음. 나중에 Prometheus Adapter를 넣을 때 external metrics는 KEDA가 가짐
+
+### 반입 (2.21.1 예)
+
+```bash
+for i in keda keda-metrics-apiserver keda-admission-webhooks; do skopeo copy --all docker://ghcr.io/kedacore/$i:2.21.1 docker://$R/ghcr/kedacore/$i:2.21.1; done
+helm repo add kedacore https://kedacore.github.io/charts && helm pull kedacore/keda --version 2.21.1 && helm push keda-2.21.1.tgz oci://$R/charts
+```
+
+### 실계정에서 확인할 것
+
+- KEDA aws 인증이 EKS Pod Identity 자격 증명(SDK 기본 체인)을 쓰는지 (문서는 IRSA 위주): SQS 큐 길이로 ScaledObject가 0↔N 확장되는지
+- 권한 목록이 scaler가 실제로 부르는 API와 맞는지 (CloudTrail AccessDenied 확인)
+- metrics server·webhooks 1개로 충분한지, mgmt 배치
+- 지울 때 ScaledObject가 남아 있으면 CRD 삭제가 막히지 않는지 (앱 먼저 지우기)

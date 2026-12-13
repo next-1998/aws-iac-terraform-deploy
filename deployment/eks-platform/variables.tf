@@ -262,3 +262,28 @@ variable "kyverno" {
   })
   default = null
 }
+
+variable "keda" {
+  description = <<-EOT
+    KEDA (이벤트 기반 Pod 확장). null이면 안 만듦. 단계 루트가 계약·입력 검사를 끝낸 값을 넘김
+      chart          : { repository (oci://… 또는 null), name (차트 이름 또는 로컬 .tgz 경로), version }
+      image_registry : 이미지 레지스트리 (<레지스트리>/ghcr, 차트 global.image.registry)
+      replicas       : { operator, metrics_server, webhooks }
+      aws_scalers    : operator 역할이 읽을 AWS 지표 (sqs, cloudwatch, dynamodb, kinesis). 비면 역할 없음
+  EOT
+  type = object({
+    chart = object({
+      repository = optional(string)
+      name       = string
+      version    = optional(string)
+    })
+    image_registry = string
+    replicas = object({
+      operator       = number
+      metrics_server = number
+      webhooks       = number
+    })
+    aws_scalers = list(string)
+  })
+  default = null
+}

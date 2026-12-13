@@ -20,6 +20,7 @@ locals {
     # karpenter: 노드 역할 PassRole, 중단 알림 큐 읽기 (인스턴스 프로필은 Terraform이 미리 만들어 생성·삭제 권한 없음)
     karpenter_node_role_arn = coalesce(var.karpenter.node_role_arn, "-")
     karpenter_queue_arn     = coalesce(var.karpenter.queue_arn, "-")
+    keda_statements         = local.keda_statements
   }
 }
 

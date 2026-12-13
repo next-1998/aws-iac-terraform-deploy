@@ -18,7 +18,8 @@ module "pod_roles" {
     node_role_arn = try(module.kp_node_role[0].arn, null)
     queue_arn     = try(module.kp_queue[0].arn, null)
   }
-  common_tags = var.common_tags
+  keda_scalers = try(var.keda.aws_scalers, [])
+  common_tags  = var.common_tags
 }
 
 locals {

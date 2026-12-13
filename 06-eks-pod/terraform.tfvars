@@ -78,3 +78,11 @@ kyverno = {
   # allowed_registries = []        # image_registry 말고 더 허용할 레지스트리
   # exclude_namespaces = []        # 시스템·addon namespace는 코드가 기본 제외
 }
+
+# ── 운영: KEDA (선택형, 기본 꺼짐) ─────────────────────────
+# 엔진만 설치 (mgmt). ScaledObject·TriggerAuthentication은 앱과 함께 CI/CD가 올림
+# aws_scalers를 고르면 operator Pod Identity 역할 <np>-role-podkeda-01 (읽기만), 폐쇄망은 그 endpoint 필요
+keda = {
+  enabled = false
+  # aws_scalers = []   # sqs(endpoint sqs), cloudwatch(monitoring), dynamodb(gateway dynamodb), kinesis(kinesis-streams)
+}
