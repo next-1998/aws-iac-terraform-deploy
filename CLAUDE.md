@@ -44,6 +44,11 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-14 (IRSA 현황 확인, 코드 변경 없음)**
+  - OIDC provider는 04-eks가 만들고 계약에 `oidc_provider_arn`·`oidc_provider`를 올림. 06·07은 전달만 하고 쓰는 곳 없음
+  - IRSA 역할 경로는 없음: `deployment/eks-pod-roles` 역할은 전부 Pod Identity 전용 (신뢰 `pods.eks.amazonaws.com`)
+  - 방침(추천): 실계정에서 KEDA가 Pod Identity 자격 증명으로 SQS 등을 읽는지 먼저 확인 → 안 되면 그때 eks-pod-roles에 역할별 신뢰 선택(Pod Identity / IRSA: OIDC + `system:serviceaccount:<ns>:<sa>` 조건) 추가. 사용자 최종 결정은 아직
+  - 다음: ⑤ 나머지 (External Secrets, Prometheus·Grafana) 또는 06·07 실계정 검증
 - **2026-12-13 (⑤-3 06 KEDA 구현, mock 테스트만, 실계정 검증 전, push `14c74a2`)** — 06 README 11장
   - 사용자 결정: keda-operator Pod Identity 역할에 읽기 권한, 기본 `aws_scalers = []`(역할·endpoint 요구 없음, 이유는 README 11장), ScaledObject는 CI/CD 매니페스트
   - 06 입력 `keda` { enabled, chart_version 2.21.1, image_tag 2.21.1, replicas {operator 2, metrics_server 1, webhooks 1}, aws_scalers (sqs, cloudwatch, dynamodb, kinesis) }
