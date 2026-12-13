@@ -807,3 +807,113 @@ run "reject_istio_bad_version" {
 
   expect_failures = [var.istio]
 }
+
+############################################################
+# 운영: Kyverno
+############################################################
+
+run "kyverno_on" {
+  # 엔진(mgmt 배치) + 기본 정책 3개 Audit. 다른 레지스트리 + local 차트(파일 없음) → 값만 확인하려고 오류 목록을 비교
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "registry.example.com/hw-iac"
+    chart_source    = "local"
+    kyverno         = { enabled = true, allowed_registries = ["mirror.example.com/base"], exclude_namespaces = ["legacy"] }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
+  }
+
+  assert {
+    condition     = jsonencode(local.platform_errors) == jsonencode(["차트 파일이 없습니다: ${path.module}/charts/kyverno-3.10.0.tgz (chart_source = \"local\")."])
+    error_message = "차트 파일 말고는 오류가 없어야 합니다: ${jsonencode(local.platform_errors)}"
+  }
+  assert {
+    condition     = length([for k, p in output.images.refs : p if startswith(p, "ghcr/kyverno/")]) == 7 && output.images.refs["image:kyverno_readiness_checker"] == "ghcr/kyverno/readiness-checker:v1.20.0" && output.images.refs["image:kyverno_kyverno"] == "ghcr/kyverno/kyverno:v1.20.0"
+    error_message = "Kyverno 이미지 7개 (ghcr/kyverno/…:v1.20.0): ${jsonencode(output.images.refs)}"
+  }
+  expect_failures = [output.platform, check.images_not_verified]
+}
+
+run "kyverno_values" {
+  # 같은 계정 ECR에 이미지·차트가 있음 → 실제 Helm 값 확인 (Enforce)
+  command = plan
+
+  variables {
+    eks_pod_enabled = true
+    image_registry  = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
+    kyverno         = { enabled = true, action = "Enforce", policies = ["restrict-registries", "disallow-latest-tag"] }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.network_base[0]
+    values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
+    values = { names = ["hw-iac/ghcr/kyverno/kyverno", "hw-iac/ghcr/kyverno/kyvernopre", "hw-iac/ghcr/kyverno/background-controller", "hw-iac/ghcr/kyverno/cleanup-controller", "hw-iac/ghcr/kyverno/reports-controller", "hw-iac/ghcr/kyverno/kyverno-cli", "hw-iac/ghcr/kyverno/readiness-checker", "hw-iac/charts/kyverno"] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kyverno/kyverno"]
+    values = { image_ids = [{ image_tag = "v1.20.0", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kyverno/kyvernopre"]
+    values = { image_ids = [{ image_tag = "v1.20.0", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kyverno/background-controller"]
+    values = { image_ids = [{ image_tag = "v1.20.0", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kyverno/cleanup-controller"]
+    values = { image_ids = [{ image_tag = "v1.20.0", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kyverno/reports-controller"]
+    values = { image_ids = [{ image_tag = "v1.20.0", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kyverno/kyverno-cli"]
+    values = { image_ids = [{ image_tag = "v1.20.0", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kyverno/readiness-checker"]
+    values = { image_ids = [{ image_tag = "v1.20.0", image_digest = "sha256:a" }] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/kyverno"]
+    values = { image_ids = [{ image_tag = "3.10.0", image_digest = "sha256:b" }] }
+  }
+
+  assert {
+    condition     = length(local.platform_errors) == 0 && module.platform[0].platform.kyverno.action == "Enforce"
+    error_message = "오류 없이 만들어야 합니다: ${jsonencode(local.platform_errors)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.kyverno_values.global.image.registry == "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/ghcr" && module.platform[0].settings.kyverno_values.admissionController.replicas == 3 && module.platform[0].settings.kyverno_values.admissionController.nodeSelector["iac/role"] == "mgmt" && module.platform[0].settings.kyverno_values.reportsController.replicas == 2 && module.platform[0].settings.kyverno_values.webhooksCleanup.enabled
+    error_message = "Kyverno 값 (이미지 레지스트리, 개수, mgmt 배치): ${jsonencode(module.platform[0].settings.kyverno_values)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.kyverno_policy_chart && jsonencode(module.platform[0].settings.kyverno_policy_values.validationActions) == jsonencode(["Deny"]) && module.platform[0].settings.kyverno_policy_values.failurePolicy == "Fail" && module.platform[0].settings.kyverno_policy_values.policies["restrict-registries"] && !module.platform[0].settings.kyverno_policy_values.policies["require-resources"]
+    error_message = "정책 값 (Enforce = Deny + Fail, 고른 정책만): ${jsonencode(module.platform[0].settings.kyverno_policy_values)}"
+  }
+  assert {
+    condition     = jsonencode(module.platform[0].settings.kyverno_policy_values.allowedRegistries) == jsonencode(["111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"]) && contains(module.platform[0].settings.kyverno_policy_values.excludeNamespaces, "kube-system") && contains(module.platform[0].settings.kyverno_policy_values.excludeNamespaces, "kyverno")
+    error_message = "허용 레지스트리 = image_registry, 시스템 namespace 제외"
+  }
+}
+
+run "reject_kyverno_bad_policy" {
+  command = plan
+
+  variables {
+    kyverno = { enabled = true, policies = ["require-labels"], action = "Deny" }
+  }
+
+  expect_failures = [var.kyverno]
+}

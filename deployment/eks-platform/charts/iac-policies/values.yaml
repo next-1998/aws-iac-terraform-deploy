@@ -1,0 +1,9 @@
+# Terraform(deployment/eks-platform/kyverno.tf)이 값을 넘김
+validationActions: [Audit]
+failurePolicy: Ignore
+excludeNamespaces: []
+allowedRegistries: []
+policies:
+  restrict-registries: false
+  disallow-latest-tag: false
+  require-resources: false

@@ -67,3 +67,14 @@ istio = {
   # strict_mtls = false                     # true: 메시 전체 mTLS STRICT
   # gateway     = { scheme = "internal" }   # internet-facing은 공인망 사이트만
 }
+
+# ── 운영: Kyverno (선택형, 기본 꺼짐) ──────────────────────
+# 엔진(mgmt) + 기본 정책 ValidatingPolicy: restrict-registries, disallow-latest-tag, require-resources
+# 처음엔 Audit(리포트만: kubectl get policyreport -A)으로 보고, 위반이 정리되면 Enforce
+kyverno = {
+  enabled = false
+  # action             = "Audit"   # Audit | Enforce
+  # policies           = ["restrict-registries", "disallow-latest-tag", "require-resources"]
+  # allowed_registries = []        # image_registry 말고 더 허용할 레지스트리
+  # exclude_namespaces = []        # 시스템·addon namespace는 코드가 기본 제외
+}

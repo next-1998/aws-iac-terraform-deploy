@@ -230,3 +230,35 @@ variable "istio" {
   })
   default = null
 }
+
+variable "kyverno" {
+  description = <<-EOT
+    Kyverno (규칙 강제 엔진 + 기본 정책). null이면 안 만듦. 단계 루트가 계약·입력 검사를 끝낸 값을 넘김
+      chart              : { repository (oci://… 또는 null), name (차트 이름 또는 로컬 .tgz 경로), version }
+      image_registry     : 이미지 레지스트리 (<레지스트리>/ghcr, 차트 global.image.registry)
+      replicas           : { admission, background, cleanup, reports }
+      action             : Audit (리포트만) | Enforce (거부)
+      policies           : 켤 기본 정책 (restrict-registries, disallow-latest-tag, require-resources)
+      allowed_registries : restrict-registries가 허용할 레지스트리 접두어
+      exclude_namespaces : 정책을 적용하지 않을 namespace
+  EOT
+  type = object({
+    chart = object({
+      repository = optional(string)
+      name       = string
+      version    = optional(string)
+    })
+    image_registry = string
+    replicas = object({
+      admission  = number
+      background = number
+      cleanup    = number
+      reports    = number
+    })
+    action             = string
+    policies           = list(string)
+    allowed_registries = list(string)
+    exclude_namespaces = list(string)
+  })
+  default = null
+}

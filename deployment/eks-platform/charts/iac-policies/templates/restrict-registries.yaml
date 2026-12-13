@@ -1,0 +1,15 @@
+{{- if index .Values.policies "restrict-registries" }}
+# 이미지는 허용한 레지스트리(06 image_registry 등)에서만
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: iac-restrict-registries
+  annotations:
+    policies.kyverno.io/title: IaC restrict image registries
+spec:
+  {{- include "iac-policies.common" . | nindent 2 }}
+  validations:
+    - expression: >-
+        variables.allContainers.all(c, {{ toJson .Values.allowedRegistries }}.exists(r, c.image.startsWith(r + '/')))
+      message: "허용한 레지스트리의 이미지만 쓸 수 있습니다: {{ join ", " .Values.allowedRegistries }}"
+{{- end }}

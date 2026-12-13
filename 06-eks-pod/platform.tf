@@ -14,9 +14,10 @@ locals {
   kp_on  = var.node_autoscaler == "karpenter"
   is_on  = var.istio.enabled
   igw_on = local.is_on && var.istio.gateway.enabled
-  any_on = local.gp3_on || local.efs_on || local.lbc_on || local.pc_on || local.ps_on || local.ca_on || local.kp_on || local.is_on
+  kv_on  = var.kyverno.enabled
+  any_on = local.gp3_on || local.efs_on || local.lbc_on || local.pc_on || local.ps_on || local.ca_on || local.kp_on || local.is_on || local.kv_on
   # 이미지·차트를 쓰는 구성요소
-  needs_images = local.lbc_on || local.ca_on || local.kp_on || local.is_on
+  needs_images = local.lbc_on || local.ca_on || local.kp_on || local.is_on || local.kv_on
 }
 
 # ── 앞 단계 계약 (켠 구성요소가 쓰는 것만) ──────────────────
@@ -96,6 +97,7 @@ locals {
       istio_proxy = "docker-hub/istio/proxyv2:${var.istio.version}"
       istio_cni   = "docker-hub/istio/install-cni:${var.istio.version}"
     } : {},
+    local.kv_on ? { for i in local.kv_images : "kyverno_${replace(i, "-", "_")}" => "ghcr/kyverno/${i}:${var.kyverno.image_tag}" } : {},
   )
   # 구성요소 → 차트 { name, version }
   charts = merge(
@@ -108,6 +110,7 @@ locals {
       istiod     = { name = "istiod", version = var.istio.version }
     } : {},
     local.igw_on ? { istio_gateway = { name = "gateway", version = var.istio.version } } : {},
+    local.kv_on ? { kyverno = { name = "kyverno", version = var.kyverno.chart_version } } : {},
   )
 
   # 레지스트리에 있어야 하는 것 (oci 차트는 <레지스트리>/charts/<차트>:<버전>)
@@ -221,6 +224,7 @@ module "platform" {
   )
   karpenter = local.karpenter_settings
   istio     = local.istio_settings
+  kyverno   = local.kyverno_settings
   cluster_autoscaler = local.ca_on ? {
     chart = var.chart_source == "oci" ? {
       repository = "oci://${local.registry}/charts"
@@ -348,5 +352,27 @@ locals {
       autoscaling  = contains(local.addons, "metrics-server") # HPA는 metrics-server가 있을 때만, 없으면 replicas 고정
       placement    = module.eks_access[0].placement.svc
     } : null
+  } : null
+}
+
+# Kyverno 값 (eks-platform kyverno 입력). 컨트롤러는 mgmt
+locals {
+  # 차트가 쓰는 이미지 (태그 = 차트 appVersion). 훅: kyverno-cli(CRD 이전·옛 정책 확인), readiness-checker(지울 때 webhook 정리)
+  kv_images = ["kyverno", "kyvernopre", "background-controller", "cleanup-controller", "reports-controller", "kyverno-cli", "readiness-checker"]
+  # 정책을 적용하지 않는 namespace (시스템·06 구성요소·05 addon). 사이트 exclude_namespaces를 더함
+  kv_system_namespaces = [
+    "kube-system", "kube-public", "kube-node-lease", "kyverno", "istio-system",
+    "amazon-cloudwatch", "amazon-network-flow-monitor", "amazon-guardduty", "cert-manager", "external-dns", "opentelemetry-operator-system",
+  ]
+
+  kyverno_settings = local.platform_on && local.kv_on ? {
+    chart          = local.chart_refs.kyverno
+    image_registry = "${local.registry}/ghcr"
+    replicas       = var.kyverno.replicas
+    action         = var.kyverno.action
+    policies       = sort(distinct(var.kyverno.policies))
+    # restrict-registries: image_registry + 추가 허용
+    allowed_registries = distinct(concat([local.registry], var.kyverno.allowed_registries))
+    exclude_namespaces = sort(distinct(concat(local.kv_system_namespaces, var.kyverno.exclude_namespaces)))
   } : null
 }

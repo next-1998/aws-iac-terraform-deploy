@@ -1,0 +1,17 @@
+{{- if index .Values.policies "require-resources" }}
+# 컨테이너(초기 컨테이너 포함, 디버그용 임시 컨테이너 제외)마다 cpu·memory requests와 memory limit 필수
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: iac-require-resources
+  annotations:
+    policies.kyverno.io/title: IaC require resource requests and memory limit
+spec:
+  {{- include "iac-policies.common" . | nindent 2 }}
+  validations:
+    - expression: >-
+        (variables.podSpec.containers + variables.podSpec.?initContainers.orValue([])).all(c, has(c.resources) &&
+        has(c.resources.requests) && has(c.resources.requests.cpu) && has(c.resources.requests.memory) &&
+        has(c.resources.limits) && has(c.resources.limits.memory))
+      message: "컨테이너마다 cpu·memory requests와 memory limit이 필요합니다."
+{{- end }}

@@ -308,3 +308,61 @@ variable "istio" {
     error_message = "istio.ingress_class는 LB Controller의 alb와 달라야 합니다."
   }
 }
+
+############################################################
+# 운영: Kyverno (README 3장, 선택형·기본 꺼짐)
+############################################################
+
+variable "kyverno" {
+  description = <<-EOT
+    Kyverno 규칙 강제 엔진 (컨트롤러 4종 mgmt 배치) + 기본 정책 (ValidatingPolicy, Kyverno 1.20부터 ClusterPolicy는 실행 안 됨)
+      enabled, chart_version (기본 3.10.0), image_tag (기본 v1.20.0: 그 차트의 appVersion과 같아야 함)
+      replicas           : { admission (기본 3), background (2), cleanup (2), reports (2) }
+      action             : Audit (기본, 위반을 리포트만) | Enforce (거부). 처음엔 Audit로 리포트를 보고 Enforce로
+      policies           : 켤 기본 정책 (기본 셋 다)
+                           restrict-registries : 이미지는 image_registry(+ allowed_registries)에서만
+                           disallow-latest-tag : 태그 없음·latest 금지
+                           require-resources   : cpu·memory requests와 memory limit 필수
+      allowed_registries : image_registry 말고 더 허용할 레지스트리 접두어 (예: "<계정>.dkr.ecr.<리전>.amazonaws.com/<접두어>")
+      exclude_namespaces : 정책을 적용하지 않을 namespace 추가 (시스템·addon namespace는 코드가 기본 제외)
+    이미지: <image_registry>/ghcr/kyverno/{kyverno,kyvernopre,background-controller,cleanup-controller,reports-controller,kyverno-cli,readiness-checker}:<image_tag>
+    차트  : <image_registry>/charts/kyverno:<chart_version>
+  EOT
+  type = object({
+    enabled       = optional(bool, false)
+    chart_version = optional(string, "3.10.0")
+    image_tag     = optional(string, "v1.20.0")
+    replicas = optional(object({
+      admission  = optional(number, 3)
+      background = optional(number, 2)
+      cleanup    = optional(number, 2)
+      reports    = optional(number, 2)
+    }), {})
+    action             = optional(string, "Audit")
+    policies           = optional(list(string), ["restrict-registries", "disallow-latest-tag", "require-resources"])
+    allowed_registries = optional(list(string), [])
+    exclude_namespaces = optional(list(string), [])
+  })
+  default = {}
+
+  validation {
+    condition     = can(regex("^v[0-9]+[.][0-9]+[.][0-9]+$", var.kyverno.image_tag)) && can(regex("^[0-9]+[.][0-9]+[.][0-9]+$", var.kyverno.chart_version))
+    error_message = "kyverno.image_tag는 v1.20.0 형식, chart_version은 3.10.0 형식이어야 합니다."
+  }
+  validation {
+    condition     = contains(["Audit", "Enforce"], var.kyverno.action)
+    error_message = "kyverno.action은 Audit 또는 Enforce입니다."
+  }
+  validation {
+    condition     = length(setsubtract(var.kyverno.policies, ["restrict-registries", "disallow-latest-tag", "require-resources"])) == 0
+    error_message = "kyverno.policies는 restrict-registries, disallow-latest-tag, require-resources 중에서 고릅니다."
+  }
+  validation {
+    condition     = alltrue([for r in var.kyverno.allowed_registries : can(regex("^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._/-]+)?$", r)) && !endswith(r, "/")])
+    error_message = "kyverno.allowed_registries는 <호스트>[/<경로>] 형식입니다 (https://·끝 / 없이)."
+  }
+  validation {
+    condition     = alltrue([for n in values(var.kyverno.replicas) : n >= 1])
+    error_message = "kyverno.replicas는 모두 1 이상이어야 합니다."
+  }
+}

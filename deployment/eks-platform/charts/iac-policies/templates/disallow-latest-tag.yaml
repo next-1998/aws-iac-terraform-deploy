@@ -1,0 +1,19 @@
+{{- if index .Values.policies "disallow-latest-tag" }}
+# 태그 없는 이미지·latest 금지 (digest는 허용)
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: iac-disallow-latest-tag
+  annotations:
+    policies.kyverno.io/title: IaC disallow latest tag
+spec:
+  {{- include "iac-policies.common" . | nindent 2 }}
+  validations:
+    - expression: >-
+        variables.allContainers.all(c, c.image.contains('@') ||
+        c.image.substring(c.image.lastIndexOf('/') + 1).contains(':'))
+      message: "이미지 태그가 필요합니다."
+    - expression: >-
+        variables.allContainers.all(c, !c.image.endsWith(':latest'))
+      message: "latest 태그는 쓸 수 없습니다."
+{{- end }}

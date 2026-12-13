@@ -1,0 +1,5 @@
+apiVersion: v2
+name: iac-policies
+description: IaC default Kyverno ValidatingPolicies (restrict registries, disallow latest tag, require resources). Values are built by Terraform (deployment/eks-platform/kyverno.tf)
+type: application
+version: 1.0.0

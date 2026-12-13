@@ -1,6 +1,6 @@
 # 06-eks-pod — 관리용 Pod (설계 초안)
 
-> **상태**: **설계 (2026-12-10 반영: 구성요소 전부 선택형, 노드 확장 택1, 이미지 경로 규칙)** + EKS 접속 골격 (2026-12-04). 기반 구성요소 **구현함 (2026-12-10, mock 테스트만, 실계정 검증 전 → 8장)**, Istio **구현함 (2026-12-13, mock 테스트만 → 9장)**. 나머지 구성요소는 6장 순서대로. 서비스용 Pod는 [07-eks-app](../07-eks-app/README.md)에서 다룹니다.
+> **상태**: **설계 (2026-12-10 반영: 구성요소 전부 선택형, 노드 확장 택1, 이미지 경로 규칙)** + EKS 접속 골격 (2026-12-04). 기반 구성요소 **구현함 (2026-12-10, mock 테스트만, 실계정 검증 전 → 8장)**, Istio·Kyverno **구현함 (2026-12-13, mock 테스트만 → 9·10장)**. 나머지 구성요소는 6장 순서대로. 서비스용 Pod는 [07-eks-app](../07-eks-app/README.md)에서 다룹니다.
 
 ## 0. EKS 접속 (06·07 공용, 코드 있음)
 
@@ -110,6 +110,7 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 | `<레지스트리>/ecr-public/…` | public.ecr.aws 이미지 | `ecr-public/eks/aws-load-balancer-controller:v2.x` |
 | `<레지스트리>/k8s/…` | registry.k8s.io 이미지 | `k8s/autoscaling/cluster-autoscaler:v1.x` |
 | `<레지스트리>/quay/…`, `docker-hub/…` | 그 밖의 공개 이미지 | `quay/jetstack/...` |
+| `<레지스트리>/ghcr/…` | ghcr.io 이미지 (2026-12-13 추가) | `ghcr/kyverno/kyverno:v1.20.0` |
 
 - `<레지스트리>`: tfvars `image_registry` (예: 같은 계정 ECR `<계정>.dkr.ecr.<리전>.amazonaws.com/<접두어>`, 또는 DevOps 중앙 ECR `url_prefix`)
 - 반입 방법 (어느 것이든 같은 경로)
@@ -138,7 +139,7 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 1. **기반** — **구현함 (2026-12-10, 8장)**: StorageClass(gp3·EFS), LB Controller + IngressClass, PriorityClass·namespace 기본값, 이미지 경로 규칙·필요 이미지 목록·없는 이미지 검사
 2. **노드 확장** — Cluster Autoscaler·Karpenter **구현함 (2026-12-10, 8장)**
 3. 07-eks-app 이미지 앱
-4. 나머지 선택형: Istio **구현함 (2026-12-13, 9장)**, Kyverno, KEDA, External Secrets, Prometheus·Grafana
+4. 나머지 선택형: Istio **구현함 (2026-12-13, 9장)**, Kyverno **구현함 (2026-12-13, 10장)**, KEDA, External Secrets, Prometheus·Grafana
 
 - 읽는 값: `/iac/<site>/04-eks/cluster` (주소, CA, OIDC), `/iac/<site>/05-eks-node/nodes` (노드그룹, 배치, Pod Identity 역할)
 - 결과: `/iac/<site>/06-eks-pod/platform` (StorageClass 이름, IngressClass 이름, 켠 구성요소, 배치 값) → 07-eks-app이 읽음
@@ -279,3 +280,55 @@ for c in base cni istiod gateway; do helm pull istio/$c --version 1.32.1 && helm
 - sidecar 주입 후 Pod Security baseline 경고·거부가 없는지 (warn restricted 경고는 나올 수 있음)
 - `strict_mtls`: sidecar 없는 Pod(관리용 등)에서 메시 Pod로 가는 호출이 막히는지
 - 지울 때 NLB가 남지 않는지 (gateway → LB Controller 순서), istio CRD는 base 차트를 지우면 같이 지워짐
+
+## 10. Kyverno (2026-12-13 구현, mock 테스트 3개 추가 · 28개 통과, 실계정 검증 전)
+
+규칙 강제 엔진 + 기본 정책입니다. Pod Security(보안 수준)는 PSS 라벨(`pod_security`)이 맡고, Kyverno는 그 밖의 운영 규칙을 맡습니다. 코드: 단계 `platform.tf` + `deployment/eks-platform/kyverno.tf` + 차트 `deployment/eks-platform/charts/iac-policies`.
+
+### 사용자 결정 (2026-12-13)
+
+| 항목 | 결정 |
+|---|---|
+| 버전·정책 형식 | **Kyverno 1.20.0 (차트 3.10.0) + ValidatingPolicy** (`policies.kyverno.io/v1`, CEL). 1.20부터 ClusterPolicy(`kyverno.io`)는 실행되지 않고, 클러스터에 있으면 차트 설치·업그레이드가 막힘 |
+| 이미지 경로 | 새 접두어 **`ghcr/`** (원본 ghcr.io, pull-through cache로도 같은 경로). cicd 02-registry 경로 규칙에도 추가 |
+| 기본 정책 | repo 안 정책 3개, 각각 선택 (기본 셋 다) |
+| 적용 방식 | 기본 **Audit**(리포트만), 사이트가 `action = "Enforce"` 선택 |
+
+### 만드는 것 (`kyverno.enabled = true`)
+
+| Helm 릴리스 | 내용 |
+|---|---|
+| `kyverno` (namespace kyverno, CRD 포함) | 컨트롤러 4종 mgmt 배치: admission 3, background 2, cleanup 2, reports 2 (`replicas`). 이미지 레지스트리 `<image_registry>/ghcr`. 지울 때 webhook 정리 훅 켬 |
+| `iac-policies` (repo 안 차트) | ValidatingPolicy `iac-restrict-registries`, `iac-disallow-latest-tag`, `iac-require-resources` (켠 것만) |
+
+| 정책 | 규칙 |
+|---|---|
+| restrict-registries | 이미지가 `image_registry/`(+ `allowed_registries`)로 시작해야 함 |
+| disallow-latest-tag | 태그 없음·`:latest` 금지 (digest `@sha256:`는 허용) |
+| require-resources | 컨테이너·초기 컨테이너마다 cpu·memory requests + memory limit (디버그 임시 컨테이너 제외) |
+
+- 대상: Pod와 Pod를 만드는 리소스(Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob). 배경 검사(background) 켬 → 이미 있는 리소스도 리포트
+- Audit: `validationActions = [Audit]`, `failurePolicy = Ignore` (Kyverno가 죽어도 배포를 막지 않음) / Enforce: `[Deny]`, `Fail`
+- 제외 namespace (코드 기본): kube-system, kube-public, kube-node-lease, kyverno, istio-system, amazon-cloudwatch, amazon-network-flow-monitor, amazon-guardduty, cert-manager, external-dns, opentelemetry-operator-system + `exclude_namespaces`
+- 07-eks-app 앱은 세 규칙을 이미 지킴 (레지스트리 `app/` 경로, latest 거부, requests·memory limit 기본값). CI/CD로 올리는 앱도 같은 규칙을 받음
+
+### 반입 (1.20.0 예)
+
+```bash
+for i in kyverno kyvernopre background-controller cleanup-controller reports-controller kyverno-cli readiness-checker; do
+  skopeo copy --all docker://ghcr.io/kyverno/$i:v1.20.0 docker://$R/ghcr/kyverno/$i:v1.20.0
+done
+helm repo add kyverno https://kyverno.github.io/kyverno/ && helm pull kyverno/kyverno --version 3.10.0
+helm push kyverno-3.10.0.tgz oci://$R/charts
+```
+
+- `image_tag`는 차트 appVersion과 같아야 함 (차트가 태그를 appVersion으로 정함. 입력은 반입 목록·확인용)
+
+### 실계정에서 확인할 것
+
+- 정책 3개가 `Ready`인지 (`kubectl get validatingpolicy`), CEL 식 컴파일 오류가 없는지 — **차트 렌더링은 로컬 helm이 없어 검증 못 함**
+- Audit에서 리포트가 쌓이는지 (`kubectl get policyreport -A`), 시스템·addon namespace가 리포트에 안 나오는지. addon namespace 이름이 다르면 제외 목록 보정
+- Enforce: latest 이미지·다른 레지스트리·requests 없는 Pod가 거부되는지, Deployment 단계에서 바로 거부되는지
+- Istio sidecar(proxyv2, `image_registry`)·istio-validation 초기 컨테이너가 require-resources·restrict-registries를 통과하는지
+- 지울 때 webhook 정리 훅이 돌고 `kyverno` webhook 설정이 남지 않는지 (남으면 API 요청이 막힐 수 있음)
+- mgmt 노드 자원: Kyverno 컨트롤러 9개 Pod
