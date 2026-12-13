@@ -44,7 +44,7 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
-- **2026-12-13 (⑤-1 06 Istio 구현, mock 테스트만, 실계정 검증 전, 커밋 전)** — 06 README 9장
+- **2026-12-13 (⑤-1 06 Istio 구현, mock 테스트만, 실계정 검증 전, push `ce4f47e`)** — 06 README 9장
   - 사용자 결정: sidecar + istio-cni (Pod Security baseline 통과), gateway 앞단 **NLB**(LB Controller, Pod IP, 기본 internal. ALB는 WAF 필요 시 나중에 선택형), 07은 06 계약 따라 자동, mTLS 기본 PERMISSIVE + `strict_mtls` 선택
   - 06 입력 `istio` { enabled, version 1.32.1, istiod_replicas 2, strict_mtls, inject_app_namespaces, ingress_class istio, gateway { enabled, scheme, replicas 2, max_replicas 5 } }
   - `deployment/eks-platform/istio.tf`: Helm base → cni → istiod(mgmt) → gateway(svc, NLB `<np>-nlb-istio-01`), IngressClass `istio`, STRICT용 repo 차트 `charts/istio-mesh`. 순서는 앞 릴리스 namespace 값 참조, gateway Service 주석에 LB Controller 릴리스 이름 참조(지울 때 NLB 먼저) — depends_on 없음
