@@ -44,8 +44,8 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
-- **2026-12-13 (⑤-2 06 Kyverno 구현, mock 테스트만, 실계정 검증 전, 커밋 전)** — 06 README 10장
-  - 사용자 결정: Kyverno 1.20.0(차트 3.10.0) + **ValidatingPolicy**(CEL) — 1.20부터 ClusterPolicy는 실행 안 됨(사용자가 처음 ClusterPolicy를 골랐다가 이 사실 확인 후 변경). 이미지 경로 새 접두어 **`ghcr/`** (cicd 02-registry 문서에도 추가, 커밋 전), repo 안 정책 3개 각각 선택, 기본 **Audit** + 사이트 Enforce
+- **2026-12-13 (⑤-2 06 Kyverno 구현, mock 테스트만, 실계정 검증 전, push `5c2f02b`)** — 06 README 10장
+  - 사용자 결정: Kyverno 1.20.0(차트 3.10.0) + **ValidatingPolicy**(CEL) — 1.20부터 ClusterPolicy는 실행 안 됨(사용자가 처음 ClusterPolicy를 골랐다가 이 사실 확인 후 변경). 이미지 경로 새 접두어 **`ghcr/`** (cicd 02-registry 문서에도 추가), repo 안 정책 3개 각각 선택, 기본 **Audit** + 사이트 Enforce
   - 06 입력 `kyverno` { enabled, chart_version, image_tag, replicas {admission 3, background 2, cleanup 2, reports 2}, action, policies, allowed_registries, exclude_namespaces }
   - `deployment/eks-platform/kyverno.tf`: Helm kyverno(namespace kyverno, global.image.registry = `<reg>/ghcr`, mgmt 배치, webhook 정리 훅) → repo 차트 `charts/iac-policies` (restrict-registries, disallow-latest-tag, require-resources). Audit = [Audit]+Ignore, Enforce = [Deny]+Fail. 시스템·addon namespace 기본 제외
   - 이미지 7개 `ghcr/kyverno/{kyverno,kyvernopre,background-controller,cleanup-controller,reports-controller,kyverno-cli,readiness-checker}:v1.20.0` (ghcr.io에 있음 확인), 차트 `charts/kyverno:3.10.0`
