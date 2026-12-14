@@ -49,7 +49,15 @@ bash tests/nested_checks.sh
   - 버전: aws 6.74.0, kubernetes 3.6.0, helm 3.3.0, dns 3.4.3, **archive 2.8.1**(module repo 모듈이 버전 없이 쓰던 것 → 잠금 파일로 고정)
   - `ci/pipeline.sh`: 모든 `terraform init`에 `-lockfile=readonly` (잠금 파일과 다르거나 없으면 멈춤). `ci/prepare_tools.sh`: mirror에 `tests/`도 포함 (tests는 versions.tf 없이 main.tf에 required_providers)
   - provider 버전을 올릴 때: 잠금 파일 갱신·커밋 → prepare_tools download·upload (ci/README)
-  - 확인: 각 폴더 `init -backend=false -lockfile=readonly -plugin-dir=<mirror>` + validate
+  - 확인: 각 폴더 `init -backend=false -lockfile=readonly -plugin-dir=<mirror>` + validate. push `092281a` (QA 수정 `8f80cb6`, cicd fmt `49e494f`)
+  - 하위 `.gitignore`가 잠금 파일을 따로 무시하던 00-bootstrap·01-network·03-compute·tests도 `!/.terraform.lock.hcl` 추가
+  - 주의: 맥·ARM 리눅스에서 쓰려면 잠금 파일에 그 플랫폼 해시 추가 (`terraform providers lock -platform=...`)
+  - legacy 지적(fmt·옛 규칙·`terraform.auto.tfvars` 값)은 사용자가 QA에 검사 예외로 전달 → 그대로 둠
+  - **다음 (추천 순서)**
+    1. 06·07 실계정 검증: 먼저 eksadm terraform 설치 방식("2번") 결정 (eksadm은 linux_amd64라 잠금 파일 그대로 됨). 확인 목록은 06 README 8~11장, 07 README 5장, QA 1번(AWS 서비스 S3 업로드가 키 ID 없는 `aws:kms`로 막히는지)
+    2. IRSA 방침 결정: 1번에서 KEDA가 Pod Identity로 AWS 지표를 읽는지 보고 정함
+    3. ⑤ 남은 선택형: External Secrets, Prometheus·Grafana
+    4. 기타 실계정 확인: cicd HANDOFF 8장 egress, Backup 새 타입 이름, internal → private NAT 경로(TGW 필요)
 - **2026-12-14 2차 (QA 지적 수정, 사용자 승인 "진행해줘")** — 외부 QA 판정 "조건부 보류"의 3건 + fmt
   1. [높음] `deployment/s3-core/policy.tf`: 거부 문 `DenyKmsWithoutKeyId` 추가 (암호화 헤더 있음 + 키 ID 헤더 없음 → 거부). `aws:kms`만 주고 키 ID를 빼면 S3가 버킷 기본 키가 아니라 AWS 관리형 `aws/s3`를 써서 지정 CMK 강제가 우회되던 문제. 헤더 없는 업로드는 그대로 허용(기본 암호화 = CMK). 02-s3 테스트 14개 통과 (sid 목록 + 조건 검사 추가), 02-s3 README 보안 기본값
      - ⚠️ 실계정 확인: AWS 서비스 업로드(로그 전달 등)가 `aws:kms`만 주고 키 ID를 빼는지 → 그런 버킷에서 거부되는지
