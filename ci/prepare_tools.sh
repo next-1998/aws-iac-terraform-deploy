@@ -66,9 +66,10 @@ case "$1" in
     # 서명까지 확인하려면: cosign verify-blob (trivy_<버전>_checksums.txt.sigstore.json) — README 참고
 
     echo "== terraform provider (모든 단계, linux_amd64)"
-    for d in "$ROOT"/[0-9][0-9]-*/; do
-      [ -f "$d/versions.tf" ] || continue
+    for d in "$ROOT"/[0-9][0-9]-*/ "$ROOT"/tests/; do
+      compgen -G "$d*.tf" >/dev/null || continue # 단계는 versions.tf, tests/는 main.tf에 required_providers
       echo "  $(basename "$d")"
+      # 커밋한 .terraform.lock.hcl의 버전을 받음 (CI init -lockfile=readonly가 해시를 확인). tests/도 CI가 init함
       # mirror는 모듈 안 provider까지 보려면 모듈이 받아져 있어야 함 → get(모듈만, provider·backend 안 받음)
       (cd "$d" && terraform get >/dev/null && terraform providers mirror -platform=linux_amd64 "$OUT/providers" >/dev/null)
     done

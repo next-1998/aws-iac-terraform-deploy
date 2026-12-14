@@ -164,7 +164,8 @@ use_site() { # <사이트>: site.env 읽고 대상 계정 역할 assume (부른 
 tf_init() { # <사이트> <단계>  (단계 폴더 안에서)
   # 단계 폴더의 terraform.tfvars는 예시 값 → 자동으로 읽히지 않게 지우고 config/<사이트>/<단계>.tfvars만 씀
   rm -f terraform.tfvars
-  terraform init -input=false -reconfigure \
+  # provider는 커밋한 .terraform.lock.hcl의 버전·해시와 같아야 함 (readonly: 다르거나 없으면 멈춤, 잠금 파일을 고치지 않음)
+  terraform init -input=false -reconfigure -lockfile=readonly \
     -backend-config="bucket=$TF_STATE_BUCKET" \
     -backend-config="key=$1/$2/terraform.tfstate" \
     -backend-config="region=$AWS_REGION" \
@@ -190,13 +191,13 @@ cmd_check() {
   terraform fmt -check -recursive -diff deployment tests $stages
   for s in $stages; do
     log "$s validate·test"
-    (cd "$s" && terraform init -input=false -backend=false >/dev/null && terraform validate -no-color && \
+    (cd "$s" && terraform init -input=false -backend=false -lockfile=readonly >/dev/null && terraform validate -no-color && \
       { [ -d tests ] && terraform test -no-color || true; })
   done
   # 공용 코드가 바뀌면 repo 전체 조합 테스트(tests/)도
   if [ "${CI_PIPELINE_SOURCE:-}" = merge_request_event ] && changed_files | grep -qE '^(__ALL__|deployment/|tests/)'; then
     log "tests (repo 전체 조합)"
-    (cd tests && terraform init -input=false -backend=false >/dev/null && terraform test -no-color)
+    (cd tests && terraform init -input=false -backend=false -lockfile=readonly >/dev/null && terraform test -no-color)
   fi
 }
 

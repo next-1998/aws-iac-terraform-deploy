@@ -26,7 +26,8 @@ Runner는 폐쇄망이라 인터넷에서 받지 못합니다. 참고 방식대�
 | conftest | `conftest/<버전>/linux-amd64/conftest.tar.gz` |
 | trivy | `trivy/<버전>/linux-amd64/trivy.tar.gz` |
 
-- provider는 filesystem mirror로만 설치합니다 (registry 접속 안 함).
+- provider는 filesystem mirror로만 설치합니다 (registry 접속 안 함). 단계 폴더·`tests/`에 커밋한 `.terraform.lock.hcl`(linux_amd64·windows_amd64 해시)과 다르면 `init -lockfile=readonly`가 멈춥니다.
+- provider 버전을 올리면: `terraform providers lock -platform=linux_amd64 -platform=windows_amd64`로 잠금 파일을 갱신해 커밋한 뒤 `ci/prepare_tools.sh download·upload`로 mirror를 다시 올립니다 (mirror는 잠금 파일 버전을 받음).
 - 버전과 sha256은 [versions.env](versions.env) (기본값 = 공식 배포처 값). job이 받은 파일의 sha256을 확인하고, 다르거나 **비어 있으면 멈춥니다**. 처음 준비할 때만 CI 변수 `ALLOW_UNVERIFIED_TOOLS=true`로 확인을 건너뜀 (값을 넣은 뒤 변수 삭제).
 
 준비 (구축 담당자):

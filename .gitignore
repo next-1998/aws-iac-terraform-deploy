@@ -1,5 +1,8 @@
 .terraform/
+# provider 잠금 파일: 단계 폴더·tests/ 것만 커밋 (CI가 init -lockfile=readonly로 provider 버전·해시 확인)
 .terraform.lock.hcl
+!/[0-9][0-9]-*/.terraform.lock.hcl
+!/tests/.terraform.lock.hcl
 .build/
 *.tfplan
 tfplan
