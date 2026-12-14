@@ -32,9 +32,16 @@ resource "helm_release" "kyverno" {
 
   values = [yamlencode({
     # 모든 이미지(컨트롤러·훅)를 <레지스트리>/ghcr/kyverno/<이미지>:<앱 버전>으로 받음
-    global = { image = { registry = var.kyverno.image_registry } }
+    # global 배치: 훅 Job(legacyPolicyCheck, CRD migration, scale-to-zero 등)이 따로 값을 안 받으면 이것을 씀
+    #   (없으면 모든 노드에 taint가 있을 때 설치 전 훅이 뜨지 못해 실패, 2026-12-14 실계정 확인)
+    global = {
+      image        = { registry = var.kyverno.image_registry }
+      nodeSelector = var.placement.node_selector
+      tolerations  = var.placement.tolerations
+    }
     admissionController = merge(local.kv_placement, {
-      replicas = var.kyverno.replicas.admission
+      replicas       = var.kyverno.replicas.admission
+      podAnnotations = local.after_lbc # LB Controller 다음 (Service 생성이 LB Controller webhook을 거침)
     })
     backgroundController = merge(local.kv_placement, {
       replicas = var.kyverno.replicas.background

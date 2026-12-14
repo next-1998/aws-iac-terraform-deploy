@@ -44,6 +44,13 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-14 6차 (5차 인수인계 수행: 고칠 것 1~4 실계정 재확인 완료, 새 문제 2건 수정, 전체 destroy)** — 06 README 12장 "재확인", 07 README 5장
+  - 배포: 00 → 01 → 02-shared → 04 → 05 (mgmt t3.large **3**, 서버 05 test.tfvars는 destroy 뒤 원래대로) → 06 p3 → p5 → 07 → 06 지우고 새로 설치 → 전체 destroy. 02-s3 생략. 서버 스크립트 `~/deploy-1214.sh`, `~/import-1214.sh`(Istio 차트는 GitHub 묶음 + `helm package`, root 확인용 `app/demo/root:1.29`), `~/fresh-1214.sh`, `~/destroy-1214.sh`. `~/tunnel.sh`는 endpoint를 클러스터에서 읽게 고침(옛것 `tunnel.sh.0614`), 07 `test-p6.tfvars`(root 앱) 추가 (모두 커밋 안 함)
+  - **재확인 결과**: ① apply 후 plan 변경 0 (새로 설치 후에도) ② LBC 업그레이드 뒤 인증서·caBundle 유지 ③ KEDA sqs 나중에 켜면 operator 자동 재시작, SQS 2→4 ④ 07 root 이미지 거부, 정상 앱 200 → **모두 통과**. `atomic`은 되돌리기 자체가 실패하면 릴리스가 남음(Kyverno) → `helm uninstall --no-hooks`
+  - **새 문제 (수정함, 06 mock 33개 통과, 실계정 새로 설치로 확인)**: 06을 한 번에 설치하면 (지난번은 단계별이라 안 드러남)
+    6. LBC webhook(mservice, Fail)이 LBC 준비 전 Service 생성을 막음 → Karpenter·KEDA 실패, gateway 시간 초과. 수정: eks-platform `local.after_lbc`를 CA·Karpenter·istiod·Kyverno·KEDA Pod 주석 `iac/lb-controller`에 (값 참조 순서)
+    7. Kyverno 설치 전 훅 Job이 `global` 배치만 봄 → taint 노드뿐이면 실패. 수정: Kyverno `global.nodeSelector·tolerations`
+  - 다음: 고칠 것 3(mgmt 노드 크기 안내)·5(작은 것) → GitLab에서 06 실행 준비·검증 → ⑤ External Secrets, Prometheus·Grafana. IRSA는 필요 없음(KEDA Pod Identity 동작, 4차)
 - **2026-12-14 5차 (인수인계: 고칠 것 1~4 실계정 재확인은 다른 환경에서, 사용자 요청)** — 수정 커밋 `eda2ee4` (push함)
   - 시작: 세 repo `git pull` (브랜치 `tf1.17-aws6_mgkim`). test-iac 서버를 켜고(꺼져 있으면 사용자에게 요청) 서버 `~/iac/` 두 repo도 pull. **서버에서는 push 안 함**
   - 예상 약 2시간~2시간 30분: 00 → 01 → 02-shared → 04 → 05 apply 40~50분 (02-s3는 이번 확인과 무관해 생략), 06 한 번에 15분, 확인 20~30분, 전체 destroy 30~40분

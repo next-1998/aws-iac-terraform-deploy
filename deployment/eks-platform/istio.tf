@@ -93,7 +93,8 @@ resource "helm_release" "istiod" {
       istioNamespace = helm_release.istio_cni[0].namespace
     })
     replicaCount     = var.istio.istiod_replicas
-    autoscaleEnabled = false # 개수 고정 (replicaCount)
+    autoscaleEnabled = false           # 개수 고정 (replicaCount)
+    podAnnotations   = local.after_lbc # LB Controller 다음 (istiod Service 생성이 LB Controller webhook을 거침)
     nodeSelector     = var.placement.node_selector
     tolerations      = var.placement.tolerations
     cni              = { enabled = true } # 앱 Pod에 istio-init(NET_ADMIN) 대신 istio-cni

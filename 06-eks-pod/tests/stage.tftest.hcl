@@ -735,6 +735,10 @@ run "istio_on" {
     error_message = "istiod 값 (hub, cni, mgmt 배치): ${jsonencode(module.platform[0].settings.istio_values.istiod)}"
   }
   assert {
+    condition     = module.platform[0].settings.istio_values.istiod.podAnnotations["iac/lb-controller"] == "aws-load-balancer-controller"
+    error_message = "LB Controller를 켜면 istiod는 그 다음에 설치 (Service 생성이 LB Controller webhook을 거침): ${jsonencode(module.platform[0].settings.istio_values.istiod)}"
+  }
+  assert {
     condition     = module.platform[0].settings.istio_values.istiod.meshConfig.ingressClass == "istio" && module.platform[0].settings.istio_values.istiod.meshConfig.ingressSelector == "ingressgateway" && module.platform[0].settings.istio_values.istiod.meshConfig.ingressService == "istio-ingressgateway"
     error_message = "Kubernetes Ingress를 gateway가 받아야 합니다: ${jsonencode(module.platform[0].settings.istio_values.istiod.meshConfig)}"
   }
@@ -902,6 +906,10 @@ run "kyverno_values" {
   assert {
     condition     = module.platform[0].settings.kyverno_values.global.image.registry == "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/ghcr" && module.platform[0].settings.kyverno_values.admissionController.replicas == 3 && module.platform[0].settings.kyverno_values.admissionController.nodeSelector["iac/role"] == "mgmt" && module.platform[0].settings.kyverno_values.reportsController.replicas == 2 && module.platform[0].settings.kyverno_values.webhooksCleanup.enabled
     error_message = "Kyverno 값 (이미지 레지스트리, 개수, mgmt 배치): ${jsonencode(module.platform[0].settings.kyverno_values)}"
+  }
+  assert {
+    condition     = module.platform[0].settings.kyverno_values.global.nodeSelector["iac/role"] == "mgmt" && length(module.platform[0].settings.kyverno_values.global.tolerations) > 0 && length(module.platform[0].settings.kyverno_values.admissionController.podAnnotations) == 0
+    error_message = "훅 Job도 mgmt 배치(global), LB Controller가 없으면 순서 주석 없음: ${jsonencode(module.platform[0].settings.kyverno_values)}"
   }
   assert {
     condition     = module.platform[0].settings.kyverno_policy_chart && jsonencode(module.platform[0].settings.kyverno_policy_values.validationActions) == jsonencode(["Deny"]) && module.platform[0].settings.kyverno_policy_values.failurePolicy == "Fail" && module.platform[0].settings.kyverno_policy_values.policies["restrict-registries"] && !module.platform[0].settings.kyverno_policy_values.policies["require-resources"]

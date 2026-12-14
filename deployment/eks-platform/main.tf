@@ -163,6 +163,14 @@ resource "helm_release" "lbc" {
   depends_on = [module.lbc_pod_identity]
 }
 
+locals {
+  # LB Controller webhook(mservice, failurePolicy Fail)은 모든 Service 생성에 걸림
+  #   → LB Controller를 켜면 다른 릴리스(CA, Karpenter, istiod, Kyverno, KEDA)는 LB Controller가 준비된 뒤 설치
+  #   순서는 이 값을 각 릴리스 Pod 주석에 넣어 정함 (depends_on 없음. 값이 바뀌지 않아 재배포 없음)
+  #   2026-12-14 실계정: 한 번에 설치할 때 Karpenter·KEDA가 "no endpoints available for service aws-load-balancer-webhook-service"로 실패
+  after_lbc = var.lb_controller == null ? {} : { "iac/lb-controller" = helm_release.lbc[0].name }
+}
+
 # ── Cluster Autoscaler ─────────────────────────────────────
 #   EKS managed 노드그룹 ASG의 태그(k8s.io/cluster-autoscaler/<클러스터> = owned, enabled)로 대상을 찾음
 #   노드 수(desired)는 05-eks-node가 되돌리지 않음 (node-group 모듈 ignore_changes)
@@ -203,6 +211,7 @@ resource "helm_release" "ca" {
     autoDiscovery    = { clusterName = var.cluster.name }
     fullnameOverride = "cluster-autoscaler"
     replicaCount     = var.cluster_autoscaler.replicas
+    podAnnotations   = local.after_lbc # LB Controller 다음
     image = {
       repository = var.cluster_autoscaler.image
       tag        = var.cluster_autoscaler.image_tag

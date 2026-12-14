@@ -189,7 +189,8 @@ locals {
         digest     = "" # 차트 기본 digest(공식 이미지)는 반입한 이미지와 다를 수 있어 비움
       }
     }
-    replicas = var.karpenter.replicas
+    replicas       = var.karpenter.replicas
+    podAnnotations = local.after_lbc # LB Controller 다음
     serviceAccount = {
       create = true
       name   = local.kp_sa # Pod Identity 연결과 같은 이름

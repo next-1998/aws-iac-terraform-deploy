@@ -1,6 +1,6 @@
 # 07-eks-app — 서비스용 Pod 보조 배포
 
-> **상태**: **구현 (2026-12-11, mock 테스트 14개 통과, 실계정 검증 전)**, **실계정 검증 2026-12-14 → 5장 끝** (runAsNonRoot 수정함, mock 테스트만), 06 Istio 연동 (2026-12-13, 16개 통과). 관리용 Pod는 [06-eks-pod](../06-eks-pod/README.md)에서 다룹니다.
+> **상태**: **구현 (2026-12-11, mock 테스트 14개 통과, 실계정 검증 전)**, **실계정 검증 2026-12-14 → 5장 끝** (runAsNonRoot 수정 → 실계정 재확인 통과), 06 Istio 연동 (2026-12-13, 16개 통과). 관리용 Pod는 [06-eks-pod](../06-eks-pod/README.md)에서 다룹니다.
 >
 > EKS 접속·실행 위치는 06-eks-pod와 같은 코드입니다 → [06-eks-pod README 0장](../06-eks-pod/README.md#0-eks-접속-0607-공용-코드-있음). 이 단계 스위치는 `eks_app_enabled`, 서비스용 배치 값은 `placement.svc`.
 
@@ -75,5 +75,5 @@
 ### 실계정 검증 결과 (2026-12-14, 06 Istio·Kyverno·Karpenter 켠 상태)
 
 - 통과: 앱 `web`(nginx-unprivileged, `app/demo/web:1.29`, port 8080, ingress) → namespace 라벨(`istio-injection=enabled`, Pod Security enforce baseline·warn restricted), sidecar 2/2, svc 노드 배치, PDB, Ingress `istio` → gateway NLB → 200. Kyverno 정책 3개 pass
-- **문제 (2026-12-14 수정함, mock 테스트 16개 통과)**: 컨테이너 `securityContext.runAsNonRoot`가 **false**로 들어감. Pod 수준은 true인데 kubernetes provider가 컨테이너 `security_context` 블록의 빠진 값을 false로 채우고, 컨테이너 값이 Pod 값을 덮어씀 → root 이미지도 실행됨. 수정: `deployment/eks-app/main.tf` 컨테이너 `security_context`에도 `run_as_non_root` 지정, 테스트는 실제 Deployment의 Pod·컨테이너 값 확인 (eks-app 출력 `settings.run_as_non_root`)
+- **문제 (2026-12-14 수정함 → 같은 날 실계정 재확인 통과: root 이미지 `nginx:1.29-alpine`이 "container has runAsNonRoot and image will run as root"로 거부, 정상 앱 200)**: 컨테이너 `securityContext.runAsNonRoot`가 **false**로 들어감. Pod 수준은 true인데 kubernetes provider가 컨테이너 `security_context` 블록의 빠진 값을 false로 채우고, 컨테이너 값이 Pod 값을 덮어씀 → root 이미지도 실행됨. 수정: `deployment/eks-app/main.tf` 컨테이너 `security_context`에도 `run_as_non_root` 지정, 테스트는 실제 Deployment의 Pod·컨테이너 값 확인 (eks-app 출력 `settings.run_as_non_root`)
 - 06 계약 `placement.svc.tolerations`에 사이트 taint가 없어 svc 노드그룹에 사이트 taint가 있으면 앱이 그 노드에 못 올라감 (06 README 12장 문제 5)

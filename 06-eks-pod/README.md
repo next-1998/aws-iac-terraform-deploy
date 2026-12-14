@@ -1,6 +1,6 @@
 # 06-eks-pod — 관리용 Pod (설계 초안)
 
-> **상태**: **설계 (2026-12-10 반영: 구성요소 전부 선택형, 노드 확장 택1, 이미지 경로 규칙)** + EKS 접속 골격 (2026-12-04). 기반 구성요소 **구현함 (2026-12-10, mock 테스트만, 실계정 검증 전 → 8장)**, Istio·Kyverno·KEDA **구현함 (2026-12-13, mock 테스트만 → 9·10·11장)**. 나머지 구성요소는 6장 순서대로. 서비스용 Pod는 [07-eks-app](../07-eks-app/README.md)에서 다룹니다. **실계정 검증 2026-12-14 → 12장** (발견 문제 1~4 수정함 2026-12-14, mock 테스트만 — 실계정 재확인 전).
+> **상태**: **설계 (2026-12-10 반영: 구성요소 전부 선택형, 노드 확장 택1, 이미지 경로 규칙)** + EKS 접속 골격 (2026-12-04). 기반 구성요소 **구현함 (2026-12-10, mock 테스트만, 실계정 검증 전 → 8장)**, Istio·Kyverno·KEDA **구현함 (2026-12-13, mock 테스트만 → 9·10·11장)**. 나머지 구성요소는 6장 순서대로. 서비스용 Pod는 [07-eks-app](../07-eks-app/README.md)에서 다룹니다. **실계정 검증 2026-12-14 → 12장** (발견 문제 1·2·4 수정 → 2026-12-14 실계정 재확인 통과, 새로 찾은 6·7 수정함).
 
 ## 0. EKS 접속 (06·07 공용, 코드 있음)
 
@@ -406,10 +406,29 @@ helm repo add kedacore https://kedacore.github.io/charts && helm pull kedacore/k
 | ⑤ KEDA `aws_scalers = ["sqs"]` | 통과. TriggerAuthentication `podIdentity.provider: aws`(identityOwner keda) + SQS 30건 → 2 → 4. **Pod Identity 자격 증명으로 동작 → KEDA에 IRSA 필요 없음**. 단 나중에 켜면 operator 재시작 필요 (아래 문제 4) |
 | 07 앱 (nginx-unprivileged) | 통과. namespace 라벨(istio-injection, Pod Security), sidecar 2/2, Ingress `istio` → gateway NLB → 200 |
 
-### 발견한 문제 (1~4 수정함 2026-12-14, mock 테스트 33개 통과, 실계정 재확인 전)
+### 발견한 문제 (1·2·4 수정함 2026-12-14 → 실계정 재확인 통과, 아래 "재확인")
 
 1. **OCI 차트 Helm 릴리스가 apply마다 업그레이드됨**: `aws_ecr_authorization_token`이 plan마다 새 토큰 → `repository_password`가 바뀜 → apply 직후 plan도 변경. 모든 OCI 릴리스 revision이 계속 올라감. **수정함**: 토큰을 helm provider `registries`로 옮김 (`06-eks-pod/platform.tf` `local.chart_registries`, `versions.tf`), `helm_release`의 `repository_username·password`와 eks-platform 입력 `chart_auth` 제거
 2. **LB Controller webhook 인증서 교체로 다른 릴리스 실패**: 1번 때문에 LBC가 업그레이드될 때마다 webhook 인증서가 새로 만들어지고, 바로 뒤 istiod 설치가 `mservice.elbv2.k8s.aws` 호출에서 x509 오류. 실패한 `istiod` 릴리스가 클러스터에 남아 다음 apply가 "cannot re-use a name" → `helm uninstall` 후 성공. **수정함**: 1번 + LBC 값 `keepTLSSecret = true`(차트 3.7.1 기본 false라 업그레이드마다 새 인증서) + 모든 `helm_release`에 `atomic = true`(실패하면 되돌려 릴리스를 남기지 않음)
 3. **mgmt 노드 용량**: 06을 모두 켜면 mgmt t3.medium 2대로 CPU 부족 (Kyverno Pod Pending). Karpenter 방식에서는 mgmt 노드그룹을 늘리는 주체가 없음 → 손으로 3대. 06 README에 mgmt 크기 안내 필요 (켜는 구성요소별 requests 합)
 4. **KEDA aws_scalers를 나중에 켜면 operator가 노드 역할을 씀**: Pod Identity 연결은 Pod 시작 때만 주입 → 연결 후 `kubectl -n keda rollout restart deploy/keda-operator` 필요 (Helm 값이 같으면 Pod 재시작 없음). **수정함**: 연결 ID를 operator Pod 주석 `iac/pod-identity-association`(KEDA 값 `podAnnotations.keda`)에 넣음 → 연결이 생기거나 바뀌면 operator가 다시 뜸
 5. 작은 것: istiod·gateway 2개가 같은 노드에 뜸 (분산 규칙 없음), Karpenter 노드 EC2 Name이 호스트 이름 (이름 규칙과 다름), 06 계약 `placement.svc.tolerations`에 사이트 taint가 없음 (svc 노드그룹 taint가 있으면 07 앱이 못 올라감 — 이번엔 taint 없는 Karpenter 노드에 뜸)
+
+### 재확인 (2026-12-14 5차, 수정 1·2·4 + 07 runAsNonRoot)
+
+배포: 00 → 01 → 02-shared → 04-eks → 05-eks-node (mgmt **t3.large 3**, app 1) → 06 `test-p3`(LB Controller·Karpenter·Istio·Kyverno·KEDA) → `test-p5`(KEDA sqs) → 07 → 06 지우고 새로 설치 → 전체 destroy. 02-s3 생략.
+
+| 확인 | 결과 |
+|---|---|
+| 1. apply 직후 다시 plan | 통과. `No changes`, Helm 릴리스 revision 그대로 (새로 설치 뒤에도 10개 모두 revision 1, plan 변경 0) |
+| 2. LBC 업그레이드 뒤 webhook 인증서 | 통과. `helm upgrade --reuse-values`(revision 2) 뒤 secret `aws-load-balancer-tls`·webhook caBundle 그대로, Service 생성·istiod 재시작 정상 (`keepTLSSecret`) |
+| 2. `atomic` | 일부 통과. 실패한 릴리스는 되돌려짐 (istio-ingressgateway·karpenter·keda). **단 되돌리기(uninstall) 자체가 실패하면 릴리스가 `uninstalling`으로 남아 다음 apply가 "cannot re-use a name"** (Kyverno, 아래 문제 7) → `helm uninstall <이름> -n <ns> --no-hooks` 후 apply |
+| 3. KEDA aws_scalers 나중에 켜기 | 통과. `test-p5` apply만으로 keda-operator Pod 다시 뜸 (주석 `iac/pod-identity-association`, `AWS_CONTAINER_CREDENTIALS_FULL_URI` 주입), SQS 30건 → 15~30초 만에 2 → 4 |
+| 07 root 이미지 | 통과 (07 README 5장) |
+
+**새로 발견한 문제 (수정함, mock 테스트 33개 통과, 실계정 새로 설치로 확인)** — 지난번은 06을 단계별(①→②→③)로 깔아 드러나지 않았음. 한 번에 설치하면:
+
+6. **LB Controller와 동시에 설치되는 릴리스 실패**: LBC webhook `mservice.elbv2.k8s.aws`(failurePolicy Fail)가 모든 Service 생성에 걸림 → LBC Pod가 준비되기 전 Karpenter·KEDA Service 생성이 "no endpoints available for service aws-load-balancer-webhook-service"로 실패. Karpenter가 없으니 svc 노드가 없어 Istio gateway도 시간 초과. **수정**: `deployment/eks-platform/main.tf` `local.after_lbc`(LBC 릴리스 이름)를 CA·Karpenter·istiod·Kyverno(admission)·KEDA Pod 주석 `iac/lb-controller`에 넣음 → LBC 다음 설치 (depends_on 없음, 값이 바뀌지 않아 재배포 없음)
+7. **Kyverno 설치 전 훅이 노드를 못 찾음**: `kyverno-check-legacy-policies` Job(차트 3.10 `upgrade.legacyPolicyCheck`)은 컨트롤러 배치 값을 쓰지 않고 `global.nodeSelector·tolerations`를 씀 → 모든 노드에 taint가 있으면(mgmt taint + 사이트 taint, Karpenter 노드 없음) Pending → 120초 뒤 실패. 되돌리기의 삭제 전 훅(scale-to-zero)도 서비스 계정이 없어 실패 → 릴리스가 남음. **수정**: Kyverno `global.nodeSelector·tolerations` = mgmt 배치 (훅 Job 모두)
+
+새로 설치 결과: 44개 한 번에 apply 성공 (LBC 28초 → istiod·Karpenter·KEDA·gateway·Kyverno 순), 다시 plan 변경 0.
