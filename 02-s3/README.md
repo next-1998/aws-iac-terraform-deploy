@@ -13,7 +13,7 @@
 |---|---|
 | 이름 | `<접두어>-s3-<키>-01` |
 | 버킷 목록 | tfvars `buckets` 또는 CSV `src/buckets.csv` (열: `src/README.md`, 예제 `src/buckets.example.csv`). tfvars와 같은 키면 plan에서 막힘 |
-| 보안 기본값 (코드가 항상) | 퍼블릭 접근 4개 차단, ACL 끔(BucketOwnerEnforced), 버전 관리, 기본 암호화 = s3 CMK(버킷 키). 정책: HTTPS만, TLS 1.2 미만 거부, 다른 KMS 키·다른 암호화 방식으로 올리기 거부 |
+| 보안 기본값 (코드가 항상) | 퍼블릭 접근 4개 차단, ACL 끔(BucketOwnerEnforced), 버전 관리, 기본 암호화 = s3 CMK(버킷 키). 정책: HTTPS만, TLS 1.2 미만 거부, 다른 KMS 키·다른 암호화 방식으로 올리기 거부, `aws:kms`만 주고 키 ID를 뺀 올리기 거부(빼면 AWS 관리형 `aws/s3` 키가 쓰임). 암호화 헤더 없이 올리면 기본 암호화(지정 CMK) |
 | 접근 정책 | 버킷마다 JSON `deployment/s3-core/src/s3-<키>.policy.json` (IAM 정책 문법, 자리표시자 `{bucket_arn}` `{vpce_s3}` `{account_id}` 등). 네트워크 제한(VPC 엔드포인트만), 역할별 읽기·쓰기, 프로젝트 수행자 역할. 설명·예제 `deployment/s3-core/src/` |
 | 암호화 키 | `central_kms_key_arns.s3`가 있으면 중앙 키, 없으면 00-bootstrap s3 키. s3 키 정책이 이 계정 CloudFront 배포의 복호화를 허용 (OAC로 CMK 객체를 읽음. 중앙 키는 같은 허용 필요) |
 | 백업 | `backup = true` → 태그 `Backup-daily`, `Backup-pitr` (02-shared AWS Backup이 선택). 02-shared에 플랜이 없으면 경고 |

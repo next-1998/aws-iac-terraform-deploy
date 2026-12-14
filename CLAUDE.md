@@ -44,6 +44,15 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-14 2차 (QA 지적 수정, 사용자 승인 "진행해줘")** — 외부 QA 판정 "조건부 보류"의 3건 + fmt
+  1. [높음] `deployment/s3-core/policy.tf`: 거부 문 `DenyKmsWithoutKeyId` 추가 (암호화 헤더 있음 + 키 ID 헤더 없음 → 거부). `aws:kms`만 주고 키 ID를 빼면 S3가 버킷 기본 키가 아니라 AWS 관리형 `aws/s3`를 써서 지정 CMK 강제가 우회되던 문제. 헤더 없는 업로드는 그대로 허용(기본 암호화 = CMK). 02-s3 테스트 14개 통과 (sid 목록 + 조건 검사 추가), 02-s3 README 보안 기본값
+     - ⚠️ 실계정 확인: AWS 서비스 업로드(로그 전달 등)가 `aws:kms`만 주고 키 ID를 빼는지 → 그런 버킷에서 거부되는지
+  2. [중간] `ci/pipeline.sh`: MR 대상에 사이트 설정 변경 반영 (`changed_sites`). `config/<사이트>/policy.json`·`site.env`가 바뀌면 그 사이트 모든 단계, `config/example/policy.json`이 바뀌면 자기 policy.json 없는 사이트 모두. 임시 git 저장소 시뮬레이션 5가지 확인 (사이트 policy만·site.env만·example만·단계 코드만(기존 동작)·문서만(대상 없음))
+  3. [중간] CI 도구 sha256: `ci/versions.env`에 공식 배포처 sha256 채움 (terraform 1.17.2 linux_amd64.zip, conftest 0.71.1 Linux_x86_64.tar.gz, trivy 0.77.0 Linux-64bit.tar.gz), `s3_get`은 비어 있으면 **멈춤** (처음 준비할 때만 CI 변수 `ALLOW_UNVERIFIED_TOOLS=true`). 가짜 aws로 4가지 시뮬레이션 (맞음·틀림·빈 값·빈 값+허용). ci/README
+  4. fmt: cicd `03-runner/tests/stage.tftest.hcl` 들여쓰기(`b396fb3`에서 생김), `legacy/README.md`에 재사용 금지 경고 (legacy fmt는 고치지 않음, CI 검사 대상 아님). module repo는 통과
+  - **결정 대기 (QA 범위 밖 발견)**
+    - provider 잠금 파일(`.terraform.lock.hcl`)을 `.gitignore`로 커밋하지 않음 → CI가 도구 버킷 mirror에서 받는 provider 해시 확인 없음 (3번과 같은 종류). 단계마다 잠금 파일 커밋으로 바꿀지
+    - **공개 repo** `legacy/terraform.auto.tfvars`에 실제 값으로 보이는 계정 ID(`root_account`), TGW·Resolver 규칙 ID, IP 대역, Keycloak 항목이 커밋돼 있음 → 현재 파일에서 지울지, git 이력까지 지울지(이력 재작성·강제 push 필요)
 - **2026-12-14 (IRSA 현황 확인, 코드 변경 없음)**
   - OIDC provider는 04-eks가 만들고 계약에 `oidc_provider_arn`·`oidc_provider`를 올림. 06·07은 전달만 하고 쓰는 곳 없음
   - IRSA 역할 경로는 없음: `deployment/eks-pod-roles` 역할은 전부 Pod Identity 전용 (신뢰 `pods.eks.amazonaws.com`)

@@ -32,8 +32,11 @@ s3_get() { # <키> <저장 파일> <sha256 또는 빈 값>
   aws s3api get-object --bucket "$TOOLS_BUCKET" --key "$1" "$2" >/dev/null || die "도구 버킷에 없음: s3://$TOOLS_BUCKET/$1 (ci/prepare_tools.sh upload 확인)"
   if [ -n "$3" ]; then
     echo "$3  $2" | sha256sum -c --quiet - || die "sha256 불일치: $1 (ci/versions.env 확인)"
+  elif [ "${ALLOW_UNVERIFIED_TOOLS:-}" = true ]; then
+    # 처음 준비할 때만 (upload 출력 값을 versions.env에 넣기 전). 넣은 뒤에는 CI 변수를 지울 것
+    echo "[경고] $1 sha256 확인 안 함 (ALLOW_UNVERIFIED_TOOLS=true)"
   else
-    echo "[경고] $1 sha256 확인 안 함 (ci/versions.env 비어 있음)"
+    die "$1 sha256이 ci/versions.env에 없습니다. 확인 없이 실행하지 않습니다 (처음 준비할 때만 CI 변수 ALLOW_UNVERIFIED_TOOLS=true)"
   fi
 }
 
@@ -109,11 +112,28 @@ changed_stages() {
   } | sort -u | while read -r s; do if [ -f "$s/versions.tf" ]; then echo "$s"; fi; done
 }
 
+# MR: 사이트 설정(policy.json·site.env)이 바뀐 사이트 → 그 사이트의 모든 단계
+#   정책 값(policy.json)은 plan 검사에, site.env는 backend·실행 역할에 쓰이므로 단계 코드가 그대로여도 다시 plan·검사
+#   config/example/policy.json이 바뀌면 자기 policy.json이 없는 사이트(이 파일을 대신 씀) 모두
+changed_sites() {
+  local files site; files=$(changed_files)
+  for site in $(sites); do
+    if echo "$files" | grep -qxE "config/$site/(policy\.json|site\.env)" ||
+      { [ ! -f "config/$site/policy.json" ] && echo "$files" | grep -qx "config/example/policy.json"; }; then
+      echo "$site"
+    fi
+  done
+}
+
 # plan 대상: "사이트 단계" 줄
 targets() {
   if [ "${CI_PIPELINE_SOURCE:-}" = merge_request_event ]; then
-    local st; st=$(changed_stages)
-    for site in $(sites); do for s in $st; do if [ -f "config/$site/$s.tfvars" ]; then echo "$site $s"; fi; done; done
+    local st cs ss; st=$(changed_stages); cs=$(changed_sites)
+    for site in $(sites); do
+      ss=$st
+      if echo "$cs" | grep -qx "$site"; then ss=$(all_stages); fi
+      for s in $ss; do if [ -f "config/$site/$s.tfvars" ]; then echo "$site $s"; fi; done
+    done
   else
     [ -n "${SITE:-}" ] || die "SITE를 넣으세요 (config/<사이트>/)"
     [ -f "config/$SITE/site.env" ] || die "config/$SITE/site.env 없음"

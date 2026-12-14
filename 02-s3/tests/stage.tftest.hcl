@@ -58,7 +58,7 @@ run "bucket_security_defaults" {
     condition = (
       module.bucket["files"].settings.name == "hw-iac-dev-an2-s3-files-01" &&
       output.s3_kms_key_arn == "arn:aws:kms:ap-northeast-2:111111111111:key/s3-mock" &&
-      jsonencode(module.bucket["files"].settings.statement_sids) == jsonencode(["DenyWrongKmsKey", "DenyOtherEncryption"]) &&
+      jsonencode(module.bucket["files"].settings.statement_sids) == jsonencode(["DenyWrongKmsKey", "DenyOtherEncryption", "DenyKmsWithoutKeyId"]) &&
       module.bucket["files"].settings.log_prefix == "hw-iac-dev-an2-vpc-simple-01/s3/hw-iac-dev-an2-s3-files-01/" &&
       !contains(keys(module.bucket["files"].settings.tags), "Backup-daily") && !contains(keys(module.bucket["files"].settings.tags), "Use-cloudfront")
     )
@@ -110,8 +110,13 @@ run "policy_json_placeholders" {
     policy_json = "{\"Statement\":[{\"Sid\":\"DenyOutsideVpcEndpoint\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":\"s3:*\",\"Resource\":[\"{bucket_arn}\",\"{bucket_arn}/*\"],\"Condition\":{\"StringNotEquals\":{\"aws:SourceVpce\":\"{vpce_s3}\"},\"ArnNotLike\":{\"aws:PrincipalArn\":{exempt_roles}}}}]}"
   }
   assert {
-    condition     = output.policy_check == 1 && jsonencode(output.settings.statement_sids) == jsonencode(["DenyWrongKmsKey", "DenyOtherEncryption", "DenyOutsideVpcEndpoint"]) && strcontains(local.policy_text, "vpce-s3gw") && strcontains(local.policy_text, "role/role-terraform-iac") && strcontains(local.policy_text, "role/hw-iac-dev-an2-role-backup-01") && output.settings.vpce_only == false
+    condition     = output.policy_check == 1 && jsonencode(output.settings.statement_sids) == jsonencode(["DenyWrongKmsKey", "DenyOtherEncryption", "DenyKmsWithoutKeyId", "DenyOutsideVpcEndpoint"]) && strcontains(local.policy_text, "vpce-s3gw") && strcontains(local.policy_text, "role/role-terraform-iac") && strcontains(local.policy_text, "role/hw-iac-dev-an2-role-backup-01") && output.settings.vpce_only == false
     error_message = "JSON 정책: ${local.policy_text}"
+  }
+  assert {
+    # aws:kms만 주고 키 ID를 뺀 요청 거부 (빼면 aws/s3 관리형 키가 쓰임)
+    condition     = jsonencode(local.baseline_statements[2].Condition) == jsonencode({ Null = { "s3:x-amz-server-side-encryption" = "false", "s3:x-amz-server-side-encryption-aws-kms-key-id" = "true" } }) && local.baseline_statements[2].Effect == "Deny"
+    error_message = "키 ID 없는 aws:kms 거부 문: ${jsonencode(local.baseline_statements[2])}"
   }
 }
 

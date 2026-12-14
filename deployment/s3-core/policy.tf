@@ -73,6 +73,16 @@ locals {
       Resource  = "{bucket_arn}/*"
       Condition = { StringNotEquals = { "s3:x-amz-server-side-encryption" = "aws:kms" }, Null = { "s3:x-amz-server-side-encryption" = "false" } }
     },
+    {
+      # aws:kms만 주고 키 ID를 빼면 S3는 버킷 기본 키가 아니라 AWS 관리형 키(aws/s3)를 씀 → 거부
+      #   암호화 헤더를 아예 안 주는 요청은 허용 (버킷 기본 암호화 = 지정 CMK)
+      Sid       = "DenyKmsWithoutKeyId"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:PutObject"
+      Resource  = "{bucket_arn}/*"
+      Condition = { Null = { "s3:x-amz-server-side-encryption" = "false", "s3:x-amz-server-side-encryption-aws-kms-key-id" = "true" } }
+    },
   ]
 
   # VPC 엔드포인트 전용 (vpce_only = true, 기본 끔): 01-network S3 gateway endpoint로 오지 않은 요청 거부

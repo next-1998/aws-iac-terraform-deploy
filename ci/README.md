@@ -10,7 +10,7 @@
 | **MR** | 바뀐 단계 fmt·validate·mock 테스트 | 바뀐 단계 × `config/<사이트>/<단계>.tfvars`가 있는 사이트 | conftest 정책, Trivy | 없음 |
 | **웹 실행** (Build > Pipelines > Run pipeline) | 고른 단계 | `SITE`·`STAGE` 하나 | conftest 정책, Trivy | `ACTION` = apply·destroy, **기본 브랜치**, 사람이 눌러야 실행 |
 
-- 바뀐 단계: MR에서 바뀐 `NN-*/` 폴더와 `config/*/<단계>.tfvars`. 공용 코드(`deployment/`, `ci/`, `policies/`, `tests/`, `.gitlab-ci.yml`)가 바뀌면 모든 단계를 검사하고, `deployment/`·`tests/`가 바뀌면 repo 전체 조합 테스트(`tests/`)도 돌립니다.
+- 바뀐 단계: MR에서 바뀐 `NN-*/` 폴더와 `config/*/<단계>.tfvars`. 공용 코드(`deployment/`, `ci/`, `policies/`, `tests/`, `.gitlab-ci.yml`)가 바뀌면 모든 단계를 검사하고, `deployment/`·`tests/`가 바뀌면 repo 전체 조합 테스트(`tests/`)도 돌립니다. 사이트 설정 `config/<사이트>/policy.json`·`site.env`가 바뀌면 그 사이트의 모든 단계(`.tfvars`가 있는 것)를 plan·검사하고, `config/example/policy.json`이 바뀌면 자기 `policy.json`이 없는 사이트 모두를 plan·검사합니다.
 - apply는 plan job이 만든 plan 파일을 **그대로** 적용합니다 (apply 때 plan을 다시 만들지 않음). destroy도 `plan -destroy` 파일을 같은 apply 버튼으로 적용합니다.
 - 같은 사이트·단계 apply는 동시에 하나만 (`resource_group`).
 - plan 파일(artifact)은 민감한 값이 있을 수 있어 3일만 보관하고 Developer 이상만 받을 수 있습니다.
@@ -27,7 +27,7 @@ Runner는 폐쇄망이라 인터넷에서 받지 못합니다. 참고 방식대�
 | trivy | `trivy/<버전>/linux-amd64/trivy.tar.gz` |
 
 - provider는 filesystem mirror로만 설치합니다 (registry 접속 안 함).
-- 버전과 sha256은 [versions.env](versions.env). job이 받은 파일의 sha256을 확인합니다 (비어 있으면 경고만).
+- 버전과 sha256은 [versions.env](versions.env) (기본값 = 공식 배포처 값). job이 받은 파일의 sha256을 확인하고, 다르거나 **비어 있으면 멈춥니다**. 처음 준비할 때만 CI 변수 `ALLOW_UNVERIFIED_TOOLS=true`로 확인을 건너뜀 (값을 넣은 뒤 변수 삭제).
 
 준비 (구축 담당자):
 
