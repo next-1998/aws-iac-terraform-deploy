@@ -44,6 +44,23 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-14 5차 (인수인계: 고칠 것 1~4 실계정 재확인은 다른 환경에서, 사용자 요청)** — 수정 커밋 `eda2ee4` (push함)
+  - 시작: 세 repo `git pull` (브랜치 `tf1.17-aws6_mgkim`). test-iac 서버를 켜고(꺼져 있으면 사용자에게 요청) 서버 `~/iac/` 두 repo도 pull. **서버에서는 push 안 함**
+  - 예상 약 2시간~2시간 30분: 00 → 01 → 02-shared → 04 → 05 apply 40~50분 (02-s3는 이번 확인과 무관해 생략), 06 한 번에 15분, 확인 20~30분, 전체 destroy 30~40분
+  - 준비 (지난 검증과 같음, 06 README 0장·12장)
+    - 06·07은 test-iac에서 실행, EKS 비공개 endpoint는 `~/tunnel.sh up` (SSM 포트 포워딩 eksadm 경유, 로컬 443 + `/etc/hosts` `# iac-tunnel` 줄), 끝나면 `~/tunnel.sh down`. kubectl은 `~/k.sh`
+    - `01-network/test.tfvars`에 autoscaling·sqs endpoint가 들어 있는지 확인 (원본 `test.tfvars.pre-0614`)
+    - **mgmt 노드 desired 3으로 미리** (06 전부 켜면 t3.medium 2대 CPU 부족 — 고칠 것 5)
+    - 06 tfvars: `test-p3.tfvars`(Istio·Kyverno·KEDA, aws_scalers 없음) → 확인 ②에서 `test-p5.tfvars`(keda aws_scalers ["sqs"]). 07은 `test-p4.tfvars`
+    - Istio·KEDA 차트·이미지가 ECR `iactest/`에 있어야 함 (지난번 destroy 때 26개 삭제함 → 다시 반입, 06 README 4·9장. Istio 차트는 GitHub 릴리스 묶음에서 `helm package`)
+  - 확인 목록
+    1. 06 apply 직후 다시 plan → **변경 0** (helm 릴리스 업그레이드 없음, `helm history` revision 그대로)
+    2. LBC 업그레이드 뒤에도 webhook 인증서 유지 (`keepTLSSecret`), 06 apply 실패 시 릴리스가 남지 않음 (`atomic`)
+    3. p3 → p5로 KEDA aws_scalers 켜기 → keda-operator Pod가 **자동 재시작**, SQS ScaledObject 확장 (`~/keda.sh`, 지난번 2→4)
+    4. 07: root로 도는 이미지가 거부되는지(컨테이너 `runAsNonRoot`), 정상 앱(`app/demo/web:1.29`, 8080) 200
+  - 결과는 06 README 12장 "발견한 문제"·07 README 5장·이 파일에 기록 → 전체 destroy (`~/destroy-0614.sh`, 07부터 역순), ECR `iactest/` 정리, 남은 리소스 확인 (`~/left.sh`), test-iac 중지
+  - 삭제 금지: IAM 정책 `NdsManagingPolicy`·`NdsOperatingPolicy`·`sts`, test-iac 인스턴스·EIP·기본 VPC·역할 `role-terraform-iac`
+  - 그 다음: 고칠 것 5·6 → GitLab에서 06 실행 준비·검증 → ⑤ External Secrets, Prometheus·Grafana
 - **2026-12-14 4차 (06·07 실계정 검증 완료 · 전체 destroy 완료, 코드 수정 전)** — 결과 06 README 12장, 07 README 5장 끝
   - 테스트 계정(폐쇄망) 00 → 01 → 02-shared → 02-s3 → 04 → 05 → 06 ①(기반+CA) → ②(Karpenter) → ③(Istio·Kyverno·KEDA) → KEDA sqs → 07 앱 → 전체 destroy. **모두 동작 확인** (CA 확장, Karpenter 추가·consolidation, ALB·NLB 생성·삭제, sidecar·Ingress 200, Kyverno 정책 Ready, KEDA SQS 2→4)
   - **QA 1번 실계정 통과**: 키 ID 없는 `aws:kms`·`aws/s3`·AES256 거부, 헤더 없음·지정 CMK 허용 (AWS 서비스 업로드는 미확인)
