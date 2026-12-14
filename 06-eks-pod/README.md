@@ -68,11 +68,11 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 
 - taint는 자동으로 붙이지 않습니다. 관리·서비스 Pod 모두 `nodeSelector`로 자기 자리를 지정하므로 분리가 됩니다. (mgmt 노드에 taint를 걸면 EKS addon마다 toleration을 넣어야 해서 범위가 커짐 → 필요 시 별도 결정)
 
-## 3. 이 단계가 만드는 것 (사용자 결정 2026-12-04: **모두 제공, 전부 선택형**)
+## 3. 이 단계가 만드는 것 (사용자 결정 2026-12-04: **모두 제공, 전부 선택형** → 2026-12-14: **LB Controller만 필수**)
 
 **설치 주체와 실행 위치를 나눕니다.** 플랫폼 구성요소는 모두 06-eks-pod가 설치하지만, **서비스 트래픽이 Pod를 지나가는 것(데이터 플레인)은 svc 노드**에 둡니다. 관리 노드가 따로 없으면 모두 같은 노드입니다.
 
-구성요소마다 tfvars 스위치가 있고 **기본은 모두 꺼짐**입니다. 사이트가 필요한 것만 켭니다.
+구성요소마다 tfvars 스위치가 있고 **기본은 모두 꺼짐**입니다. 사이트가 필요한 것만 켭니다. 예외: **LB Controller는 필수** (06을 켜면 항상 설치, 다른 Helm 릴리스는 `depends_on`으로 그 다음에 설치 — LB Controller webhook이 모든 Service 생성에 걸리기 때문, 12장 문제 6).
 
 | 묶음 | 구성요소 | 하는 일 | 실행 위치 (분리 시) | AWS 권한 (Pod Identity) |
 |---|---|---|---|---|
@@ -161,7 +161,7 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 |---|---|---|
 | `storage_classes.gp3` | StorageClass `gp3` (기본 표시, ebs 키 암호화, `WaitForFirstConsumer`, 볼륨 확장 허용) | 05-eks-node `aws-ebs-csi-driver`, 00-bootstrap ebs 키 |
 | `storage_classes.efs` | StorageClass `efs` (액세스 포인트 동적 프로비저닝) | 05-eks-node `aws-efs-csi-driver`, 02-efs 파일 시스템 (여러 개면 `file_system`) |
-| `lb_controller` | Pod Identity 역할 `<np>-role-podlbc-01`(공식 정책 v3.7.1) + 연결, Helm `aws-load-balancer-controller`(kube-system, 2개, mgmt 배치), IngressClass `alb`(기본 표시) | `image_registry`, 이미지·차트 반입 |
+| `lb_controller` (**필수**, 06을 켜면 항상. 2026-12-14 사용자 결정) | Pod Identity 역할 `<np>-role-podlbc-01`(공식 정책 v3.7.1) + 연결, Helm `aws-load-balancer-controller`(kube-system, 2개, mgmt 배치), IngressClass `alb`(기본 표시) | `image_registry`, 이미지·차트 반입 |
 | `node_autoscaler = "cluster-autoscaler"` + `cluster_autoscaler` | Pod Identity 역할 `<np>-role-podca-01`(이 클러스터 ASG만 크기 조정) + 연결, Helm `cluster-autoscaler` 9.61.0 (이미지 v1.37.0, mgmt 배치, least-waste, 비슷한 노드그룹 균형) | `image_registry`, 이미지·차트 반입, 폐쇄망 endpoint `autoscaling`, 이미지 minor = 클러스터 minor |
 | `node_autoscaler = "karpenter"` + `karpenter` | 아래 "Karpenter" | `image_registry`, 이미지·차트 반입, 폐쇄망 endpoint `sqs`·`ssm`, 04-eks 칸 서브넷, AMI, 00-bootstrap ebs 키, 관리 노드(mgmt) 분리 |
 | `priority_classes` | `iac-platform`(1000000, 06 구성요소가 씀), `iac-service-high`(100000) | - |
@@ -248,13 +248,12 @@ helm push aws-load-balancer-controller-3.7.1.tgz oci://$R/charts
 | - | IngressClass `istio` | - | 컨트롤러 `istio.io/ingress-controller` |
 | - | `istio-mesh` (repo 안 차트) | - | `strict_mtls`일 때 PeerAuthentication `default` STRICT (istio-system = 메시 전체) |
 
-- 설치 순서는 앞 릴리스의 namespace 값을 넘겨 받아 정함 (depends_on 없음). gateway Service 주석에 LB Controller 릴리스 이름을 참조 → 지울 때 gateway(NLB)가 LB Controller보다 먼저 지워짐
+- 설치 순서: LB Controller → base (`depends_on`) → cni → istiod → gateway (앞 릴리스의 namespace 값 참조). 지울 때는 반대라 gateway(NLB)가 LB Controller보다 먼저 지워짐
 - 계약 `platform`: `ingress_class = "istio"` (gateway가 있으면), `istio = { version, inject_label, strict_mtls, gateway { service, namespace, scheme, nlb } }`
-- `istio.gateway.enabled = false`면 메시만 (gateway·NLB·IngressClass 없음, LB Controller 필요 없음, 계약 ingress_class는 alb 그대로)
+- `istio.gateway.enabled = false`면 메시만 (gateway·NLB·IngressClass 없음, 계약 ingress_class는 alb 그대로)
 
 ### 막는 경우 (plan 에러)
 
-- gateway를 켰는데 `lb_controller`가 꺼져 있음
 - 폐쇄망(01-network `enable_public = false`)에서 `gateway.scheme = "internet-facing"`
 - `pod_security.namespaces`에 `istio-system` (istio-cni가 노드 권한으로 실행)
 - NLB 이름 32자 초과, 이미지·차트가 레지스트리에 없음 (8장과 같음)
@@ -428,7 +427,7 @@ helm repo add kedacore https://kedacore.github.io/charts && helm pull kedacore/k
 
 **새로 발견한 문제 (수정함, mock 테스트 33개 통과, 실계정 새로 설치로 확인)** — 지난번은 06을 단계별(①→②→③)로 깔아 드러나지 않았음. 한 번에 설치하면:
 
-6. **LB Controller와 동시에 설치되는 릴리스 실패**: LBC webhook `mservice.elbv2.k8s.aws`(failurePolicy Fail)가 모든 Service 생성에 걸림 → LBC Pod가 준비되기 전 Karpenter·KEDA Service 생성이 "no endpoints available for service aws-load-balancer-webhook-service"로 실패. Karpenter가 없으니 svc 노드가 없어 Istio gateway도 시간 초과. **수정**: `deployment/eks-platform/main.tf` `local.after_lbc`(LBC 릴리스 이름)를 CA·Karpenter·istiod·Kyverno(admission)·KEDA Pod 주석 `iac/lb-controller`에 넣음 → LBC 다음 설치 (depends_on 없음, 값이 바뀌지 않아 재배포 없음)
+6. **LB Controller와 동시에 설치되는 릴리스 실패**: LBC webhook `mservice.elbv2.k8s.aws`(failurePolicy Fail)가 모든 Service 생성에 걸림 → LBC Pod가 준비되기 전 Karpenter·KEDA Service 생성이 "no endpoints available for service aws-load-balancer-webhook-service"로 실패. Karpenter가 없으니 svc 노드가 없어 Istio gateway도 시간 초과. **수정**: 처음엔 LBC 릴리스 이름을 각 Pod 주석에 넣는 값 참조로 고쳐 실계정 새로 설치로 확인. 이후 **사용자 결정으로 LB Controller를 필수**로 바꾸고 순서를 `depends_on = [helm_release.lbc]`(CA·Karpenter·istio-base·Kyverno·KEDA)로 바꿈 (Helm 릴리스끼리라 plan 부작용 없음, mock 테스트 33개 통과, 실계정 재확인 전)
 7. **Kyverno 설치 전 훅이 노드를 못 찾음**: `kyverno-check-legacy-policies` Job(차트 3.10 `upgrade.legacyPolicyCheck`)은 컨트롤러 배치 값을 쓰지 않고 `global.nodeSelector·tolerations`를 씀 → 모든 노드에 taint가 있으면(mgmt taint + 사이트 taint, Karpenter 노드 없음) Pending → 120초 뒤 실패. 되돌리기의 삭제 전 훅(scale-to-zero)도 서비스 계정이 없어 실패 → 릴리스가 남음. **수정**: Kyverno `global.nodeSelector·tolerations` = mgmt 배치 (훅 Job 모두)
 
 새로 설치 결과: 44개 한 번에 apply 성공 (LBC 28초 → istiod·Karpenter·KEDA·gateway·Kyverno 순), 다시 plan 변경 0.

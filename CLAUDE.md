@@ -44,6 +44,18 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-14 7차 (LB Controller 필수화, mock 테스트만, 실계정 재확인 전)**
+  - **사용자 결정**: LB Controller는 선택이 아니라 **필수**. 순서는 **depends_on**으로 (Helm 릴리스끼리라 plan 부작용 없음. module·data source에 거는 depends_on은 계속 피함)
+  - 06 `lb_controller.enabled` 없앰 (`lbc_on = true`), "gateway인데 lb_controller 꺼짐" 에러 제거. eks-platform `lb_controller` nullable = false, `helm_release.lbc`·`module.lbc_pod_identity` count 제거 + `moved` 블록, CA·Karpenter·istio-base·Kyverno·KEDA에 `depends_on = [helm_release.lbc]` (6차의 `after_lbc` 주석·gateway Service 주석 `iac/lb-controller` 제거)
+  - 테스트: 파일 기본값으로 image_registry·network_base·LB Controller 이미지·차트 반입 (모든 run), 06 33개(connects_with_contract에 "06을 켜면 LB Controller 항상" assert), 07 16·04 17·05 24 통과, fmt·nested_checks 통과
+  - 문서: 06 README 3장(LB Controller만 필수)·표·9장 순서·12장 문제 6, tfvars 예시, 07 IngressClass 없음 메시지
+  - 실계정 확인 필요: 06 한 번에 설치 → 다시 plan 변경 0 → destroy (기존 배포는 moved로 state 이동만, 변경 없는지)
+  - 다음: Argo CD 결정 대기 (아래), 고칠 것 3·5, GitLab 06 실행
+  - **Argo CD 검토 (2026-12-15, 사용자 결정 대기, 구현 안 함)** — 정할 것 3가지, Claude 추천:
+    - ① 배포 방식: pull(GitOps, Argo CD가 GitLab·ECR에서 가져감) 추천. push(Runner가 helm·kubectl)는 Runner→EKS 비공개 endpoint 경로(TGW·Resolver DNS·cluster SG 443) 필요. 06 자체는 IAM을 만들므로 계속 Runner/작업자 PC에서 Terraform
+    - ② 설치 형태: **A. 06 선택형 Helm**(기본 꺼짐, mgmt 노드, `quay/` 이미지, `depends_on = [helm_release.lbc]`, hook은 mgmt) 추천. B. AWS 관리형 Capability는 Identity Center 필수·시간당 과금·VPC 직접 접근 없음(사설 GitLab은 VPC 안 CodeConnections host 우회 필요, 사설 GitLab 지원·서울 리전 미확인) → Identity Center 쓰는 사이트용으로 나중에. C. DevOps 계정 중앙 Argo(hub-spoke)는 Control Tower 단계
+    - ③ 경계: Terraform(06) = 플랫폼 + Argo CD 설치 + 시작용 프로젝트·루트 Application 1개, Argo CD = 앱·ScaledObject·앱 Ingress. "한 앱은 한쪽만 관리"(07 원칙) 유지. 같이 정할 것: UI 노출(내부 ALB/Istio), 로그인(GitLab OIDC 또는 고객 SSO, admin은 비상용), HA 여부(mgmt 용량, 고칠 것 3과 연결)
+    - 근거: AWS 문서 argocd-considerations / argocd-private-access / argocd-comparison, AWS 블로그 "Accessing private Git repositories from Amazon EKS Capability for Argo CD"
 - **2026-12-14 6차 (5차 인수인계 수행: 고칠 것 1~4 실계정 재확인 완료, 새 문제 2건 수정, 전체 destroy)** — 06 README 12장 "재확인", 07 README 5장
   - 배포: 00 → 01 → 02-shared → 04 → 05 (mgmt t3.large **3**, 서버 05 test.tfvars는 destroy 뒤 원래대로) → 06 p3 → p5 → 07 → 06 지우고 새로 설치 → 전체 destroy. 02-s3 생략. 서버 스크립트 `~/deploy-1214.sh`, `~/import-1214.sh`(Istio 차트는 GitHub 묶음 + `helm package`, root 확인용 `app/demo/root:1.29`), `~/fresh-1214.sh`, `~/destroy-1214.sh`. `~/tunnel.sh`는 endpoint를 클러스터에서 읽게 고침(옛것 `tunnel.sh.0614`), 07 `test-p6.tfvars`(root 앱) 추가 (모두 커밋 안 함)
   - **재확인 결과**: ① apply 후 plan 변경 0 (새로 설치 후에도) ② LBC 업그레이드 뒤 인증서·caBundle 유지 ③ KEDA sqs 나중에 켜면 operator 자동 재시작, SQS 2→4 ④ 07 root 이미지 거부, 정상 앱 200 → **모두 통과**. `atomic`은 되돌리기 자체가 실패하면 릴리스가 남음(Kyverno) → `helm uninstall --no-hooks`

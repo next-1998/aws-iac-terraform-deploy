@@ -7,7 +7,7 @@
 locals {
   gp3_on = var.storage_classes.gp3.enabled
   efs_on = var.storage_classes.efs.enabled
-  lbc_on = var.lb_controller.enabled
+  lbc_on = true # LB Controller는 필수 (06을 켜면 항상, 다른 릴리스는 그 다음에 설치)
   pc_on  = var.priority_classes.enabled
   ps_on  = var.pod_security.enabled
   ca_on  = var.node_autoscaler == "cluster-autoscaler"
@@ -171,7 +171,6 @@ locals {
     local.efs_on && !contains(local.addons, "aws-efs-csi-driver") ? "storage_classes.efs: 05-eks-node에 aws-efs-csi-driver addon이 없습니다." : "",
     local.efs_on && local.efs_id == null ? "storage_classes.efs: 02-efs 파일 시스템을 찾지 못했습니다 (file_system = 02-efs 키${length(local.efs_all) > 1 ? ", 여러 개라 꼭 지정: ${join(", ", sort(keys(local.efs_all)))}" : ""})." : "",
     local.any_on && try(local.network_base.vpc_id, null) == null ? "01-network base 계약에 vpc_id가 없습니다." : "",
-    local.igw_on && !local.lbc_on ? "istio.gateway: 앞단 NLB를 LB Controller가 만듭니다 → lb_controller를 켜세요 (gateway 없이 메시만 쓰려면 istio.gateway.enabled = false)." : "",
     local.igw_on && local.closed_net && var.istio.gateway.scheme == "internet-facing" ? "폐쇄망 사이트는 istio.gateway.scheme = \"internet-facing\"을 쓸 수 없습니다." : "",
     local.igw_on && length(local.istio_nlb_name) > 32 ? "Istio NLB 이름(${local.istio_nlb_name})이 32자를 넘습니다." : "",
     local.is_on && local.ps_on && contains(var.pod_security.namespaces, "istio-system") ? "pod_security.namespaces에 istio-system은 넣지 않습니다 (istio-cni가 노드 권한으로 실행)." : "",

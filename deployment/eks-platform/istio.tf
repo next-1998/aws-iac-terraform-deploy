@@ -1,9 +1,9 @@
 ############################################################
 # Istio (06-eks-pod istio, sidecar + istio-cni). 사이트 L7 입구를 Istio로 고를 때 (README 3장 "Istio")
 #   설치 순서: base (CRD, istio-system 생성) → cni (DaemonSet, 모든 노드) → istiod (mgmt) → gateway (svc, 앞단 NLB)
-#     순서는 앞 릴리스의 namespace 값을 넘겨 받는 것으로 정함 (depends_on 없음)
+#     순서: LB Controller → base (depends_on) → 이후는 앞 릴리스의 namespace 값을 넘겨 받음
 #   istio-cni: 앱 Pod에 NET_ADMIN이 없어도 트래픽을 sidecar로 돌림 → 07 namespace Pod Security baseline 통과
-#   gateway 앞단 NLB: AWS Load Balancer Controller가 만듦 (대상 = Pod IP). 지울 때 NLB가 남지 않게 LB Controller보다 먼저 지워짐
+#   gateway 앞단 NLB: AWS Load Balancer Controller가 만듦 (대상 = Pod IP). 지울 때는 순서가 반대라 NLB가 LB Controller보다 먼저 지워짐
 #   Kubernetes Ingress(ingressClassName istio)도 gateway가 받음 → 07-eks-app Ingress가 그대로 씀
 #   메시 전체 mTLS STRICT: 이 폴더 charts/istio-mesh (PeerAuthentication. CRD가 plan 때 없으므로 kubernetes_manifest를 쓰지 않음)
 ############################################################
@@ -29,8 +29,6 @@ locals {
     "service.beta.kubernetes.io/aws-load-balancer-healthcheck-protocol" = "http"
     "service.beta.kubernetes.io/aws-load-balancer-healthcheck-port"     = "15021"
     "service.beta.kubernetes.io/aws-load-balancer-healthcheck-path"     = "/healthz/ready"
-    # NLB를 만들고 지우는 LB Controller (값 참조로 순서: 만들 때는 LB Controller 다음, 지울 때는 먼저)
-    "iac/lb-controller" = try(helm_release.lbc[0].name, "")
     }, length(var.common_tags) == 0 ? {} : {
     "service.beta.kubernetes.io/aws-load-balancer-additional-resource-tags" = join(",", [for k, v in var.common_tags : "${k}=${v}"])
   }) : {}
@@ -54,6 +52,8 @@ resource "helm_release" "istio_base" {
   values = [yamlencode({
     defaultRevision = "default"
   })]
+
+  depends_on = [helm_release.lbc] # LB Controller 다음 (main.tf LB Controller 설명). cni·istiod·gateway는 이것 다음
 }
 
 # istio-cni: 노드마다 (taint 무시: 모든 노드의 Pod에 필요)
@@ -93,8 +93,7 @@ resource "helm_release" "istiod" {
       istioNamespace = helm_release.istio_cni[0].namespace
     })
     replicaCount     = var.istio.istiod_replicas
-    autoscaleEnabled = false           # 개수 고정 (replicaCount)
-    podAnnotations   = local.after_lbc # LB Controller 다음 (istiod Service 생성이 LB Controller webhook을 거침)
+    autoscaleEnabled = false # 개수 고정 (replicaCount)
     nodeSelector     = var.placement.node_selector
     tolerations      = var.placement.tolerations
     cni              = { enabled = true } # 앱 Pod에 istio-init(NET_ADMIN) 대신 istio-cni

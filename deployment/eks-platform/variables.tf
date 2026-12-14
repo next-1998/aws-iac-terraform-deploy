@@ -81,7 +81,7 @@ variable "pod_security" {
 
 variable "lb_controller" {
   description = <<-EOT
-    AWS Load Balancer Controller. null이면 안 만듦
+    AWS Load Balancer Controller (필수, null 불가). 다른 Helm 릴리스는 이것 다음에 설치
       chart        : { repository (oci://… 또는 null), name (repository가 있을 때) 또는 로컬 .tgz 경로, version }
       image        : 이미지 저장소 (태그 제외)
       image_tag    : 이미지 태그
@@ -99,7 +99,7 @@ variable "lb_controller" {
     ingress_class         = string
     default_ingress_class = bool
   })
-  default = null
+  nullable = false
 }
 
 variable "cluster_autoscaler" {
@@ -193,7 +193,7 @@ variable "istio" {
       strict_mtls     : 메시 전체 PeerAuthentication STRICT
       inject_apps     : 07-eks-app namespace에 sidecar 주입 라벨을 붙이게 할지 (계약 istio.inject_label)
       gateway         : null이면 gateway 없음. { scheme (internal | internet-facing), replicas, max_replicas, autoscaling (HPA), placement (svc) }
-                        앞단 NLB는 lb_controller가 만듦 → lb_controller 필요
+                        앞단 NLB는 lb_controller(필수)가 만듦
   EOT
   type = object({
     charts = map(object({

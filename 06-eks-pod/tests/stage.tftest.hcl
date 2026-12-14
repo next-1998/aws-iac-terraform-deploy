@@ -28,6 +28,32 @@ override_data {
   values = { insecure_value = "{\"cluster_name\":\"hw-iac-dev-an2-eks-main-01\",\"name\":\"hw-iac-dev-an2-eks-main-01\",\"arn\":\"arn:aws:eks:ap-northeast-2:111111111111:cluster/hw-iac-dev-an2-eks-main-01\",\"version\":\"1.37\",\"endpoint\":\"https://MOCK.gr7.ap-northeast-2.eks.amazonaws.com\",\"certificate_authority\":\"Q0E=\",\"oidc_provider_arn\":\"arn:aws:iam::111111111111:oidc-provider/oidc.eks.ap-northeast-2.amazonaws.com/id/MOCK\",\"oidc_provider\":\"oidc.eks.ap-northeast-2.amazonaws.com/id/MOCK\"}" }
 }
 
+# LB Controller는 필수 (06을 켜면 항상) → 모든 run의 기본: 같은 계정 ECR, VPC 계약, LB Controller 이미지·차트 반입됨
+#   레지스트리 없음을 보는 run은 image_registry = null, 저장소 목록을 바꾸는 run은 LB Controller 저장소를 같이 넣음
+variables {
+  image_registry = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
+}
+
+override_data {
+  target = data.aws_ssm_parameter.network_base[0]
+  values = { insecure_value = "{\"vpc_id\":\"vpc-0123\",\"name_prefix\":\"hw-iac-dev-an2\"}" }
+}
+
+override_data {
+  target = module.image_check[0].data.aws_ecr_repositories.this[0]
+  values = { names = ["hw-iac/ecr-public/eks/aws-load-balancer-controller", "hw-iac/charts/aws-load-balancer-controller"] }
+}
+
+override_data {
+  target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ecr-public/eks/aws-load-balancer-controller"]
+  values = { image_ids = [{ image_tag = "v3.7.1", image_digest = "sha256:a" }] }
+}
+
+override_data {
+  target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/aws-load-balancer-controller"]
+  values = { image_ids = [{ image_tag = "3.7.1", image_digest = "sha256:b" }] }
+}
+
 # 관리 노드가 따로 있는 클러스터 (mgmt + svc 노드그룹)
 override_data {
   target = data.aws_ssm_parameter.nodes[0]
@@ -77,6 +103,11 @@ run "connects_with_contract" {
   assert {
     condition     = length(output.placement.svc.node_selector) == 1 && output.placement.svc.node_selector["iac/role"] == "svc" && length(output.placement.svc.tolerations) == 0
     error_message = "관리 노드가 따로 있으면 서비스용 Pod는 nodeSelector iac/role = svc만 있어야 합니다."
+  }
+  assert {
+    # LB Controller는 필수: 다른 구성요소를 하나도 켜지 않아도 설치 (2026-12-14 사용자 결정)
+    condition     = length(module.platform) == 1 && module.platform[0].platform.ingress_class == "alb" && module.platform[0].platform.lb_controller.image_tag == "v3.7.1"
+    error_message = "06을 켜면 LB Controller가 항상 있어야 합니다: ${jsonencode(local.platform_errors)}"
   }
 }
 
@@ -151,7 +182,6 @@ run "base_components_all_on" {
     eks_pod_enabled  = true
     image_registry   = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
     storage_classes  = { gp3 = { enabled = true }, efs = { enabled = true } }
-    lb_controller    = { enabled = true }
     priority_classes = { enabled = true }
     pod_security     = { enabled = true, namespaces = ["app-a"] }
   }
@@ -227,7 +257,6 @@ run "missing_image_blocks" {
   variables {
     eks_pod_enabled = true
     image_registry  = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
-    lb_controller   = { enabled = true }
   }
 
   override_data {
@@ -255,7 +284,7 @@ run "no_registry_blocks" {
 
   variables {
     eks_pod_enabled = true
-    lb_controller   = { enabled = true }
+    image_registry  = null # 파일 기본값을 지움
   }
 
   override_data {
@@ -319,7 +348,6 @@ run "other_registry_local_chart_missing" {
     eks_pod_enabled = true
     image_registry  = "harbor.example.internal/iac"
     chart_source    = "local"
-    lb_controller   = { enabled = true }
   }
 
   override_data {
@@ -367,7 +395,7 @@ run "cluster_autoscaler_on" {
   }
   override_data {
     target = module.image_check[0].data.aws_ecr_repositories.this[0]
-    values = { names = ["hw-iac/k8s/autoscaling/cluster-autoscaler", "hw-iac/charts/cluster-autoscaler"] }
+    values = { names = ["hw-iac/ecr-public/eks/aws-load-balancer-controller", "hw-iac/charts/aws-load-balancer-controller", "hw-iac/k8s/autoscaling/cluster-autoscaler", "hw-iac/charts/cluster-autoscaler"] }
   }
   override_data {
     target = module.image_check[0].data.aws_ecr_images.this["hw-iac/k8s/autoscaling/cluster-autoscaler"]
@@ -387,7 +415,7 @@ run "cluster_autoscaler_on" {
     error_message = "Cluster Autoscaler 값: ${jsonencode(module.platform[0].settings.ca_values)}"
   }
   assert {
-    condition     = module.platform[0].settings.ca_chart.repository == "oci://111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/charts" && module.platform[0].settings.ca_chart.version == "9.61.0" && module.platform[0].settings.lbc_values == null
+    condition     = module.platform[0].settings.ca_chart.repository == "oci://111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/charts" && module.platform[0].settings.ca_chart.version == "9.61.0" && module.platform[0].settings.lbc_values.image.tag == "v3.7.1"
     error_message = "차트: ${jsonencode(module.platform[0].settings.ca_chart)}"
   }
 }
@@ -475,7 +503,7 @@ run "karpenter_on" {
   }
   override_data {
     target = module.image_check[0].data.aws_ecr_repositories.this[0]
-    values = { names = ["hw-iac/ecr-public/karpenter/controller", "hw-iac/charts/karpenter"] }
+    values = { names = ["hw-iac/ecr-public/eks/aws-load-balancer-controller", "hw-iac/charts/aws-load-balancer-controller", "hw-iac/ecr-public/karpenter/controller", "hw-iac/charts/karpenter"] }
   }
   override_data {
     target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ecr-public/karpenter/controller"]
@@ -664,7 +692,6 @@ run "istio_on" {
   variables {
     eks_pod_enabled = true
     image_registry  = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"
-    lb_controller   = { enabled = true }
     istio           = { enabled = true, strict_mtls = true }
     common_tags     = { Owner = "iac" }
   }
@@ -735,10 +762,6 @@ run "istio_on" {
     error_message = "istiod 값 (hub, cni, mgmt 배치): ${jsonencode(module.platform[0].settings.istio_values.istiod)}"
   }
   assert {
-    condition     = module.platform[0].settings.istio_values.istiod.podAnnotations["iac/lb-controller"] == "aws-load-balancer-controller"
-    error_message = "LB Controller를 켜면 istiod는 그 다음에 설치 (Service 생성이 LB Controller webhook을 거침): ${jsonencode(module.platform[0].settings.istio_values.istiod)}"
-  }
-  assert {
     condition     = module.platform[0].settings.istio_values.istiod.meshConfig.ingressClass == "istio" && module.platform[0].settings.istio_values.istiod.meshConfig.ingressSelector == "ingressgateway" && module.platform[0].settings.istio_values.istiod.meshConfig.ingressService == "istio-ingressgateway"
     error_message = "Kubernetes Ingress를 gateway가 받아야 합니다: ${jsonencode(module.platform[0].settings.istio_values.istiod.meshConfig)}"
   }
@@ -760,8 +783,8 @@ run "istio_on" {
   }
 }
 
-run "istio_gateway_needs_lb_controller_and_internal" {
-  # gateway 앞단 NLB는 LB Controller가 만듦, 폐쇄망은 internet-facing 불가, istio-system에 Pod Security 금지
+run "istio_gateway_internal_only_in_closed_net" {
+  # 폐쇄망은 internet-facing 불가, istio-system에 Pod Security 금지 (LB Controller는 필수라 따로 요구하지 않음)
   command = plan
 
   variables {
@@ -778,14 +801,14 @@ run "istio_gateway_needs_lb_controller_and_internal" {
   }
 
   assert {
-    condition     = length([for e in local.platform_errors : e if strcontains(e, "lb_controller를 켜세요")]) == 1 && length([for e in local.platform_errors : e if strcontains(e, "internet-facing")]) == 1 && length([for e in local.platform_errors : e if strcontains(e, "istio-system")]) == 1 && length(module.platform) == 0
+    condition     = length([for e in local.platform_errors : e if strcontains(e, "lb_controller")]) == 0 && length([for e in local.platform_errors : e if strcontains(e, "internet-facing")]) == 1 && length([for e in local.platform_errors : e if strcontains(e, "istio-system")]) == 1 && length(module.platform) == 0
     error_message = "막아야 합니다: ${jsonencode(local.platform_errors)}"
   }
   expect_failures = [output.platform, check.images_not_verified]
 }
 
 run "istio_mesh_only_without_gateway" {
-  # gateway 없이 메시만: LB Controller 없어도 됨, IngressClass는 그대로(없음), HPA 없음
+  # gateway 없이 메시만: 차트 gateway를 요구하지 않음
   command = plan
 
   variables {
@@ -801,8 +824,8 @@ run "istio_mesh_only_without_gateway" {
   }
 
   assert {
-    condition     = jsonencode(local.platform_errors) == jsonencode(["차트 파일이 없습니다: ${path.module}/charts/base-1.32.1.tgz, ${path.module}/charts/cni-1.32.1.tgz, ${path.module}/charts/istiod-1.32.1.tgz (chart_source = \"local\")."])
-    error_message = "gateway가 꺼져 있으면 차트 gateway와 lb_controller 요구가 없어야 합니다: ${jsonencode(local.platform_errors)}"
+    condition     = length(local.platform_errors) == 1 && strcontains(local.platform_errors[0], "istiod-1.32.1.tgz") && !strcontains(local.platform_errors[0], "gateway-1.32.1.tgz")
+    error_message = "gateway가 꺼져 있으면 차트 gateway를 요구하지 않아야 합니다: ${jsonencode(local.platform_errors)}"
   }
   expect_failures = [output.platform, check.images_not_verified]
 }
@@ -838,7 +861,7 @@ run "kyverno_on" {
   }
 
   assert {
-    condition     = jsonencode(local.platform_errors) == jsonencode(["차트 파일이 없습니다: ${path.module}/charts/kyverno-3.10.0.tgz (chart_source = \"local\")."])
+    condition     = jsonencode(local.platform_errors) == jsonencode(["차트 파일이 없습니다: ${path.module}/charts/kyverno-3.10.0.tgz, ${path.module}/charts/aws-load-balancer-controller-3.7.1.tgz (chart_source = \"local\")."])
     error_message = "차트 파일 말고는 오류가 없어야 합니다: ${jsonencode(local.platform_errors)}"
   }
   assert {
@@ -864,7 +887,7 @@ run "kyverno_values" {
   }
   override_data {
     target = module.image_check[0].data.aws_ecr_repositories.this[0]
-    values = { names = ["hw-iac/ghcr/kyverno/kyverno", "hw-iac/ghcr/kyverno/kyvernopre", "hw-iac/ghcr/kyverno/background-controller", "hw-iac/ghcr/kyverno/cleanup-controller", "hw-iac/ghcr/kyverno/reports-controller", "hw-iac/ghcr/kyverno/kyverno-cli", "hw-iac/ghcr/kyverno/readiness-checker", "hw-iac/charts/kyverno"] }
+    values = { names = ["hw-iac/ecr-public/eks/aws-load-balancer-controller", "hw-iac/charts/aws-load-balancer-controller", "hw-iac/ghcr/kyverno/kyverno", "hw-iac/ghcr/kyverno/kyvernopre", "hw-iac/ghcr/kyverno/background-controller", "hw-iac/ghcr/kyverno/cleanup-controller", "hw-iac/ghcr/kyverno/reports-controller", "hw-iac/ghcr/kyverno/kyverno-cli", "hw-iac/ghcr/kyverno/readiness-checker", "hw-iac/charts/kyverno"] }
   }
   override_data {
     target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kyverno/kyverno"]
@@ -908,8 +931,8 @@ run "kyverno_values" {
     error_message = "Kyverno 값 (이미지 레지스트리, 개수, mgmt 배치): ${jsonencode(module.platform[0].settings.kyverno_values)}"
   }
   assert {
-    condition     = module.platform[0].settings.kyverno_values.global.nodeSelector["iac/role"] == "mgmt" && length(module.platform[0].settings.kyverno_values.global.tolerations) > 0 && length(module.platform[0].settings.kyverno_values.admissionController.podAnnotations) == 0
-    error_message = "훅 Job도 mgmt 배치(global), LB Controller가 없으면 순서 주석 없음: ${jsonencode(module.platform[0].settings.kyverno_values)}"
+    condition     = module.platform[0].settings.kyverno_values.global.nodeSelector["iac/role"] == "mgmt" && length(module.platform[0].settings.kyverno_values.global.tolerations) > 0
+    error_message = "훅 Job도 mgmt 배치(global): ${jsonencode(module.platform[0].settings.kyverno_values)}"
   }
   assert {
     condition     = module.platform[0].settings.kyverno_policy_chart && jsonencode(module.platform[0].settings.kyverno_policy_values.validationActions) == jsonencode(["Deny"]) && module.platform[0].settings.kyverno_policy_values.failurePolicy == "Fail" && module.platform[0].settings.kyverno_policy_values.policies["restrict-registries"] && !module.platform[0].settings.kyverno_policy_values.policies["require-resources"]
@@ -951,7 +974,7 @@ run "keda_on_without_aws" {
   }
   override_data {
     target = module.image_check[0].data.aws_ecr_repositories.this[0]
-    values = { names = ["hw-iac/ghcr/kedacore/keda", "hw-iac/ghcr/kedacore/keda-metrics-apiserver", "hw-iac/ghcr/kedacore/keda-admission-webhooks", "hw-iac/charts/keda"] }
+    values = { names = ["hw-iac/ecr-public/eks/aws-load-balancer-controller", "hw-iac/charts/aws-load-balancer-controller", "hw-iac/ghcr/kedacore/keda", "hw-iac/ghcr/kedacore/keda-metrics-apiserver", "hw-iac/ghcr/kedacore/keda-admission-webhooks", "hw-iac/charts/keda"] }
   }
   override_data {
     target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kedacore/keda"]
@@ -971,7 +994,7 @@ run "keda_on_without_aws" {
   }
 
   assert {
-    condition     = length(local.platform_errors) == 0 && length(data.aws_ssm_parameter.network_endpoints) == 0 && module.platform[0].platform.keda.operator_role == null && length(module.platform[0].settings.keda_values.podAnnotations.keda) == 0
+    condition     = length(local.platform_errors) == 0 && length(data.aws_ssm_parameter.network_endpoints) == 0 && !local.kd_aws_on && length(module.platform[0].settings.keda_values.podAnnotations.keda) == 0
     error_message = "AWS 지표가 없으면 역할·endpoint 확인이 없어야 합니다: ${jsonencode(local.platform_errors)}"
   }
   assert {
@@ -1005,7 +1028,7 @@ run "keda_aws_scalers" {
   }
 
   assert {
-    condition     = jsonencode(local.platform_errors) == jsonencode(["차트 파일이 없습니다: ${path.module}/charts/keda-2.21.1.tgz (chart_source = \"local\")."])
+    condition     = jsonencode(local.platform_errors) == jsonencode(["차트 파일이 없습니다: ${path.module}/charts/keda-2.21.1.tgz, ${path.module}/charts/aws-load-balancer-controller-3.7.1.tgz (chart_source = \"local\")."])
     error_message = "endpoint가 있으면 차트 파일 말고 오류가 없어야 합니다: ${jsonencode(local.platform_errors)}"
   }
   expect_failures = [output.platform, check.images_not_verified]
@@ -1027,7 +1050,7 @@ run "keda_aws_policy" {
   }
   override_data {
     target = module.image_check[0].data.aws_ecr_repositories.this[0]
-    values = { names = ["hw-iac/ghcr/kedacore/keda", "hw-iac/ghcr/kedacore/keda-metrics-apiserver", "hw-iac/ghcr/kedacore/keda-admission-webhooks", "hw-iac/charts/keda"] }
+    values = { names = ["hw-iac/ecr-public/eks/aws-load-balancer-controller", "hw-iac/charts/aws-load-balancer-controller", "hw-iac/ghcr/kedacore/keda", "hw-iac/ghcr/kedacore/keda-metrics-apiserver", "hw-iac/ghcr/kedacore/keda-admission-webhooks", "hw-iac/charts/keda"] }
   }
   override_data {
     target = module.image_check[0].data.aws_ecr_images.this["hw-iac/ghcr/kedacore/keda"]

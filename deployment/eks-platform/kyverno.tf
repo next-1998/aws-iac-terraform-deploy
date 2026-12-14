@@ -3,7 +3,7 @@
 #   설치: helm kyverno (namespace kyverno, CRD 포함, 컨트롤러 4종 mgmt 배치)
 #       → helm iac-policies (이 폴더 charts/iac-policies, ValidatingPolicy policies.kyverno.io/v1)
 #     정책을 kubernetes_manifest로 만들지 않는 이유: CRD가 plan 때 없으면 plan이 실패
-#     순서는 kyverno 릴리스의 namespace 값을 넘겨 받는 것으로 정함 (depends_on 없음)
+#     순서: LB Controller → kyverno (depends_on) → iac-policies (kyverno 릴리스의 namespace 값 참조)
 #   Kyverno 1.20부터 ClusterPolicy(kyverno.io)는 실행되지 않음 → 새 형식만 씀
 ############################################################
 
@@ -40,8 +40,7 @@ resource "helm_release" "kyverno" {
       tolerations  = var.placement.tolerations
     }
     admissionController = merge(local.kv_placement, {
-      replicas       = var.kyverno.replicas.admission
-      podAnnotations = local.after_lbc # LB Controller 다음 (Service 생성이 LB Controller webhook을 거침)
+      replicas = var.kyverno.replicas.admission
     })
     backgroundController = merge(local.kv_placement, {
       replicas = var.kyverno.replicas.background
@@ -59,6 +58,8 @@ resource "helm_release" "kyverno" {
       tolerations  = var.placement.tolerations
     }
   })]
+
+  depends_on = [helm_release.lbc] # LB Controller 다음 (main.tf LB Controller 설명)
 }
 
 # 기본 정책 (repo 차트). 켠 정책이 없으면 만들지 않음

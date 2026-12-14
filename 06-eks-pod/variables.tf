@@ -82,13 +82,12 @@ variable "storage_classes" {
 
 variable "lb_controller" {
   description = <<-EOT
-    AWS Load Balancer Controller + IngressClass (ALB·NLB를 만들고 Pod IP를 대상으로 등록)
-      enabled, chart_version (기본 3.7.1), image_tag (기본 v3.7.1), replicas (기본 2),
+    AWS Load Balancer Controller + IngressClass (ALB·NLB를 만들고 Pod IP를 대상으로 등록) — **필수** (06을 켜면 항상 설치, 2026-12-14 사용자 결정)
+      chart_version (기본 3.7.1), image_tag (기본 v3.7.1), replicas (기본 2),
       ingress_class (기본 alb), default_ingress_class (기본 IngressClass로 표시, 기본 true)
     권한: Pod Identity 역할 <np>-role-podlbc-01 (공식 정책). 폐쇄망 endpoint: ec2, elasticloadbalancing, sts (04-eks 필수 목록에 있음)
   EOT
   type = object({
-    enabled               = optional(bool, false)
     chart_version         = optional(string, "3.7.1")
     image_tag             = optional(string, "v3.7.1")
     replicas              = optional(number, 2)
@@ -271,7 +270,7 @@ variable "istio" {
       inject_app_namespaces : 07-eks-app namespace에 sidecar 주입 라벨 (기본 true)
       ingress_class         : Kubernetes Ingress를 gateway가 받을 IngressClass (기본 istio). 07-eks-app Ingress가 이것을 씀
       gateway               : { enabled (기본 true), scheme (internal 기본 | internet-facing: 폐쇄망 불가), replicas (기본 2), max_replicas (기본 5) }
-                              svc 노드에 배치, 앞단 NLB <np>-nlb-istio-01 (대상 = Pod IP)은 lb_controller가 만듦 → lb_controller 필요
+                              svc 노드에 배치, 앞단 NLB <np>-nlb-istio-01 (대상 = Pod IP)은 lb_controller(필수)가 만듦
     이미지: <image_registry>/docker-hub/istio/{pilot,proxyv2,install-cni}:<version>
     차트  : <image_registry>/charts/{base,cni,istiod,gateway}:<version> (chart_source = local이면 charts/<차트>-<version>.tgz)
   EOT

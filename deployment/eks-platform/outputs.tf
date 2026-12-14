@@ -5,8 +5,8 @@ output "platform" {
     default_storage_class = try(var.storage.gp3.default, false) ? var.storage.gp3.name : null
     efs_storage_class     = try(kubernetes_storage_class_v1.efs[0].metadata[0].name, null)
     # L7 입구: Istio gateway가 있으면 istio IngressClass (사이트가 Istio를 고름), 아니면 alb
-    ingress_class    = local.istio_gw_on ? kubernetes_ingress_class_v1.istio[0].metadata[0].name : var.lb_controller == null ? null : var.lb_controller.ingress_class
-    lb_controller    = var.lb_controller == null ? null : { chart = try(helm_release.lbc[0].version, null), image_tag = var.lb_controller.image_tag }
+    ingress_class    = local.istio_gw_on ? kubernetes_ingress_class_v1.istio[0].metadata[0].name : var.lb_controller.ingress_class
+    lb_controller    = { chart = helm_release.lbc.version, image_tag = var.lb_controller.image_tag }
     node_autoscaler  = var.cluster_autoscaler != null ? "cluster-autoscaler" : var.karpenter != null ? "karpenter" : null
     karpenter        = var.karpenter == null ? null : { node_pool = local.kp_name, node_role = module.kp_node_role[0].name, queue = module.kp_queue[0].name }
     priority_classes = keys(kubernetes_priority_class_v1.this)
@@ -30,8 +30,8 @@ output "pod_role_arns" {
 output "settings" {
   description = "주요 설정 (확인·테스트용)"
   value = {
-    lbc_chart             = var.lb_controller == null ? null : { repository = helm_release.lbc[0].repository, chart = helm_release.lbc[0].chart, version = helm_release.lbc[0].version }
-    lbc_values            = var.lb_controller == null ? null : yamldecode(helm_release.lbc[0].values[0])
+    lbc_chart             = { repository = helm_release.lbc.repository, chart = helm_release.lbc.chart, version = helm_release.lbc.version }
+    lbc_values            = yamldecode(helm_release.lbc.values[0])
     ca_chart              = var.cluster_autoscaler == null ? null : { repository = helm_release.ca[0].repository, chart = helm_release.ca[0].chart, version = helm_release.ca[0].version }
     ca_values             = var.cluster_autoscaler == null ? null : yamldecode(helm_release.ca[0].values[0])
     kp_chart              = var.karpenter == null ? null : { repository = helm_release.karpenter[0].repository, chart = helm_release.karpenter[0].chart, version = helm_release.karpenter[0].version }

@@ -22,14 +22,14 @@ eks_exec_role_arn = null
 image_registry = null  # 예: "<계정>.dkr.ecr.ap-northeast-2.amazonaws.com/<접두어>"
 chart_source   = "oci" # oci: ECR OCI / local: 06-eks-pod/charts/<차트>-<버전>.tgz
 
-# ── 기반 구성요소 (전부 선택형, 기본 꺼짐) ─────────────────
+# ── 기반 구성요소 (LB Controller는 필수, 나머지는 선택형·기본 꺼짐) ─
 storage_classes = {
   gp3 = { enabled = false } # 기본 StorageClass gp3 (ebs 키 암호화). 05-eks-node aws-ebs-csi-driver 필요
   efs = { enabled = false } # EFS 동적 프로비저닝. 02-efs 파일 시스템 + aws-efs-csi-driver 필요 (여러 개면 file_system = "<02-efs 키>")
 }
 
 lb_controller = {
-  enabled = false # AWS Load Balancer Controller + IngressClass alb (Pod Identity 역할 <np>-role-podlbc-01)
+  # 필수 (06을 켜면 항상 설치): AWS Load Balancer Controller + IngressClass alb (Pod Identity 역할 <np>-role-podlbc-01)
   # chart_version = "3.7.1"
   # image_tag     = "v3.7.1"
 }
@@ -59,7 +59,7 @@ karpenter = {
 }
 
 # ── L7 입구 Istio (선택형, 기본 꺼짐. 기본 L7 입구는 ALB = lb_controller) ──
-# sidecar + istio-cni, istiod는 mgmt 노드, gateway는 svc 노드 + 앞단 NLB <np>-nlb-istio-01 (lb_controller 필요)
+# sidecar + istio-cni, istiod는 mgmt 노드, gateway는 svc 노드 + 앞단 NLB <np>-nlb-istio-01 (lb_controller가 만듦)
 # 켜면 07-eks-app Ingress는 IngressClass istio로 gateway를 지나고, 07 namespace에 sidecar 주입 라벨이 붙음
 istio = {
   enabled = false

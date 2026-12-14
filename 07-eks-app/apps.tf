@@ -60,7 +60,7 @@ locals {
 
   apps_errors = local.apps_on ? compact([
     local.registry == null ? "image_registry가 없습니다: 07 image_registry를 넣거나 06-eks-pod image_registry가 계약에 있어야 합니다." : "",
-    local.ingress_on && local.ingress_class == null ? "ingress를 쓰는 앱이 있는데 06-eks-pod IngressClass가 없습니다: 06 lb_controller를 켜세요." : "",
+    local.ingress_on && local.ingress_class == null ? "ingress를 쓰는 앱이 있는데 06-eks-pod IngressClass가 없습니다: 06-eks-pod를 먼저 배포하세요 (eks_pod_enabled = true, LB Controller는 필수로 설치됨)." : "",
     local.closed_net && length(local.internet_apps) > 0 ? "폐쇄망 사이트는 internet-facing Ingress를 쓸 수 없습니다: ${join(", ", local.internet_apps)}." : "",
     try(local.pod_security.enforce, "") == "restricted" && length(local.root_apps) > 0 ? "06 Pod Security가 restricted라 root 실행(run_as_root)을 쓸 수 없습니다: ${join(", ", local.root_apps)}." : "",
     length(local.scheme_mismatch) > 0 ? "06 Istio gateway(앞단 NLB ${coalesce(local.istio_scheme, "-")})를 지나므로 ingress.scheme이 같아야 합니다: ${join(", ", local.scheme_mismatch)}." : "",

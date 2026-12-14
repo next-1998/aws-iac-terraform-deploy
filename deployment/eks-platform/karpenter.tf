@@ -189,8 +189,7 @@ locals {
         digest     = "" # 차트 기본 digest(공식 이미지)는 반입한 이미지와 다를 수 있어 비움
       }
     }
-    replicas       = var.karpenter.replicas
-    podAnnotations = local.after_lbc # LB Controller 다음
+    replicas = var.karpenter.replicas
     serviceAccount = {
       create = true
       name   = local.kp_sa # Pod Identity 연결과 같은 이름
@@ -263,7 +262,7 @@ resource "helm_release" "karpenter" {
   values = [yamlencode(local.kp_values)]
 
   # 권한·큐·노드 등록이 먼저 있어야 컨트롤러가 정상 시작
-  depends_on = [module.kp_pod_identity, module.kp_queue_policy, module.kp_access_entry]
+  depends_on = [module.kp_pod_identity, module.kp_queue_policy, module.kp_access_entry, helm_release.lbc]
 }
 
 # 노드 정의 (EC2NodeClass·NodePool): 이 폴더 charts/karpenter-nodes, 값은 Terraform이 만듦

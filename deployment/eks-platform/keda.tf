@@ -53,14 +53,11 @@ resource "helm_release" "keda" {
     webhooks          = { replicaCount = var.keda.replicas.webhooks }
     # Pod Identity 자격 증명은 Pod 시작 때만 들어감 → 연결이 생기거나 바뀌면 operator를 다시 띄우게 주석에 연결 ID
     # (없으면 aws_scalers를 나중에 켰을 때 operator가 노드 역할을 씀, 2026-12-14 실계정 확인)
-    # 주석 iac/lb-controller: LB Controller 다음에 설치 (main.tf after_lbc)
-    podAnnotations = {
-      keda           = merge(local.after_lbc, local.keda_aws_on ? { "iac/pod-identity-association" = module.keda_pod_identity[0].id } : {})
-      metricsAdapter = local.after_lbc
-      webhooks       = local.after_lbc
-    }
+    podAnnotations = { keda = local.keda_aws_on ? { "iac/pod-identity-association" = module.keda_pod_identity[0].id } : {} }
     serviceAccount = {
       operator = { create = true, name = local.keda_sa } # Pod Identity 연결과 같은 이름
     }
   })]
+
+  depends_on = [helm_release.lbc] # LB Controller 다음 (main.tf LB Controller 설명)
 }

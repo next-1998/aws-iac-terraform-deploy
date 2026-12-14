@@ -95,14 +95,17 @@ resource "kubernetes_labels" "pod_security" {
   }
 }
 
-# ── AWS Load Balancer Controller ───────────────────────────
+# ── AWS Load Balancer Controller (필수) ────────────────────
+#   06을 켜면 항상 설치 (2026-12-14 사용자 결정). 다른 Helm 릴리스(CA, Karpenter, Istio, Kyverno, KEDA)는
+#   depends_on = [helm_release.lbc]로 이것 다음에 설치: LB Controller webhook(mservice, failurePolicy Fail)이
+#   모든 Service 생성에 걸려, 준비 전에 Service를 만들면 "no endpoints available for service
+#   aws-load-balancer-webhook-service"로 실패 (2026-12-14 실계정, 한 번에 설치할 때). 지울 때는 반대로 이것이 마지막
 locals {
   lbc_sa = "aws-load-balancer-controller"
 }
 
 module "lbc_pod_identity" {
   source = "../../../aws-iac-terraform-module/module/container/aws-eks-workload/pod-identity-association"
-  count  = var.lb_controller == null ? 0 : 1
 
   cluster_name    = var.cluster.name
   namespace       = "kube-system"
@@ -116,8 +119,6 @@ module "lbc_pod_identity" {
 }
 
 resource "helm_release" "lbc" {
-  count = var.lb_controller == null ? 0 : 1
-
   name       = "aws-load-balancer-controller"
   namespace  = "kube-system"
   repository = var.lb_controller.chart.repository
@@ -163,12 +164,14 @@ resource "helm_release" "lbc" {
   depends_on = [module.lbc_pod_identity]
 }
 
-locals {
-  # LB Controller webhook(mservice, failurePolicy Fail)은 모든 Service 생성에 걸림
-  #   → LB Controller를 켜면 다른 릴리스(CA, Karpenter, istiod, Kyverno, KEDA)는 LB Controller가 준비된 뒤 설치
-  #   순서는 이 값을 각 릴리스 Pod 주석에 넣어 정함 (depends_on 없음. 값이 바뀌지 않아 재배포 없음)
-  #   2026-12-14 실계정: 한 번에 설치할 때 Karpenter·KEDA가 "no endpoints available for service aws-load-balancer-webhook-service"로 실패
-  after_lbc = var.lb_controller == null ? {} : { "iac/lb-controller" = helm_release.lbc[0].name }
+# 선택형(count)이던 때의 state 주소 → 필수 (2026-12-14 사용자 결정)
+moved {
+  from = module.lbc_pod_identity[0]
+  to   = module.lbc_pod_identity
+}
+moved {
+  from = helm_release.lbc[0]
+  to   = helm_release.lbc
 }
 
 # ── Cluster Autoscaler ─────────────────────────────────────
@@ -211,7 +214,6 @@ resource "helm_release" "ca" {
     autoDiscovery    = { clusterName = var.cluster.name }
     fullnameOverride = "cluster-autoscaler"
     replicaCount     = var.cluster_autoscaler.replicas
-    podAnnotations   = local.after_lbc # LB Controller 다음
     image = {
       repository = var.cluster_autoscaler.image
       tag        = var.cluster_autoscaler.image_tag
@@ -232,5 +234,5 @@ resource "helm_release" "ca" {
     }
   })]
 
-  depends_on = [module.ca_pod_identity]
+  depends_on = [module.ca_pod_identity, helm_release.lbc] # 권한 다음, LB Controller 다음 (main.tf LB Controller 설명)
 }
