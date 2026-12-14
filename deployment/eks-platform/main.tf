@@ -118,21 +118,23 @@ module "lbc_pod_identity" {
 resource "helm_release" "lbc" {
   count = var.lb_controller == null ? 0 : 1
 
-  name                = "aws-load-balancer-controller"
-  namespace           = "kube-system"
-  repository          = var.lb_controller.chart.repository
-  chart               = var.lb_controller.chart.name
-  version             = var.lb_controller.chart.version
-  repository_username = try(var.chart_auth.username, null)
-  repository_password = try(var.chart_auth.password, null)
-  wait                = true
-  timeout             = 600
+  name       = "aws-load-balancer-controller"
+  namespace  = "kube-system"
+  repository = var.lb_controller.chart.repository
+  chart      = var.lb_controller.chart.name
+  version    = var.lb_controller.chart.version
+  wait       = true
+  atomic     = true # 실패하면 되돌림 (설치 실패 릴리스가 남아 다음 apply가 "cannot re-use a name"으로 막히지 않게)
+  timeout    = 600
 
   values = [yamlencode({
     clusterName  = var.cluster.name
     region       = var.cluster.region
     vpcId        = var.cluster.vpc_id # IMDS 없이 VPC를 앎
     replicaCount = var.lb_controller.replicas
+    # 업그레이드 때 webhook 인증서를 새로 만들지 않음 (차트 기본 false: 새 인증서가 Pod에 반영되기 전
+    # Service 등 생성이 webhook x509 오류로 실패, 2026-12-14 실계정 확인)
+    keepTLSSecret = true
     image = {
       repository = var.lb_controller.image
       tag        = var.lb_controller.image_tag
@@ -186,15 +188,14 @@ module "ca_pod_identity" {
 resource "helm_release" "ca" {
   count = var.cluster_autoscaler == null ? 0 : 1
 
-  name                = "cluster-autoscaler"
-  namespace           = "kube-system"
-  repository          = var.cluster_autoscaler.chart.repository
-  chart               = var.cluster_autoscaler.chart.name
-  version             = var.cluster_autoscaler.chart.version
-  repository_username = var.cluster_autoscaler.chart.repository == null ? null : try(var.chart_auth.username, null)
-  repository_password = var.cluster_autoscaler.chart.repository == null ? null : try(var.chart_auth.password, null)
-  wait                = true
-  timeout             = 600
+  name       = "cluster-autoscaler"
+  namespace  = "kube-system"
+  repository = var.cluster_autoscaler.chart.repository
+  chart      = var.cluster_autoscaler.chart.name
+  version    = var.cluster_autoscaler.chart.version
+  wait       = true
+  atomic     = true # 실패하면 되돌림 (설치 실패 릴리스가 남아 다음 apply가 "cannot re-use a name"으로 막히지 않게)
+  timeout    = 600
 
   values = [yamlencode({
     cloudProvider    = "aws"

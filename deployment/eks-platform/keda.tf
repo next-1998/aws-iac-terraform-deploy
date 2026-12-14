@@ -30,16 +30,15 @@ module "keda_pod_identity" {
 resource "helm_release" "keda" {
   count = local.keda_on ? 1 : 0
 
-  name                = "keda"
-  namespace           = "keda"
-  create_namespace    = true
-  repository          = var.keda.chart.repository
-  chart               = var.keda.chart.name
-  version             = var.keda.chart.version
-  repository_username = var.keda.chart.repository == null ? null : try(var.chart_auth.username, null)
-  repository_password = var.keda.chart.repository == null ? null : try(var.chart_auth.password, null)
-  wait                = true
-  timeout             = 600
+  name             = "keda"
+  namespace        = "keda"
+  create_namespace = true
+  repository       = var.keda.chart.repository
+  chart            = var.keda.chart.name
+  version          = var.keda.chart.version
+  wait             = true
+  atomic           = true # 실패하면 되돌림 (설치 실패 릴리스가 남아 다음 apply가 "cannot re-use a name"으로 막히지 않게)
+  timeout          = 600
 
   values = [yamlencode({
     # 이미지 <레지스트리>/ghcr/kedacore/<이미지>:<앱 버전>
@@ -52,6 +51,9 @@ resource "helm_release" "keda" {
     operator          = { replicaCount = var.keda.replicas.operator }
     metricsServer     = { replicaCount = var.keda.replicas.metrics_server }
     webhooks          = { replicaCount = var.keda.replicas.webhooks }
+    # Pod Identity 자격 증명은 Pod 시작 때만 들어감 → 연결이 생기거나 바뀌면 operator를 다시 띄우게 주석에 연결 ID
+    # (없으면 aws_scalers를 나중에 켰을 때 operator가 노드 역할을 씀, 2026-12-14 실계정 확인)
+    podAnnotations = { keda = local.keda_aws_on ? { "iac/pod-identity-association" = module.keda_pod_identity[0].id } : {} }
     serviceAccount = {
       operator = { create = true, name = local.keda_sa } # Pod Identity 연결과 같은 이름
     }

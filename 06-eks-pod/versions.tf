@@ -54,6 +54,8 @@ provider "kubernetes" {
 }
 
 provider "helm" {
+  # oci 차트 ECR 인증 (platform.tf). provider 설정이라 state·plan 차이에 안 들어감
+  registries = local.chart_registries
   kubernetes = {
     host                   = try(local.k8s.host, null)
     cluster_ca_certificate = try(local.k8s.cluster_ca_certificate, null)

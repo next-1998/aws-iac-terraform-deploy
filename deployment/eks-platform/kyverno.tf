@@ -20,16 +20,15 @@ locals {
 resource "helm_release" "kyverno" {
   count = local.kv_on ? 1 : 0
 
-  name                = "kyverno"
-  namespace           = "kyverno"
-  create_namespace    = true
-  repository          = var.kyverno.chart.repository
-  chart               = var.kyverno.chart.name
-  version             = var.kyverno.chart.version
-  repository_username = var.kyverno.chart.repository == null ? null : try(var.chart_auth.username, null)
-  repository_password = var.kyverno.chart.repository == null ? null : try(var.chart_auth.password, null)
-  wait                = true
-  timeout             = 900
+  name             = "kyverno"
+  namespace        = "kyverno"
+  create_namespace = true
+  repository       = var.kyverno.chart.repository
+  chart            = var.kyverno.chart.name
+  version          = var.kyverno.chart.version
+  wait             = true
+  atomic           = true # 실패하면 되돌림 (설치 실패 릴리스가 남아 다음 apply가 "cannot re-use a name"으로 막히지 않게)
+  timeout          = 900
 
   values = [yamlencode({
     # 모든 이미지(컨트롤러·훅)를 <레지스트리>/ghcr/kyverno/<이미지>:<앱 버전>으로 받음
@@ -63,6 +62,7 @@ resource "helm_release" "kyverno_policies" {
   namespace = helm_release.kyverno[0].namespace # kyverno(CRD) 다음
   chart     = "${path.module}/charts/iac-policies"
   wait      = true
+  atomic    = true # 실패하면 되돌림
   timeout   = 300
 
   values = [yamlencode(local.kv_policy_values)]

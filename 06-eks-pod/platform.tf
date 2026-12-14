@@ -180,9 +180,19 @@ locals {
 }
 
 # ECR 인증 (oci 차트를 ECR에서 받을 때)
+#   토큰은 helm provider registries로 넘김 (versions.tf). helm_release 속성(repository_password)에 넣으면
+#   plan마다 새 토큰이라 모든 릴리스가 매번 업그레이드됨 (2026-12-14 실계정 확인, README 12장)
 data "aws_ecr_authorization_token" "charts" {
   count       = local.platform_on && length(local.charts) > 0 && var.chart_source == "oci" ? 1 : 0
   registry_id = local.ecr_account
+}
+
+locals {
+  chart_registries = [for t in data.aws_ecr_authorization_token.charts : {
+    url      = replace(t.proxy_endpoint, "https://", "oci://")
+    username = t.user_name
+    password = t.password
+  }]
 }
 
 module "platform" {
@@ -222,11 +232,6 @@ module "platform" {
     enforce    = var.pod_security.enforce
     warn       = var.pod_security.warn
     namespaces = var.pod_security.namespaces
-  } : null
-
-  chart_auth = length(data.aws_ecr_authorization_token.charts) > 0 ? {
-    username = data.aws_ecr_authorization_token.charts[0].user_name
-    password = data.aws_ecr_authorization_token.charts[0].password
   } : null
 
   pod_roles = merge(

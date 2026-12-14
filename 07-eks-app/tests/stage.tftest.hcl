@@ -216,6 +216,11 @@ run "apps_with_ingress" {
     condition     = jsonencode(module.apps[0].settings.containers["order-api"].limits) == jsonencode({ memory = "512Mi" }) && module.apps[0].settings.containers["order-batch"].limits.cpu == "500m" && module.apps[0].settings.containers["order-api"].run_as_non_root
     error_message = "limits: memory = requests, cpu는 넣을 때만. 기본 runAsNonRoot"
   }
+  assert {
+    # 2026-12-14 실계정: 컨테이너 security_context에 빠지면 provider가 false로 채워 Pod 값을 덮음
+    condition     = jsonencode(module.apps[0].settings.run_as_non_root["order-api"]) == jsonencode({ pod = true, container = true })
+    error_message = "Pod·컨테이너 모두 runAsNonRoot = true: ${jsonencode(module.apps[0].settings.run_as_non_root)}"
+  }
 }
 
 run "registry_from_variable_without_06" {

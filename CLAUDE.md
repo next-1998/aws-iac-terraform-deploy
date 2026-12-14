@@ -49,16 +49,16 @@ bash tests/nested_checks.sh
   - **QA 1번 실계정 통과**: 키 ID 없는 `aws:kms`·`aws/s3`·AES256 거부, 헤더 없음·지정 CMK 허용 (AWS 서비스 업로드는 미확인)
   - **KEDA는 Pod Identity로 동작 → IRSA 필요 없음** (IRSA 방침 결정 근거)
   - **eksadm에서 06 apply 불가** (폐쇄망에 IAM endpoint 없음 → 06이 만드는 IAM 역할 실패). 이번엔 test-iac에서 SSM 포트 포워딩(eksadm 경유)으로 EKS 비공개 endpoint에 붙어 실행 → **사용자 결정: 한 환경 배포는 작업자 PC, GitLab 환경 구성 후에는 GitLab Runner(cicd 03-runner)에서 실행** (06 README 0장). PC: AWS API는 인터넷, EKS는 고객 VPN·DNS 또는 SSM 포트 포워딩(eksadm 경유, 이번 검증 방식). Runner: IAM은 egress.proxy·NAT, 남은 준비물 = Resolver inbound DNS, TGW 경로, cluster SG 443 Runner 대역, Runner 역할 관리자 등록, job 이미지 AWS CLI·kubernetes·helm mirror. eksadm은 확인용
-  - **고칠 것 (사용자 확인 후)**
-    1. OCI 차트 Helm 릴리스가 apply마다 업그레이드 (ECR 토큰이 `repository_password`에 들어가 plan마다 바뀜) → helm provider `registries`로 옮김
-    2. 1번 때문에 LBC webhook 인증서가 바뀌며 istiod 설치 실패 + 실패 릴리스가 남음 → 1번 + LBC `keepTLSSecret`, `cleanup_on_fail` 검토
-    3. **07 컨테이너 `runAsNonRoot`가 false** (provider가 컨테이너 security_context 빠진 값을 false로 채워 Pod 값을 덮음) → 컨테이너에도 지정
-    4. KEDA `aws_scalers`를 나중에 켜면 operator 재시작 필요 → 연결 ID를 podAnnotations에
-    5. mgmt 노드 크기 안내 (06 전부 켜면 t3.medium 2대 부족, Karpenter 방식은 mgmt 자동 확장 없음)
+  - **고칠 것** — 1~4 **수정함** (사용자 "말한대로 진행", mock 테스트 06 33개·07 16개 통과, fmt 통과, **실계정 재확인 전**)
+    1. ~~OCI 차트 Helm 릴리스가 apply마다 업그레이드~~ → ECR 토큰을 helm provider `registries`로 (`06-eks-pod/platform.tf` `local.chart_registries`, `versions.tf`), `helm_release` `repository_username·password`·eks-platform 입력 `chart_auth` 제거
+    2. ~~LBC webhook 인증서 교체로 istiod 실패 + 실패 릴리스 남음~~ → LBC `keepTLSSecret = true` (차트 기본 false) + eks-platform 모든 `helm_release`(12개) `atomic = true`
+    3. ~~07 컨테이너 `runAsNonRoot` false~~ → 컨테이너 `security_context`에도 `run_as_non_root`, eks-app 출력 `settings.run_as_non_root`(실제 Deployment 값)로 테스트
+    4. ~~KEDA aws_scalers 나중에 켜면 operator 재시작 필요~~ → operator Pod 주석 `iac/pod-identity-association` = 연결 ID
+    5. (남음) mgmt 노드 크기 안내 (06 전부 켜면 t3.medium 2대 부족, Karpenter 방식은 mgmt 자동 확장 없음)
     6. 작은 것: istiod·gateway 노드 분산, Karpenter 노드 Name 태그, 06 계약 svc tolerations에 사이트 taint, Kyverno 제외 목록(fluent-bit·kube-state-metrics)
   - Istio 차트 반입 방법 변경 (googleapis helm 저장소 403 → GitHub 릴리스 묶음에서 `helm package`), 06 README 9장 반영
   - 정리: 07:5, 06:44, 05:50, 04:70, 02-s3:9, 02-shared:36, 01:61, 00:46 destroy, ECR `iactest/` 26개 삭제, 남은 리소스 0 확인 (EventBridge 3개는 AWS 관리형). 서버 스크립트 `~/destroy-0614.sh`, `~/tunnel.sh`(up|down|check), `~/k.sh`, 서버 tfvars `06-eks-pod/test-p1·p2·p3·p5.tfvars`, `07-eks-app/test-p4.tfvars` (커밋 안 함). `01-network/test.tfvars`는 autoscaling·sqs endpoint 추가 상태 (원본 `test.tfvars.pre-0614`)
-  - **다음**: 위 "고칠 것" 1~4 수정 (사용자 확인) → GitLab에서 06 실행 준비·검증 (cicd repo와 같이: Runner job 이미지 provider mirror, EKS 접속 경로) → ⑤ 남은 선택형 (External Secrets, Prometheus·Grafana)
+  - **다음**: 1~4 수정의 실계정 재확인 (apply 두 번째 plan이 변경 0인지, KEDA 나중에 켜기, root 이미지 거부) — 다음 실계정 검증 때 같이 → "고칠 것" 5·6 → GitLab에서 06 실행 준비·검증 (cicd repo와 같이: Runner job 이미지 provider mirror, EKS 접속 경로) → ⑤ 남은 선택형 (External Secrets, Prometheus·Grafana)
 - **2026-12-14 3차 (provider 잠금 파일 커밋, 사용자 결정 "권장대로")**
   - `.gitignore`: 단계 폴더·`tests/`의 `.terraform.lock.hcl`만 커밋 (`deployment/` 등은 계속 무시, `tests/.gitignore`도). 잠금 파일은 linux_amd64(CI)·windows_amd64(PC) 해시, `terraform providers lock -fs-mirror`로 만듦
   - 버전: aws 6.74.0, kubernetes 3.6.0, helm 3.3.0, dns 3.4.3, **archive 2.8.1**(module repo 모듈이 버전 없이 쓰던 것 → 잠금 파일로 고정)

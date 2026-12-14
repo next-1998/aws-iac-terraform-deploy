@@ -119,6 +119,8 @@ resource "kubernetes_deployment_v1" "this" {
           }
 
           security_context {
+            # Pod 수준과 같은 값을 컨테이너에도: provider가 빠진 값을 false로 채워 Pod 값을 덮음 (2026-12-14 실계정 확인)
+            run_as_non_root            = local.containers[each.key].run_as_non_root
             allow_privilege_escalation = false
             capabilities {
               drop = ["ALL"]

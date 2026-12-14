@@ -11,7 +11,7 @@ mock_provider "aws" {
     defaults = { partition = "aws" }
   }
   mock_data "aws_ecr_authorization_token" {
-    defaults = { user_name = "AWS", password = "token" }
+    defaults = { user_name = "AWS", password = "token", proxy_endpoint = "https://111111111111.dkr.ecr.ap-northeast-2.amazonaws.com" }
   }
 }
 
@@ -212,6 +212,11 @@ run "base_components_all_on" {
   assert {
     condition     = module.platform[0].settings.lbc_chart.repository == "oci://111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/charts" && module.platform[0].settings.gp3_parameters.kmsKeyId == "arn:aws:kms:ap-northeast-2:111111111111:key/ebs" && module.platform[0].settings.efs_parameters.fileSystemId == "fs-0123"
     error_message = "차트 주소·StorageClass 값이 다릅니다."
+  }
+  assert {
+    # 2026-12-14 실계정: 토큰을 helm_release에 넣으면 plan마다 업그레이드 → provider registries로, 업그레이드 때 webhook 인증서 유지
+    condition     = jsonencode(local.chart_registries) == jsonencode([{ url = "oci://111111111111.dkr.ecr.ap-northeast-2.amazonaws.com", username = "AWS", password = "token" }]) && module.platform[0].settings.lbc_values.keepTLSSecret
+    error_message = "ECR 인증은 helm provider registries, LB Controller keepTLSSecret = true: ${jsonencode(module.platform[0].settings.lbc_values)}"
   }
 }
 
@@ -958,7 +963,7 @@ run "keda_on_without_aws" {
   }
 
   assert {
-    condition     = length(local.platform_errors) == 0 && length(data.aws_ssm_parameter.network_endpoints) == 0 && module.platform[0].platform.keda.operator_role == null
+    condition     = length(local.platform_errors) == 0 && length(data.aws_ssm_parameter.network_endpoints) == 0 && module.platform[0].platform.keda.operator_role == null && length(module.platform[0].settings.keda_values.podAnnotations.keda) == 0
     error_message = "AWS 지표가 없으면 역할·endpoint 확인이 없어야 합니다: ${jsonencode(local.platform_errors)}"
   }
   assert {
@@ -1032,7 +1037,16 @@ run "keda_aws_policy" {
     target = module.image_check[0].data.aws_ecr_images.this["hw-iac/charts/keda"]
     values = { image_ids = [{ image_tag = "2.21.1", image_digest = "sha256:b" }] }
   }
+  override_module {
+    target  = module.platform[0].module.keda_pod_identity[0]
+    outputs = { id = "a-keda0123", arn = "arn:aws:eks:ap-northeast-2:111111111111:podidentityassociation/hw-iac-dev-an2-eks-main-01/a-keda0123", cluster_name = "hw-iac-dev-an2-eks-main-01" }
+  }
 
+  assert {
+    # 2026-12-14 실계정: 연결이 생기면 operator를 다시 띄워야 Pod Identity 자격 증명이 들어감 → Pod 주석에 연결 ID
+    condition     = module.platform[0].settings.keda_values.podAnnotations.keda["iac/pod-identity-association"] == "a-keda0123"
+    error_message = "operator Pod 주석에 연결 ID: ${jsonencode(module.platform[0].settings.keda_values.podAnnotations)}"
+  }
   assert {
     condition     = length(local.platform_errors) == 0 && jsonencode([for s in module.platform[0].settings.keda_policy.Statement : s.Sid]) == jsonencode(["CloudWatchMetrics", "SqsQueueLength"])
     error_message = "고른 지표만 정책에: ${jsonencode(module.platform[0].settings.keda_policy)}"

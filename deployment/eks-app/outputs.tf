@@ -19,5 +19,10 @@ output "settings" {
     ingresses           = sort(keys(local.with_ingress))
     ingress_annotations = local.ingress_annotations
     pdbs                = sort(keys(local.with_pdb))
+    # 실제 Deployment의 Pod·컨테이너 runAsNonRoot (컨테이너 값이 Pod 값을 덮음, 2026-12-14 실계정 확인)
+    run_as_non_root = { for k, d in kubernetes_deployment_v1.this : k => {
+      pod       = d.spec[0].template[0].spec[0].security_context[0].run_as_non_root
+      container = d.spec[0].template[0].spec[0].container[0].security_context[0].run_as_non_root
+    } }
   }
 }

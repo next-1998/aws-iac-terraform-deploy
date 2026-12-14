@@ -250,15 +250,14 @@ locals {
 resource "helm_release" "karpenter" {
   count = local.kp_on ? 1 : 0
 
-  name                = "karpenter"
-  namespace           = "kube-system"
-  repository          = var.karpenter.chart.repository
-  chart               = var.karpenter.chart.name
-  version             = var.karpenter.chart.version
-  repository_username = var.karpenter.chart.repository == null ? null : try(var.chart_auth.username, null)
-  repository_password = var.karpenter.chart.repository == null ? null : try(var.chart_auth.password, null)
-  wait                = true
-  timeout             = 600
+  name       = "karpenter"
+  namespace  = "kube-system"
+  repository = var.karpenter.chart.repository
+  chart      = var.karpenter.chart.name
+  version    = var.karpenter.chart.version
+  wait       = true
+  atomic     = true # 실패하면 되돌림 (설치 실패 릴리스가 남아 다음 apply가 "cannot re-use a name"으로 막히지 않게)
+  timeout    = 600
 
   values = [yamlencode(local.kp_values)]
 
@@ -274,6 +273,7 @@ resource "helm_release" "karpenter_nodes" {
   namespace = "kube-system"
   chart     = "${path.module}/charts/karpenter-nodes"
   wait      = true
+  atomic    = true # 실패하면 되돌림
   timeout   = 600
 
   values = [yamlencode({

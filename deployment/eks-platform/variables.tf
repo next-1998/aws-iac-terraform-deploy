@@ -102,16 +102,6 @@ variable "lb_controller" {
   default = null
 }
 
-variable "chart_auth" {
-  description = "oci 차트 레지스트리 인증 { username, password } (ECR 토큰). null이면 인증 없음"
-  type = object({
-    username = string
-    password = string
-  })
-  default   = null
-  sensitive = true
-}
-
 variable "cluster_autoscaler" {
   description = <<-EOT
     Cluster Autoscaler (05-eks-node managed 노드그룹을 min~max 안에서 조정). null이면 안 만듦

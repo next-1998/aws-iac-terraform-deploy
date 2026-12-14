@@ -41,16 +41,15 @@ locals {
 resource "helm_release" "istio_base" {
   count = local.istio_on ? 1 : 0
 
-  name                = "istio-base"
-  namespace           = "istio-system"
-  create_namespace    = true
-  repository          = local.istio_charts.base.repository
-  chart               = local.istio_charts.base.name
-  version             = local.istio_charts.base.version
-  repository_username = local.istio_charts.base.repository == null ? null : try(var.chart_auth.username, null)
-  repository_password = local.istio_charts.base.repository == null ? null : try(var.chart_auth.password, null)
-  wait                = true
-  timeout             = 600
+  name             = "istio-base"
+  namespace        = "istio-system"
+  create_namespace = true
+  repository       = local.istio_charts.base.repository
+  chart            = local.istio_charts.base.name
+  version          = local.istio_charts.base.version
+  wait             = true
+  atomic           = true # 실패하면 되돌림 (설치 실패 릴리스가 남아 다음 apply가 "cannot re-use a name"으로 막히지 않게)
+  timeout          = 600
 
   values = [yamlencode({
     defaultRevision = "default"
@@ -61,15 +60,14 @@ resource "helm_release" "istio_base" {
 resource "helm_release" "istio_cni" {
   count = local.istio_on ? 1 : 0
 
-  name                = "istio-cni"
-  namespace           = helm_release.istio_base[0].namespace # base 다음
-  repository          = local.istio_charts.cni.repository
-  chart               = local.istio_charts.cni.name
-  version             = local.istio_charts.cni.version
-  repository_username = local.istio_charts.cni.repository == null ? null : try(var.chart_auth.username, null)
-  repository_password = local.istio_charts.cni.repository == null ? null : try(var.chart_auth.password, null)
-  wait                = true
-  timeout             = 600
+  name       = "istio-cni"
+  namespace  = helm_release.istio_base[0].namespace # base 다음
+  repository = local.istio_charts.cni.repository
+  chart      = local.istio_charts.cni.name
+  version    = local.istio_charts.cni.version
+  wait       = true
+  atomic     = true # 실패하면 되돌림 (설치 실패 릴리스가 남아 다음 apply가 "cannot re-use a name"으로 막히지 않게)
+  timeout    = 600
 
   values = [yamlencode({
     global = local.istio_global # priorityClassName은 차트가 system-node-critical 고정
@@ -81,15 +79,14 @@ resource "helm_release" "istio_cni" {
 resource "helm_release" "istiod" {
   count = local.istio_on ? 1 : 0
 
-  name                = "istiod"
-  namespace           = helm_release.istio_cni[0].namespace # cni 다음
-  repository          = local.istio_charts.istiod.repository
-  chart               = local.istio_charts.istiod.name
-  version             = local.istio_charts.istiod.version
-  repository_username = local.istio_charts.istiod.repository == null ? null : try(var.chart_auth.username, null)
-  repository_password = local.istio_charts.istiod.repository == null ? null : try(var.chart_auth.password, null)
-  wait                = true
-  timeout             = 600
+  name       = "istiod"
+  namespace  = helm_release.istio_cni[0].namespace # cni 다음
+  repository = local.istio_charts.istiod.repository
+  chart      = local.istio_charts.istiod.name
+  version    = local.istio_charts.istiod.version
+  wait       = true
+  atomic     = true # 실패하면 되돌림 (설치 실패 릴리스가 남아 다음 apply가 "cannot re-use a name"으로 막히지 않게)
+  timeout    = 600
 
   values = [yamlencode({
     global = merge(local.istio_global, {
@@ -115,15 +112,14 @@ resource "helm_release" "istiod" {
 resource "helm_release" "istio_gateway" {
   count = local.istio_gw_on ? 1 : 0
 
-  name                = local.istio_gw_name
-  namespace           = helm_release.istiod[0].namespace # istiod 다음 (injection webhook 필요)
-  repository          = local.istio_charts.gateway.repository
-  chart               = local.istio_charts.gateway.name
-  version             = local.istio_charts.gateway.version
-  repository_username = local.istio_charts.gateway.repository == null ? null : try(var.chart_auth.username, null)
-  repository_password = local.istio_charts.gateway.repository == null ? null : try(var.chart_auth.password, null)
-  wait                = true
-  timeout             = 900 # NLB 생성 대기
+  name       = local.istio_gw_name
+  namespace  = helm_release.istiod[0].namespace # istiod 다음 (injection webhook 필요)
+  repository = local.istio_charts.gateway.repository
+  chart      = local.istio_charts.gateway.name
+  version    = local.istio_charts.gateway.version
+  wait       = true
+  atomic     = true # 실패하면 되돌림 (설치 실패 릴리스가 남아 다음 apply가 "cannot re-use a name"으로 막히지 않게)
+  timeout    = 900  # NLB 생성 대기
 
   values = [yamlencode({
     replicaCount = var.istio.gateway.replicas
@@ -163,6 +159,7 @@ resource "helm_release" "istio_mesh" {
   namespace = helm_release.istiod[0].namespace # istiod(CRD·webhook) 다음
   chart     = "${path.module}/charts/istio-mesh"
   wait      = true
+  atomic    = true # 실패하면 되돌림
   timeout   = 300
 
   values = [yamlencode({
