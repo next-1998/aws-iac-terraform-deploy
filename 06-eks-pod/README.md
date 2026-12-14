@@ -1,6 +1,6 @@
 # 06-eks-pod — 관리용 Pod (설계 초안)
 
-> **상태**: **설계 (2026-12-10 반영: 구성요소 전부 선택형, 노드 확장 택1, 이미지 경로 규칙)** + EKS 접속 골격 (2026-12-04). 기반 구성요소 **구현함 (2026-12-10, mock 테스트만, 실계정 검증 전 → 8장)**, Istio·Kyverno·KEDA **구현함 (2026-12-13, mock 테스트만 → 9·10·11장)**. 나머지 구성요소는 6장 순서대로. 서비스용 Pod는 [07-eks-app](../07-eks-app/README.md)에서 다룹니다.
+> **상태**: **설계 (2026-12-10 반영: 구성요소 전부 선택형, 노드 확장 택1, 이미지 경로 규칙)** + EKS 접속 골격 (2026-12-04). 기반 구성요소 **구현함 (2026-12-10, mock 테스트만, 실계정 검증 전 → 8장)**, Istio·Kyverno·KEDA **구현함 (2026-12-13, mock 테스트만 → 9·10·11장)**. 나머지 구성요소는 6장 순서대로. 서비스용 Pod는 [07-eks-app](../07-eks-app/README.md)에서 다룹니다. **실계정 검증 2026-12-14 → 12장** (발견 문제 수정 전).
 
 ## 0. EKS 접속 (06·07 공용, 코드 있음)
 
@@ -28,6 +28,11 @@ EKS API가 private 전용이라 Terraform 실행 서버가 EKS 주소에 닿아�
 | AWS 자격 증명 | eksadm 인스턴스 역할 (06·07 state 버킷·Parameter Store 읽기 권한 필요) | runner가 서비스 계정 역할을 assume (다른 단계와 같은 방식) |
 
 - 04-eks는 **04-eks를 apply한 주체**도 관리자로 등록합니다. 06·07을 다른 주체로 돌리면 그 주체가 위 방법 중 하나로 관리자여야 합니다.
+
+> **2026-12-14 사용자 결정: 06·07 실행 위치는 VPC 밖** (실계정 검증에서 폐쇄망 eksadm은 IAM endpoint가 없어 06의 IAM 역할 생성이 실패함, 12장)
+> - **한 환경 배포 (GitLab 없음): 작업자 PC**. AWS API(IAM 포함)는 PC 인터넷으로. EKS 비공개 endpoint는 고객 VPN·전용선 + DNS가 있으면 그 경로, 없으면 **SSM 포트 포워딩**(eksadm 경유, 2026-12-14 확인): `aws ssm start-session --target <eksadm ID> --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters host=<EKS 주소 이름>,portNumber=443,localPortNumber=443` + hosts에 `127.0.0.1 <EKS 주소 이름>` (로컬 443은 관리자 권한). PC 역할(04-eks를 apply한 주체면 자동)이 클러스터 관리자, PC에 AWS CLI·session-manager-plugin
+> - **GitLab 환경 구성 후: GitLab Runner**(cicd 03-runner). IAM은 `egress.proxy`(폐쇄망)·NAT. 남은 준비물: EKS 주소 DNS(Resolver inbound endpoint + forwarding rule), Runner → 서비스 VPC 경로(TGW), cluster SG 443에 Runner 대역, Runner 역할 관리자 등록(`admin_role_arns` 또는 `eks_exec_role_arn`), job 이미지에 AWS CLI·kubernetes·helm provider mirror
+> - ①(eksadm)은 06이 IAM 역할을 만들지 않는 구성·확인용으로만
 
 ## 1. 한눈에 보기
 
@@ -261,12 +266,16 @@ helm push aws-load-balancer-controller-3.7.1.tgz oci://$R/charts
 | `docker.io/istio/pilot:1.32.1` | `docker-hub/istio/pilot:1.32.1` |
 | `docker.io/istio/proxyv2:1.32.1` | `docker-hub/istio/proxyv2:1.32.1` (sidecar·gateway) |
 | `docker.io/istio/install-cni:1.32.1` | `docker-hub/istio/install-cni:1.32.1` |
-| 차트 `https://istio-release.storage.googleapis.com/charts` base·cni·istiod·gateway 1.32.1 | `charts/base`, `charts/cni`, `charts/istiod`, `charts/gateway` (태그 1.32.1) |
+| 차트 base·cni·istiod·gateway 1.32.1 (GitHub 릴리스 묶음 안 `manifests/charts`) | `charts/base`, `charts/cni`, `charts/istiod`, `charts/gateway` (태그 1.32.1) |
 
 ```bash
 for i in pilot proxyv2 install-cni; do skopeo copy --all docker://docker.io/istio/$i:1.32.1 docker://$R/docker-hub/istio/$i:1.32.1; done
-helm repo add istio https://istio-release.storage.googleapis.com/charts
-for c in base cni istiod gateway; do helm pull istio/$c --version 1.32.1 && helm push $c-1.32.1.tgz oci://$R/charts; done
+# 차트: 2026-12-14 확인 — helm 저장소 istio-release.storage.googleapis.com/charts는 403, OCI(gcr.io·registry.istio.io)는 1.30.x까지만
+#   → GitHub 릴리스 묶음(공식 sha256 확인)에서 차트 폴더를 helm package
+V=1.32.1; curl -LO https://github.com/istio/istio/releases/download/$V/istio-$V-linux-amd64.tar.gz{,.sha256} && sha256sum -c istio-$V-linux-amd64.tar.gz.sha256
+tar xzf istio-$V-linux-amd64.tar.gz
+for d in base istio-cni istio-control/istio-discovery gateway; do helm package istio-$V/manifests/charts/$d --version $V --app-version $V; done
+for c in base cni istiod gateway; do helm push $c-$V.tgz oci://$R/charts; done   # 차트 이름: base, cni, istiod, gateway
 ```
 
 - Istio 1.32 지원 Kubernetes: 1.33~1.37 (Istio 문서 "Supported Releases"). 클러스터를 올릴 때 Istio 버전도 확인
@@ -376,3 +385,31 @@ helm repo add kedacore https://kedacore.github.io/charts && helm pull kedacore/k
 - 권한 목록이 scaler가 실제로 부르는 API와 맞는지 (CloudTrail AccessDenied 확인)
 - metrics server·webhooks 1개로 충분한지, mgmt 배치
 - 지울 때 ScaledObject가 남아 있으면 CRD 삭제가 막히지 않는지 (앱 먼저 지우기)
+
+## 12. 실계정 검증 결과 (2026-12-14, 테스트 계정, 폐쇄망 `enable_public = false`)
+
+배포: 00 → 01 → 02-shared → 02-s3 → 04-eks → 05-eks-node (mgmt t3.medium 2, svc t3.medium 1, 클러스터 1.37) → 06 단계별 → 07 → 전체 destroy.
+
+### 실행 위치 (발견 → 결정: VPC 밖, 0장)
+
+- **eksadm(폐쇄망 VPC 안)에서 06을 apply할 수 없음**: IAM endpoint가 없어 IAM API에 못 닿음(`aws iam` 시간 초과). 06은 Pod Identity 역할(lbc·ca·karpenter·keda)과 Karpenter 노드 역할·인스턴스 프로필을 만듦 → plan은 되지만 apply는 IAM에서 실패
+- 이번 검증은 test-iac(VPC 밖, 인터넷)에서 실행하고, EKS 비공개 endpoint는 **SSM 포트 포워딩**(`AWS-StartPortForwardingSessionToRemoteHost`, eksadm 경유, 로컬 443 + hosts에 endpoint 이름)으로 붙음 = 0장 "② VPC 밖 실행 서버" 방식과 같음
+- **사용자 결정 (2026-12-14)**: 한 환경 배포는 **작업자 PC**(EKS는 VPN 또는 SSM 포트 포워딩), GitLab 구성 후에는 **GitLab Runner** (0장)
+
+### 결과
+
+| 단계 | 결과 |
+|---|---|
+| ① 기반 + Cluster Autoscaler (12개) | 통과. gp3 기본(옛 gp2는 기본 표시 없음), IngressClass `alb` 기본, PriorityClass 2개. LB Controller: 내부 ALB 생성·삭제. CA: Pending Pod로 svc 노드그룹 1 → 2 (Pod Identity, 폐쇄망 `autoscaling` endpoint) |
+| ② Karpenter로 교체 (25 추가·4 삭제) | 통과. EC2NodeClass 조건 모두 True, 약 70초 만에 노드 추가 (04 svc 칸 서브넷, SG = svc 노드그룹 + 클러스터, `ipf-kpnode-01`, IMDSv2 hop 2, 루트 50GB gp3 ebs 키 암호화, 라벨 `iac/role=svc`). 빈 노드 consolidation 삭제 |
+| ③ Istio·Kyverno·KEDA | 통과 (세 번째 시도, 아래 문제 1·2). istiod 2·gateway 2·cni 모든 노드, internal NLB `<np>-nlb-istio-01`. Kyverno ValidatingPolicy 3개 Ready, 앱 namespace 리포트 pass, fluent-bit·kube-state-metrics namespace는 fail 리포트 (제외 목록 보정 검토). KEDA 4개 Pod |
+| ⑤ KEDA `aws_scalers = ["sqs"]` | 통과. TriggerAuthentication `podIdentity.provider: aws`(identityOwner keda) + SQS 30건 → 2 → 4. **Pod Identity 자격 증명으로 동작 → KEDA에 IRSA 필요 없음**. 단 나중에 켜면 operator 재시작 필요 (아래 문제 4) |
+| 07 앱 (nginx-unprivileged) | 통과. namespace 라벨(istio-injection, Pod Security), sidecar 2/2, Ingress `istio` → gateway NLB → 200 |
+
+### 발견한 문제 (수정 전)
+
+1. **OCI 차트 Helm 릴리스가 apply마다 업그레이드됨**: `aws_ecr_authorization_token`이 plan마다 새 토큰 → `repository_password`가 바뀜 → apply 직후 plan도 변경. 모든 OCI 릴리스 revision이 계속 올라감. 수정안: 토큰을 helm provider `registries`로 옮기고 `helm_release`의 `repository_username·password` 제거 (helm 3.3.0 지원 확인)
+2. **LB Controller webhook 인증서 교체로 다른 릴리스 실패**: 1번 때문에 LBC가 업그레이드될 때마다 webhook 인증서가 새로 만들어지고, 바로 뒤 istiod 설치가 `mservice.elbv2.k8s.aws` 호출에서 x509 오류. 실패한 `istiod` 릴리스가 클러스터에 남아 다음 apply가 "cannot re-use a name" → `helm uninstall` 후 성공. 1번 수정 + 검토: LBC 값 `keepTLSSecret`, `helm_release` `cleanup_on_fail`
+3. **mgmt 노드 용량**: 06을 모두 켜면 mgmt t3.medium 2대로 CPU 부족 (Kyverno Pod Pending). Karpenter 방식에서는 mgmt 노드그룹을 늘리는 주체가 없음 → 손으로 3대. 06 README에 mgmt 크기 안내 필요 (켜는 구성요소별 requests 합)
+4. **KEDA aws_scalers를 나중에 켜면 operator가 노드 역할을 씀**: Pod Identity 연결은 Pod 시작 때만 주입 → 연결 후 `kubectl -n keda rollout restart deploy/keda-operator` 필요 (Helm 값이 같으면 Pod 재시작 없음). 수정안: 연결 ID를 Pod 주석(podAnnotations)에 넣어 바뀌면 재시작
+5. 작은 것: istiod·gateway 2개가 같은 노드에 뜸 (분산 규칙 없음), Karpenter 노드 EC2 Name이 호스트 이름 (이름 규칙과 다름), 06 계약 `placement.svc.tolerations`에 사이트 taint가 없음 (svc 노드그룹 taint가 있으면 07 앱이 못 올라감 — 이번엔 taint 없는 Karpenter 노드에 뜸)
