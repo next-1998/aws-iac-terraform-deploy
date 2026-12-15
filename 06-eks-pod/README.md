@@ -427,7 +427,20 @@ helm repo add kedacore https://kedacore.github.io/charts && helm pull kedacore/k
 
 **새로 발견한 문제 (수정함, mock 테스트 33개 통과, 실계정 새로 설치로 확인)** — 지난번은 06을 단계별(①→②→③)로 깔아 드러나지 않았음. 한 번에 설치하면:
 
-6. **LB Controller와 동시에 설치되는 릴리스 실패**: LBC webhook `mservice.elbv2.k8s.aws`(failurePolicy Fail)가 모든 Service 생성에 걸림 → LBC Pod가 준비되기 전 Karpenter·KEDA Service 생성이 "no endpoints available for service aws-load-balancer-webhook-service"로 실패. Karpenter가 없으니 svc 노드가 없어 Istio gateway도 시간 초과. **수정**: 처음엔 LBC 릴리스 이름을 각 Pod 주석에 넣는 값 참조로 고쳐 실계정 새로 설치로 확인. 이후 **사용자 결정으로 LB Controller를 필수**로 바꾸고 순서를 `depends_on = [helm_release.lbc]`(CA·Karpenter·istio-base·Kyverno·KEDA)로 바꿈 (Helm 릴리스끼리라 plan 부작용 없음, mock 테스트 33개 통과, 실계정 재확인 전)
+6. **LB Controller와 동시에 설치되는 릴리스 실패**: LBC webhook `mservice.elbv2.k8s.aws`(failurePolicy Fail)가 모든 Service 생성에 걸림 → LBC Pod가 준비되기 전 Karpenter·KEDA Service 생성이 "no endpoints available for service aws-load-balancer-webhook-service"로 실패. Karpenter가 없으니 svc 노드가 없어 Istio gateway도 시간 초과. **수정**: 처음엔 LBC 릴리스 이름을 각 Pod 주석에 넣는 값 참조로 고쳐 실계정 새로 설치로 확인. 이후 **사용자 결정으로 LB Controller를 필수**로 바꾸고 순서를 `depends_on = [helm_release.lbc]`(CA·Karpenter·istio-base·Kyverno·KEDA)로 바꿈 (Helm 릴리스끼리라 plan 부작용 없음, mock 테스트 33개 통과, **2026-12-15 실계정 재확인 통과**, 아래)
 7. **Kyverno 설치 전 훅이 노드를 못 찾음**: `kyverno-check-legacy-policies` Job(차트 3.10 `upgrade.legacyPolicyCheck`)은 컨트롤러 배치 값을 쓰지 않고 `global.nodeSelector·tolerations`를 씀 → 모든 노드에 taint가 있으면(mgmt taint + 사이트 taint, Karpenter 노드 없음) Pending → 120초 뒤 실패. 되돌리기의 삭제 전 훅(scale-to-zero)도 서비스 계정이 없어 실패 → 릴리스가 남음. **수정**: Kyverno `global.nodeSelector·tolerations` = mgmt 배치 (훅 Job 모두)
 
 새로 설치 결과: 44개 한 번에 apply 성공 (LBC 28초 → istiod·Karpenter·KEDA·gateway·Kyverno 순), 다시 plan 변경 0.
+
+### LB Controller 필수화 재확인 (2026-12-15, `51c2d50`)
+
+기반 00 → 01 → 02-shared → 04 → 05 (mgmt t3.large 3) 새로 배포, 06 설정 = Karpenter·Istio·Kyverno·KEDA(sqs) 전부.
+
+| 확인 | 결과 |
+|---|---|
+| 기존 배포 이동: 6차 코드(`c2d4a2b`)로 06 설치(44개) → 7차 코드로 plan | `moved` 2건(LBC 릴리스, LBC Pod Identity 연결)은 주소만 이동. 변경 5건(istio gateway·istiod·karpenter·keda·kyverno)은 6차 순서용 주석 `iac/lb-controller` 제거뿐 — 6차 코드로 배포한 곳에서 한 번만 생김 |
+| 그 apply 뒤 다시 plan | 변경 0 |
+| 06 지우고 7차 코드로 새로 설치 | 44개 한 번에 성공 (약 4분), 다시 plan 변경 0. Pod 89개 Running (+ Kyverno 마이그레이션 Job 완료) |
+| 07 앱(IngressClass `istio`) | apply 5개, 다시 plan 변경 0. 앱 Pod에서 NLB 주소로 요청 → 200 (생성 직후 첫 요청은 503, 10초 뒤 200) |
+
+tfvars의 옛 `lb_controller = { enabled = true }`는 입력 형식에 없는 속성이라 무시됨 (6차 코드 설치에만 씀, 7차 확인은 그 줄을 뺀 파일로 함).

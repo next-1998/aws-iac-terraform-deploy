@@ -44,12 +44,16 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
-- **2026-12-14 7차 (LB Controller 필수화, mock 테스트만, 실계정 재확인 전)**
+- **2026-12-15 (7차 LB Controller 필수화 실계정 재확인 통과, 전체 destroy)** — 06 README 12장 "LB Controller 필수화 재확인"
+  - 기반 00 → 01 → 02-shared → 04 → 05 (mgmt t3.large 3) → 06을 6차 코드(`c2d4a2b`)로 설치 → 7차 코드(`51c2d50`)로 plan: `moved` 2건 + 6차 주석 `iac/lb-controller` 제거 5건(한 번만) → apply → plan 변경 0 → 06 지우고 새로 설치 44개 한 번에(약 4분) → plan 변경 0 → 07 앱 apply·plan 0·NLB 경유 200 → 전체 destroy
+  - 서버(커밋 안 함): `~/verify-1215.sh`, `~/destroy-1215.sh`, 06 `test-p7.tfvars`(p5에서 `lb_controller` 줄 뺌), 05 test.tfvars는 destroy 뒤 원래대로(`test.tfvars.pre-1215`)
+  - 다음: Argo CD 결정 (아래 7차), 고칠 것 3(mgmt 노드 크기 안내)·5(작은 것), GitLab에서 06 실행 준비·검증, ⑤ External Secrets·Prometheus·Grafana
+- **2026-12-14 7차 (LB Controller 필수화, 2026-12-15 실계정 재확인 통과)**
   - **사용자 결정**: LB Controller는 선택이 아니라 **필수**. 순서는 **depends_on**으로 (Helm 릴리스끼리라 plan 부작용 없음. module·data source에 거는 depends_on은 계속 피함)
   - 06 `lb_controller.enabled` 없앰 (`lbc_on = true`), "gateway인데 lb_controller 꺼짐" 에러 제거. eks-platform `lb_controller` nullable = false, `helm_release.lbc`·`module.lbc_pod_identity` count 제거 + `moved` 블록, CA·Karpenter·istio-base·Kyverno·KEDA에 `depends_on = [helm_release.lbc]` (6차의 `after_lbc` 주석·gateway Service 주석 `iac/lb-controller` 제거)
   - 테스트: 파일 기본값으로 image_registry·network_base·LB Controller 이미지·차트 반입 (모든 run), 06 33개(connects_with_contract에 "06을 켜면 LB Controller 항상" assert), 07 16·04 17·05 24 통과, fmt·nested_checks 통과
   - 문서: 06 README 3장(LB Controller만 필수)·표·9장 순서·12장 문제 6, tfvars 예시, 07 IngressClass 없음 메시지
-  - 실계정 확인 필요: 06 한 번에 설치 → 다시 plan 변경 0 → destroy (기존 배포는 moved로 state 이동만, 변경 없는지)
+  - ~~실계정 확인 필요~~ → 2026-12-15 통과 (위)
   - 다음: Argo CD 결정 대기 (아래), 고칠 것 3·5, GitLab 06 실행
   - **Argo CD 검토 (2026-12-15, 사용자 결정 대기, 구현 안 함)** — 정할 것 3가지, Claude 추천:
     - ① 배포 방식: pull(GitOps, Argo CD가 GitLab·ECR에서 가져감) 추천. push(Runner가 helm·kubectl)는 Runner→EKS 비공개 endpoint 경로(TGW·Resolver DNS·cluster SG 443) 필요. 06 자체는 IAM을 만들므로 계속 Runner/작업자 PC에서 Terraform
