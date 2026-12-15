@@ -72,11 +72,11 @@ run "central_logs_without_local_log_bucket" {
 run "account_security_defaults" {
   command = plan
   assert {
-    condition     = module.ebs_encryption_by_default.enabled == true
+    condition     = module.ebs_encryption_by_default[0].enabled == true
     error_message = "EBS 기본 암호화가 켜져야 함"
   }
   assert {
-    condition     = module.imds_defaults.http_tokens == "required"
+    condition     = module.imds_defaults[0].http_tokens == "required"
     error_message = "IMDSv2 필수여야 함"
   }
   assert {
@@ -387,4 +387,89 @@ run "reject_cloudtrail_without_bucket" {
     cloudwatch_logs_destination_arn = "arn:aws:logs:ap-northeast-2:333333333333:destination:central-cwlogs"
   }
   expect_failures = [output.cloudtrail_check]
+}
+
+# ── 배포 방식 (deploy_mode, 2026-12-15) ──
+run "mode_standalone_by_default" {
+  # 기본은 이전 동작과 같음: 계정 기본값 모두 관리, 실행 역할 없음
+  command = plan
+  assert {
+    condition     = var.deploy_mode == "standalone" && alltrue(values(output.deploy_mode.manages)) && output.deploy_mode.exec_role == null && length(module.exec_role) == 0
+    error_message = "standalone: ${jsonencode(output.deploy_mode)}"
+  }
+  assert {
+    condition     = length(module.ebs_default_kms_key) == 1 && length(module.backup_region_settings) == 1 && length(module.rds_os_metrics_log) == 1 && length(module.cloudtrail) == 1
+    error_message = "standalone은 계정 기본값·CloudTrail·RDSOSMetrics를 관리"
+  }
+}
+
+run "mode_with_cicd_skips_account_defaults" {
+  # 한 계정에 CI/CD 포함: 계정·리전 기본값은 cicd 00-bootstrap이 관리 → 건너뜀, 같은 계정 Runner용 실행 역할
+  command = plan
+  variables {
+    deploy_mode = "with_cicd"
+  }
+  assert {
+    condition     = length(module.ebs_encryption_by_default) == 0 && length(module.ebs_default_kms_key) == 0 && length(module.imds_defaults) == 0 && length(module.s3_account_public_access_block) == 0 && length(module.backup_region_settings) == 0
+    error_message = "with_cicd: 계정 기본값을 만들면 안 됨"
+  }
+  assert {
+    condition     = length(module.rds_os_metrics_log) == 0 && length(module.cloudtrail) == 0 && length(local.cloudtrail_bucket_statements) == 0
+    error_message = "with_cicd: CloudTrail·RDSOSMetrics도 cicd 00-bootstrap이 관리"
+  }
+  assert {
+    condition     = module.exec_role[0].name == "hw-iac-dev-an2-role-terraform-01" && output.deploy_mode.exec_role.trusted == "arn:aws:iam::111111111111:role/*-role-runner-01"
+    error_message = "with_cicd 실행 역할: ${jsonencode(output.deploy_mode.exec_role)}"
+  }
+  assert {
+    # 계정 단위 파라미터·버킷·키는 그대로 (사이트 단계가 읽음)
+    condition     = toset(keys(module.parameters.names)) == toset(["state", "logs", "kms", "naming", "tools"])
+    error_message = "파라미터: ${jsonencode(keys(module.parameters.names))}"
+  }
+}
+
+run "mode_with_cicd_item_override" {
+  # 항목 값이 방식 기본값보다 우선 (예: 이 사이트 쪽에서 CloudTrail은 따로 둠)
+  command = plan
+  variables {
+    deploy_mode = "with_cicd"
+    cloudtrail  = { enabled = true }
+  }
+  assert {
+    condition     = length(module.cloudtrail) == 1 && length(module.ebs_default_kms_key) == 0
+    error_message = "항목 값 우선: ${jsonencode(output.deploy_mode.manages)}"
+  }
+}
+
+run "mode_service_trusts_devops_runner" {
+  # 계정 분리: 계정 기본값은 여기서 관리, DevOps 계정 Runner용 실행 역할
+  command = plan
+  variables {
+    deploy_mode = "service"
+    cicd_runner = { account_id = "222222222222" }
+  }
+  assert {
+    condition     = alltrue(values(output.deploy_mode.manages)) && output.deploy_mode.exec_role.trusted == "arn:aws:iam::222222222222:role/*-role-runner-01"
+    error_message = "service: ${jsonencode(output.deploy_mode)}"
+  }
+  assert {
+    condition     = module.exec_role_policy[0].policy_arns == { admin = "arn:aws:iam::aws:policy/AdministratorAccess" }
+    error_message = "실행 역할 권한 기본값: ${jsonencode(module.exec_role_policy[0].policy_arns)}"
+  }
+}
+
+run "reject_service_without_devops_account" {
+  command = plan
+  variables {
+    deploy_mode = "service"
+  }
+  expect_failures = [var.cicd_runner]
+}
+
+run "reject_unknown_deploy_mode" {
+  command = plan
+  variables {
+    deploy_mode = "controltower"
+  }
+  expect_failures = [var.deploy_mode]
 }

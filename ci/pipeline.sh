@@ -4,7 +4,7 @@
 #   ci/pipeline.sh plan      대상(사이트·단계)마다 plan → .plans/<사이트>/<단계>/
 #   ci/pipeline.sh policy    conftest 정책 검사 (plan JSON, policies/)
 #   ci/pipeline.sh security  Trivy 보안 검사 (plan JSON)
-#   ci/pipeline.sh apply     plan 파일 그대로 apply (웹 실행, 기본 브랜치, 사람이 눌러야 실행)
+#   ci/pipeline.sh apply     plan 파일 그대로 apply (웹 실행, 기본 브랜치. APPLY_MODE=auto는 site.env AUTO_APPLY=true 사이트만)
 #
 # 도구는 참고 방식대로 도구 버킷(DevOps 계정, Runner 역할)에서 받습니다:
 #   aws s3api get-object --bucket $TOOLS_BUCKET --key <도구>/<버전>/linux-amd64/<파일>
@@ -147,7 +147,7 @@ targets() {
 # 사이트 계정
 ############################################################
 use_site() { # <사이트>: site.env 읽고 대상 계정 역할 assume (부른 subshell 안에서만 유효)
-  unset TF_STATE_BUCKET TF_STATE_REGION TF_ROLE_ARN
+  unset TF_STATE_BUCKET TF_STATE_REGION TF_ROLE_ARN AUTO_APPLY
   . "config/$1/site.env"
   [ -n "${TF_STATE_BUCKET:-}" ] || die "config/$1/site.env에 TF_STATE_BUCKET 없음"
   export AWS_REGION="${TF_STATE_REGION:-ap-northeast-2}"
@@ -253,13 +253,20 @@ cmd_apply() {
   [ "$(echo "$f" | grep -c .)" = 1 ] || die "apply는 plan 하나만 (사이트·단계 하나)"
   read -r site stage mode < "$f"
   [ "$site" = "$SITE" ] && [ "$stage" = "$STAGE" ] || die "plan 대상($site/$stage)과 입력($SITE/$STAGE)이 다름"
+  # 자동 모드는 사이트가 허용해야만 (운영 사이트는 AUTO_APPLY를 넣지 않음 → 실수로 auto를 골라도 여기서 멈춤)
+  local apply_mode="${APPLY_MODE:-manual}"
+  case "$apply_mode" in manual|auto) ;; *) die "APPLY_MODE는 manual 또는 auto: $apply_mode" ;; esac
+  if [ "$apply_mode" = auto ]; then
+    [ "$(. "config/$site/site.env"; echo "${AUTO_APPLY:-false}")" = true ] ||
+      die "사이트 $site는 자동 apply를 허용하지 않음 (config/$site/site.env AUTO_APPLY=true 필요). APPLY_MODE=manual로 다시 실행하세요"
+  fi
   (
     use_site "$site"
     out="$PLANS/$site/$stage"
     cd "$stage"
     cp "$out/.terraform.lock.hcl" .
     tf_init "$site" "$stage"
-    log "$site / $stage apply ${mode} (검토한 plan 그대로)"
+    log "$site / $stage apply ${mode} (검사를 통과한 plan 그대로, APPLY_MODE=$apply_mode)"
     terraform apply -input=false -lock-timeout=5m -no-color "$out/tfplan"
   )
 }

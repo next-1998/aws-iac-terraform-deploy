@@ -123,7 +123,19 @@ variable "kms_key_administrators" {
 variable "manage_s3_account_public_access_block" {
   description = "계정 단위 S3 퍼블릭 차단을 이 state에서 관리. 계정 전체 설정이라 여러 리전에서 이 단계를 실행하면 한 리전만 true"
   type        = bool
-  default     = true
+  default     = null # 비우면 deploy_mode (with_cicd면 false, 그 외 true)
+}
+
+variable "manage_ebs_encryption_default" {
+  description = "EBS 기본 암호화 켜기 + 기본 키를 ebs CMK로 (리전 단위). null이면 deploy_mode (with_cicd면 false: cicd 00-bootstrap이 관리)"
+  type        = bool
+  default     = null
+}
+
+variable "manage_imds_defaults" {
+  description = "새 인스턴스 메타데이터 기본값 IMDSv2 필수 (리전 단위). null이면 deploy_mode (with_cicd면 false)"
+  type        = bool
+  default     = null
 }
 
 variable "separate_tfstate_key" {
@@ -230,7 +242,7 @@ variable "backup_resource_types" {
 variable "manage_backup_region_settings" {
   description = "AWS Backup 리전 설정(백업할 리소스 유형 켜기)을 이 단계에서 관리. 서드파티 백업을 쓰는 사이트는 false (02-shared enable_backup = false와 같이)"
   type        = bool
-  default     = true
+  default     = null # 비우면 deploy_mode (with_cicd면 false, 그 외 true)
 }
 
 variable "cloudwatch_log_retention_days" {
@@ -245,7 +257,7 @@ variable "manage_rds_os_metrics_log_group" {
     RDS가 이미 만들어 둔 계정이면 apply 전에 가져오기: terraform import 'module.rds_os_metrics_log[0].aws_cloudwatch_log_group.this' RDSOSMetrics
   EOT
   type        = bool
-  default     = true
+  default     = null # 비우면 deploy_mode (with_cicd면 false, 그 외 true)
 }
 
 variable "naming" {

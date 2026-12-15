@@ -50,6 +50,25 @@ Parameter Store
 /iac/<site>/03-opensearch/opensearch
 ```
 
+## 배포 방식 (00-bootstrap `deploy_mode`)
+
+| | `standalone` (기본) | `with_cicd` | `service` |
+|---|---|---|---|
+| 구성 | CI/CD 없음, 작업자 PC에서 모든 단계 | 한 계정에 CI/CD(cicd repo)와 사이트를 같이 | DevOps 계정 CI/CD가 이 서비스 계정을 배포 |
+| 00-bootstrap | PC | PC | PC (이 계정) |
+| 01 ~ 07 | PC | GitLab Runner (같은 계정 실행 역할 assume) | GitLab Runner (이 계정 실행 역할 assume, 교차 계정) |
+| 계정·리전 기본값 (EBS 기본 암호화·키, IMDSv2, S3 계정 퍼블릭 차단, Backup 리전 설정), CloudTrail, RDSOSMetrics | 이 단계 | **cicd repo 00-bootstrap** (여기서 건너뜀) | 이 단계 |
+| 실행 역할 `<접두어>-role-terraform-01` | 없음 | 만듦 (같은 계정 `*-role-runner-01`만 신뢰) | 만듦 (`cicd_runner.account_id`의 `*-role-runner-01`만 신뢰) |
+| TGW | 고객 TGW 또는 없음 | 같은 계정 TGW (`tgw_id`) | DevOps TGW를 RAM으로 공유받음 (같은 Organization이면 초대 수락 없음) |
+| EKS 06·07 접속 | PC: VPN·사내 DNS 또는 SSM 포트 포워딩 (06 README 0장) | Runner: 01 `resolver_inbound` + `Use-ekscp` + cicd 01 `dns_forwards` + 04 클러스터 SG 443 | 같음 |
+| IAM API (06이 역할을 만듦) | PC 인터넷 | Runner NAT·프록시 (cicd 03-runner `egress`) | 같음 |
+
+- 항목별 값(`manage_*`, `cloudtrail.enabled`)을 넣으면 방식 기본값보다 우선합니다.
+- 실행 역할 ARN(00-bootstrap 출력 `deploy_mode.exec_role`)은 cicd repo 03-runner `execution_role.arns`, 파이프라인 `config/<사이트>/site.env` `TF_ROLE_ARN`, 06·07을 Runner에서 돌리면 04-eks `eks_cluster.admin_role_arns`에 넣습니다.
+- `with_cicd`: cicd repo 00-bootstrap은 `/iac/_devops/00-bootstrap`에 값을 남기므로 이 repo(`/iac/_account/00-bootstrap`)와 겹치지 않습니다. VPC 이름(`naming.vpc`)은 두 repo가 다르게 정합니다.
+- 서버 볼륨(eksadm, 03-compute, EKS 노드)은 00-bootstrap ebs 키를 직접 지정하므로 계정 EBS 기본 키를 누가 관리하든 이 사이트 키로 암호화됩니다.
+- Control Tower(조직 단위 계정 생성·기본값)는 이 값에 넣지 않았습니다. 구성할 때 따로 설계합니다.
+
 ## 배포 순서
 
 ```bash

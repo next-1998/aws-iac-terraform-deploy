@@ -50,10 +50,12 @@ data "aws_ssm_parameter" "bootstrap_kms" {
 }
 
 locals {
-  network         = { for k, p in data.aws_ssm_parameter.network : k => jsondecode(p.insecure_value) }
-  shared          = try(jsondecode(data.aws_ssm_parameter.shared[0].insecure_value), {})
-  bootstrap_kms   = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms[0].insecure_value), {})
-  logs_kms_key    = try(local.bootstrap_kms.key_arns.logs, null)
+  network       = { for k, p in data.aws_ssm_parameter.network : k => jsondecode(p.insecure_value) }
+  shared        = try(jsondecode(data.aws_ssm_parameter.shared[0].insecure_value), {})
+  bootstrap_kms = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms[0].insecure_value), {})
+  logs_kms_key  = try(local.bootstrap_kms.key_arns.logs, null)
+  # EBS 키를 직접 지정 (계정 EBS 기본 키에 기대지 않음: deploy_mode with_cicd면 기본 키는 cicd 00-bootstrap 것, 2026-12-15)
+  ebs_kms_key     = try(local.bootstrap_kms.key_arns.ebs, null)
   backup_tag_keys = try(local.shared.backup_tag_keys, {})
   # 02-shared EC2 운영 Lambda (예전 02-shared 계약에는 없음 → 꺼짐)
   ebs_grow        = try(local.shared.ebs_grow, { enabled = false, lambda_arn = null, tag_key = "EBS_AUTO_GROW", alarm_mark = "-ebsgrow-" })
@@ -90,6 +92,7 @@ module "ec2_eksadm" {
   count  = local.eksadm_on ? 1 : 0
 
   protect_volumes = local.protect.ec2_volumes
+  kms_key_id      = local.ebs_kms_key
 
   common              = module.eksadm_common[0].contract
   ami                 = var.eksadm.ami

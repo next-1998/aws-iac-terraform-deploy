@@ -38,6 +38,8 @@ data "aws_ssm_parameter" "bootstrap_logs" {
 locals {
   network = { for k, p in data.aws_ssm_parameter.network : k => jsondecode(p.insecure_value) }
   shared  = jsondecode(data.aws_ssm_parameter.shared.insecure_value)
+  # EBS 키를 직접 지정 (계정 EBS 기본 키에 기대지 않음: deploy_mode with_cicd면 기본 키는 cicd 00-bootstrap 것, 2026-12-15)
+  ebs_kms_key = try(jsondecode(data.aws_ssm_parameter.bootstrap_kms.insecure_value).key_arns.ebs, null)
 
   # 02-shared에 실제로 있는 백업 플랜 (backup_plans 입력 검사용). 백업을 끈 사이트는 빈 목록
   backup_plans_known   = keys(try(local.shared.backup_tag_keys, {}))
@@ -100,6 +102,7 @@ module "ec2_was" {
   count  = var.was.enabled ? 1 : 0
 
   protect_volumes         = local.protect.ec2_volumes
+  kms_key_id              = local.ebs_kms_key
   alb_deletion_protection = local.protect.alb
 
   common              = module.ec2_common.contract
@@ -133,6 +136,7 @@ module "ec2_webide" {
   count  = var.webide.enabled ? 1 : 0
 
   protect_volumes         = local.protect.ec2_volumes
+  kms_key_id              = local.ebs_kms_key
   alb_deletion_protection = local.protect.alb
 
   common              = module.ec2_common.contract

@@ -180,7 +180,7 @@ module "cwlogs_account_subscription" {
 ############################################################
 module "rds_os_metrics_log" {
   source = "../../aws-iac-terraform-module/module/monitor_log/aws-cloudwatch-workload/loggroup"
-  count  = var.manage_rds_os_metrics_log_group ? 1 : 0
+  count  = local.manage.rds_os_metrics_log ? 1 : 0
 
   name              = "RDSOSMetrics"
   retention_in_days = var.cloudwatch_log_retention_days

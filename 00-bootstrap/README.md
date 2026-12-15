@@ -51,7 +51,15 @@ AWS 권장 방식(서비스 주체 `logdelivery.elasticloadbalancing.amazonaws.c
 terraform -chdir=00-bootstrap init && terraform -chdir=00-bootstrap test
 ```
 
-## 계정·리전 보안 기본값 (필수, `account_defaults.tf`)
+## 배포 방식 (`deploy_mode`, `deploy_mode.tf`)
+
+`standalone`(기본, CI/CD 없음) · `with_cicd`(한 계정에 CI/CD 포함) · `service`(DevOps 계정 CI/CD가 배포). 방식별 차이는 루트 [README.md](../README.md) "배포 방식".
+
+- `with_cicd`: 아래 계정·리전 기본값과 CloudTrail·RDSOSMetrics를 만들지 않음 (cicd repo 00-bootstrap이 관리). 항목 값(`manage_ebs_encryption_default`, `manage_imds_defaults`, `manage_s3_account_public_access_block`, `manage_backup_region_settings`, `manage_rds_os_metrics_log_group`, `cloudtrail.enabled`)을 넣으면 그 값이 우선
+- `with_cicd`·`service`: 실행 역할 `<접두어>-role-terraform-01`을 만듦. 신뢰 = `cicd_runner.account_id`(비우면 이 계정)의 `cicd_runner.role_pattern`(기본 `*-role-runner-01`) 역할만 (`aws:PrincipalArn` 조건. Runner를 다시 만들어도 신뢰 유지). 권한 기본 AdministratorAccess (`cicd_runner.policy_arns`로 줄임). 출력 `deploy_mode.exec_role`
+- 다른 사람과 같이 쓰는 계정이면 `standalone`·`service`에서도 계정 단위 항목을 `manage_* = false`로 끌 수 있습니다
+
+## 계정·리전 보안 기본값 (`account_defaults.tf`, `with_cicd`면 건너뜀)
 
 이 단계에서 보안 기본값을 먼저 적용하고, 이후 단계는 그 위에 필요한 것만 추가합니다.
 

@@ -46,6 +46,26 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-15 3차 (한 계정 with_cicd + GitLab 전체 리소스 배포 실계정 검증 완료, destroy는 진행 중 → 다른 환경에서 마무리)** — 세 repo 같이
+  - **사용자 결정: 배포 방식 3가지** = 00-bootstrap `deploy_mode` (`00-bootstrap/deploy_mode.tf`, 루트 README "배포 방식")
+    - `standalone`(기본, CI/CD 없이 바로 배포) / `with_cicd`(한 계정에 DevOps(cicd repo)와 같이: 계정 공통 설정(EBS 기본 암호화·키, IMDS, S3 계정 PAB, Backup 리전 설정, RDSOSMetrics 로그 그룹, CloudTrail)은 cicd 00이 관리, 항목별 `manage_*`로 덮어쓰기) / `service`(다른 계정 DevOps Runner로 배포: `cicd_runner.account_id` 필수)
+    - with_cicd·service: Runner가 assume할 실행 역할 `<np>-role-terraform-01` 생성 (신뢰 = Runner 계정 root + `aws:PrincipalArn` `*-role-runner-01`, 기본 AdministratorAccess)
+    - Control Tower용은 **나중에 따로** (deploy 구조가 바뀔 수 있음, 사용자)
+    - standalone → with_cicd 전환 시 계정 기본 설정 모듈은 `terraform state rm` 필요 (moved 블록은 `[0]`까지만)
+  - 03-compute·04-eks EC2 볼륨에 bootstrap EBS 키 (`kms_key_id`) — with_cicd면 계정 기본 키가 cicd 키라서
+  - **CI 수정 (실계정에서 발견)**: ① plan artifacts에 `deployment/*/.build/` (Lambda zip. 없으면 02-shared·03-database apply 실패), `expose_as` 제거 (glob 경로와 같이 못 씀) ② **사용자 요청: `APPLY_MODE` manual(기본)|auto** — auto는 plan·conftest·Trivy 통과 시 바로 apply·destroy, **`config/<사이트>/site.env` `AUTO_APPLY=true` 사이트만** (없으면 apply job이 Terraform 전에 멈춤). ci/README, config/example/site.env
+  - **실계정 결과 (계정 A, 테스트 GitLab #8~#29)**: 사이트 00 with_cicd 전환(2 add·1 change·1 destroy) → GitLab으로 01·02-shared·02-s3·02-efs·03-compute·03-database·03-cache·03-opensearch·04·05·06(전체: LBC·CA 대신 Karpenter·Istio·Kyverno·KEDA)·07 apply 모두 성공, 06·07 다시 plan **변경 0**, 노드 5(Karpenter 1), Pod 89 정상, 07 앱 NLB 경유 200·sidecar. 02-shared는 #9 실패 뒤 destroy → 처음부터 다시 apply(#14, 36개)로 깨끗한 배포 확인. auto 모드: 허용 안 된 사이트 거부(#27), 07·06 auto destroy(#28 5개, #29 44개)
+  - **이슈 #2 (GitHub)**: CSV가 사이트(환경)별로 안 나뉨 → 검토 중. 추천안: SITE 하나 선택(dev·stg·prd) + `site.env`에 `ENV`·`ACCOUNT_ID` + provider `allowed_account_ids` + 00-bootstrap `naming.env`와 비교(기록은 bootstrap이 처음 한 번, 코드로) + CSV는 `<이름>.<env>.csv` 파일 규칙(또는 env 열). 운영 보호(protected environment 승인, 태그, module 버전 고정, 이중화 conftest)도 같이 정함
+  - **⚠️ 인수인계: 남은 destroy (계정 A, 다른 환경에서)** — 지금 남은 것: 사이트 05·04·03-*·02-*·01, 사이트 00, cicd 00~03 전부, ECR `iactest/` 27개
+    1. test-iac 켜기(꺼져 있으면) → `ssh test-iac` → GitLab 접속 경로는 서버의 SSM 포트 포워딩(`~/glview.sh up`, 8443)이 필요 (스크립트가 GitLab API·SSM 사용)
+    2. `nohup ~/destroy-rest-1215.sh > ~/destroy-rest-1215.out 2>&1 &` → 진행 `~/destroy-rest-1215.status`, GitLab 단계 `~/glflow.status`. GitLab 부분이 끝났으면 `~/destroy-rest-1215.sh skip-gitlab`
+       - 순서: GitLab auto destroy 05 → 01 (`~/glauto.sh`) → 사이트 00 (`~/run-stage.sh`) → cicd 03-runner → 02-gitlab → 02-registry → 01 → 00 (`~/run-cicd.sh`) → ECR `iactest/` 삭제 → `~/left.sh`
+       - 02-shared destroy는 Lambda SG 때문에 20분 넘게 걸릴 수 있음
+    3. 남은 리소스 0 확인 (KMS 키는 삭제 대기), `~/glview.sh down`, test-iac 중지
+    4. PC hosts 줄 `# iac-gl`(gitlab.cicdtest.iac.internal) 지우기 (관리자 권한), PC SSH 터널 종료
+    - 삭제 금지: 계정 A IAM 정책 `NdsManagingPolicy`·`NdsOperatingPolicy`·`sts`, test-iac 인스턴스·EIP·기본 VPC·역할 `role-terraform-iac`. **계정 B는 사용자가 만든 `role-terraform-iac`만 남김 (사용자 지시)**, B에는 우리 리소스 없음 (2026-12-15 확인)
+    - 서버(커밋 안 함): `~/glpush-1215/`(테스트 GitLab push용 사본, 커밋 `33fbf26` 이후 CI 수정·AUTO_APPLY), `~/glflow.sh`(manual 누름)·`~/glauto.sh`(auto)·`~/glpipe.sh <SITE> <STAGE> <ACTION> [APPLY_MODE]`·`~/final-1215.sh`·`~/wc-1215.sh`, `~/.gl-pat`(root PAT), cicd 01 test.tfvars `dns_forwards`(지금 클러스터용)
+  - **다음**: 남은 destroy → 멀티 계정 검증 (A = DevOps, B = service: cicd 01 TGW 공유, 03-runner execution_role.arns에 B 역할, B 사이트 00 PC(`svc` 프로필) `deploy_mode = "service"`, 계정 공통 설정 `manage_*`는 B의 기존 사용 고려해 사용자와 결정) → 이슈 #2 결정·구현 → 06 README·cicd 03-runner README 실계정 기록 보강
 - **2026-12-15 2차 (GitLab Runner → EKS 접속 준비: 컨트롤 플레인 routable 서브넷 + Resolver, mock 테스트만, 실계정 확인 전)** — 세 repo 같이
   - 배경: Runner(DevOps VPC)에서 06을 실행하려면 TGW 경로만으로는 부족. ① EKS 비공개 API 주소는 EKS가 클러스터 VPC에만 연결한 비공개 존 → 밖에서 조회 안 됨 (계정 분리해도 같음) ② 컨트롤 플레인 ENI가 기본 내부 대역(100.64, mgmt 칸) → TGW로 닿지 않음. 노드·Pod는 내부 대역 그대로 (Runner는 API 서버에만 붙음)
   - **사용자 원칙**: routable 리소스는 태그로 서브넷을 골라 배치 (위 "설계 원칙")

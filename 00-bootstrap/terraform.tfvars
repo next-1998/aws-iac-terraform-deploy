@@ -15,6 +15,14 @@
 ############################################################
 region = "ap-northeast-2"
 
+# ── 배포 방식 (루트 README "배포 방식") ──────────────────────
+#   standalone : CI/CD 없이 작업자 PC에서 모든 단계 (기본)
+#   with_cicd  : 한 계정에 CI/CD(cicd repo)와 사이트를 같이. 계정 기본값·CloudTrail은 cicd 00-bootstrap이 관리
+#   service    : DevOps 계정 CI/CD가 이 계정을 배포. cicd_runner.account_id(DevOps 계정) 필수
+#   with_cicd·service면 Runner가 assume할 실행 역할 <접두어>-role-terraform-01을 만듭니다 (출력 deploy_mode.exec_role)
+deploy_mode = "standalone"
+# cicd_runner = { account_id = "<DevOps 계정 ID>" }   # service일 때
+
 # ── 이름 규칙 앞부분 (필수) ───────────────────────────────────
 # 결과: <company>-<service>-<env>-<리전 코드>  예) hw-iac-dev-an2
 #   각 값은 소문자·숫자 1~8자 (하이픈 불가). 리전 코드는 region에서 자동 (ap-northeast-2 → an2)

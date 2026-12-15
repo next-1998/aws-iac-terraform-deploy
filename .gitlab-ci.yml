@@ -1,8 +1,10 @@
 ############################################################
 # 서비스 계정 workload 배포 파이프라인 (DevOps 계정 GitLab Runner)
 #   MR      : 바뀐 단계를 찾아 검사(fmt·validate·테스트) → plan(설정된 사이트마다) → 정책·보안 검사. apply 없음
-#   웹 실행 : SITE·STAGE·ACTION을 골라 실행. plan → 정책·보안 검사 → apply(기본 브랜치, 사람이 눌러야 실행)
-#             ACTION = destroy면 plan -destroy를 만들고, 같은 apply 버튼으로 그 plan을 실행
+#   웹 실행 : SITE·STAGE·ACTION을 골라 실행. plan → 정책·보안 검사 → apply(기본 브랜치)
+#             ACTION = destroy면 plan -destroy를 만들고, 같은 apply job으로 그 plan을 실행
+#             APPLY_MODE = manual(기본, 사람이 눌러야 실행) | auto(검사를 모두 통과하면 바로 실행.
+#             config/<사이트>/site.env에 AUTO_APPLY=true인 사이트만, 아니면 apply job이 멈춤)
 #
 #   도구(terraform·provider·conftest·trivy)는 도구 버킷(TOOLS_BUCKET)에서 받습니다 (폐쇄망, ci/prepare_tools.sh로 준비)
 #   사이트 값: config/<사이트>/site.env(state 버킷·실행 역할), config/<사이트>/<단계>.tfvars
@@ -54,7 +56,13 @@ variables:
       - "plan"
       - "apply"
       - "destroy"
-    description: "plan = 확인만, apply = plan 후 apply 버튼, destroy = plan -destroy 후 apply 버튼"
+    description: "plan = 확인만, apply = plan 후 apply, destroy = plan -destroy 후 apply"
+  APPLY_MODE:
+    value: "manual"
+    options:
+      - "manual"
+      - "auto"
+    description: "manual = apply 버튼을 눌러야 실행, auto = 검사 통과 시 바로 실행 (site.env AUTO_APPLY=true 사이트만)"
   MODULE_REF: "main"
   GIT_DEPTH: "50"
 
@@ -69,7 +77,7 @@ before_script:
   - |
     echo "*************************************************"
     echo "$CI_JOB_NAME | source=$CI_PIPELINE_SOURCE branch=${CI_COMMIT_BRANCH:-$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}"
-    if [ "$CI_PIPELINE_SOURCE" = web ]; then echo "SITE=$SITE STAGE=$STAGE ACTION=$ACTION"; fi
+    if [ "$CI_PIPELINE_SOURCE" = web ]; then echo "SITE=$SITE STAGE=$STAGE ACTION=$ACTION APPLY_MODE=$APPLY_MODE"; fi
     echo "*************************************************"
 
 # fmt·validate·mock 테스트 (AWS 계정 접근 없음)
@@ -86,11 +94,13 @@ tf-plan:
     - ci/pipeline.sh plan
   artifacts:
     # plan 파일에는 민감한 값이 들어 있을 수 있음 → 보관 짧게, 개발자 이상만
+    # Lambda zip(archive_file, plan 때 만듦)도 같이 넘겨야 apply가 같은 파일을 씀 (2026-12-15 실계정: 없으면 apply 실패)
+    # expose_as는 경로에 '*'를 못 써서 뺌 (plan 파일은 job 화면 artifacts에서 받음)
     paths:
       - .plans/
+      - deployment/*/.build/
     expire_in: 3 days
     access: developer
-    expose_as: "terraform plan"
 
 # conftest 정책 (policies/, 사이트 값 config/<사이트>/policy.json)
 tf-policy:
@@ -106,13 +116,17 @@ tf-security:
   script:
     - ci/pipeline.sh security
 
-# apply: 웹 실행 + 기본 브랜치 + ACTION apply/destroy + 사람이 눌러야 실행
+# apply: 웹 실행 + 기본 브랜치 + ACTION apply/destroy
+#   APPLY_MODE auto  → plan·정책·보안 검사가 모두 통과하면 바로 실행 (사이트 허용은 ci/pipeline.sh가 확인)
+#   그 외(manual)    → 사람이 눌러야 실행
 tf-apply:
   stage: apply
   needs: [tf-plan, tf-policy, tf-security]
   script:
     - ci/pipeline.sh apply
   rules:
+    - if: $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($ACTION == "apply" || $ACTION == "destroy") && $APPLY_MODE == "auto"
+      when: on_success
     - if: $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($ACTION == "apply" || $ACTION == "destroy")
       when: manual
   allow_failure: false
