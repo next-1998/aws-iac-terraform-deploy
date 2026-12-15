@@ -46,8 +46,10 @@ locals {
   slot_subnet_ids   = { for s, b in local.slot_bits : s => { for az in local.azs : az => module.subnet["${s}_${az}"].vpc_subnet[0].id if contains(keys(local.own_subnets), "${s}_${az}") } }
   slot_subnet_cidrs = { for s, b in local.slot_bits : s => { for az in local.azs : az => local.own_subnets["${s}_${az}"].cidr if contains(keys(local.own_subnets), "${s}_${az}") } }
 
-  cp_tagged             = module.cp_subnet_use.mode == "tagged"
-  cp_subnet_ids         = local.cp_tagged ? module.cp_subnet_use.subnet_ids : local.slot_subnet_ids.mgmt
+  cp_ekscp              = module.cp_ekscp_use.mode == "tagged"
+  cp_tagged             = local.cp_ekscp || module.cp_subnet_use.mode == "tagged"
+  cp_subnet_source      = local.cp_ekscp ? "ekscp" : (module.cp_subnet_use.mode == "tagged" ? "node_group" : "internal")
+  cp_subnet_ids         = local.cp_ekscp ? module.cp_ekscp_use.subnet_ids : (local.cp_tagged ? module.cp_subnet_use.subnet_ids : local.slot_subnet_ids.mgmt)
   control_plane_subnets = [for az in local.azs : local.cp_subnet_ids[az] if contains(keys(local.cp_subnet_ids), az)]
   cp_missing_azs        = [for az in local.azs : az if !contains(keys(local.cp_subnet_ids), az)]
 

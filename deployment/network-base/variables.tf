@@ -239,6 +239,25 @@ variable "resolver_rule_id" {
   default     = null
 }
 
+variable "resolver_inbound" {
+  description = <<-EOT
+    Route 53 Resolver inbound endpoint (선택, 기본 꺼짐): VPC 밖(DevOps GitLab Runner, 사내망)에서 이 VPC의 이름을 조회
+      - EKS 비공개 API 주소(<해시>.gr7.<리전>.eks.amazonaws.com)는 EKS가 이 VPC에만 연결한 비공개 존에 있어 TGW만으로는 조회 안 됨
+      - 사이트 비공개 존(<site>.<root_domain>)도 같이 조회됨
+      위치: 태그 Use-rslvin 용도 지정 서브넷 (purpose_subnets use = ["rslvin"]) → 없으면 transit 서브넷. AZ마다 IP 1개, AZ 2개 이상 필요
+            (routable 리소스는 태그로 서브넷을 고름. 그 서브넷에 사내망 → TGW 경로가 있어야 응답이 돌아감: 용도 지정·transit 서브넷은 01-network가 붙임)
+      SG <접두어>-sg-rslvin-01: DNS 53 TCP·UDP ← allowed_cidrs (비우면 corp_cidrs + peering 대역)
+      조회하는 쪽: 질의할 도메인을 이 IP들로 보내는 전달 규칙 (DevOps: cicd 01-network dns_forwards, 사내망: 사내 DNS 조건부 전달)
+      비용: endpoint IP마다 시간당 과금 (AZ 2개 = 2개)
+  EOT
+  type = object({
+    enabled       = optional(bool, false)
+    allowed_cidrs = optional(list(string), [])
+  })
+  default  = {}
+  nullable = false
+}
+
 ############################################################
 # VPC Flow Logs
 ############################################################
@@ -297,9 +316,12 @@ variable "purpose_subnets" {
   description = <<-EOT
     용도 지정 서브넷 (선택): 여러 종류의 리소스가 함께 쓰는 서브넷을 01-network에서 미리 만듦
       이름 → { cidrs = { AZ 끝 글자 → CIDR }, use = [이 서브넷에 둘 종류] }
-      use: ec2, eksadm, db, efs, cache, alb, nlb, eks-<노드그룹> (Tier = private). 서브넷 태그 Use-<종류> = true. ec2·eksadm·eks-*가 있으면 NAT(enable_public)·S3 게이트웨이 경로도 붙임
+      use: ec2, eksadm, db, efs, cache, alb, nlb, eks-<노드그룹>, ekscp, rslvin (Tier = private). 서브넷 태그 Use-<종류> = true. ec2·eksadm·eks-*가 있으면 NAT(enable_public)·S3 게이트웨이 경로도 붙임
            eksadm: 04-eks EKS 관리 서버를 이 서브넷에 둠 (없으면 Use-ec2 서브넷. EC2 단계 없이 EKS만 만들 때)
            eks-<노드그룹>: 05-eks-node 그 노드그룹을 이 서브넷에 둠 (EKS를 routable 대역에 둘 때. AZ마다 /23 이상 권장)
+           ekscp: 04-eks EKS 컨트롤 플레인 ENI(API 서버 비공개 IP)를 이 서브넷에 둠. VPC 밖(GitLab Runner·사내망)에서 TGW로 EKS API에 붙을 때 필요
+                  (내부 대역 100.64는 밖에서 닿지 않음). 빈 IP 6개 이상(권장 16개) → 전용 /28 권장 (layout v1이면 AZ 블록의 예비 .112/28)
+           rslvin: Route 53 Resolver inbound endpoint(resolver_inbound)를 이 서브넷에 둠 (없으면 transit 서브넷)
       access: 이 서브넷에서 접근할 종류 (db, efs, cache) → 태그 Access-<종류> = true (DB·EFS가 SG 기본 허용에 넣음)
       그 종류를 받는 용도 지정 서브넷이 없으면 각 단계(03-database 등)가 자기 서브넷을 만듦
       라우팅: 사내망 → TGW, peering 대역 → peering (내부 대역 서브넷이면 둘 다 같은 AZ private NAT)
@@ -318,8 +340,8 @@ variable "purpose_subnets" {
     error_message = "purpose_subnets 이름은 소문자로 시작하는 소문자·숫자 12자 이하이고, 용도 이름(edge, vpce, transit, public, ec2, db, efs, cache, eks)은 쓸 수 없습니다 (각 단계 서브넷 이름과 겹침)."
   }
   validation {
-    condition     = alltrue([for n, s in var.purpose_subnets : length(s.use) > 0 && alltrue([for u in s.use : contains(["ec2", "eksadm", "db", "efs", "cache", "alb", "nlb"], u) || can(regex("^eks-[a-z][a-z0-9]{0,9}$", u))]) && alltrue([for a in s.access : contains(["db", "efs", "cache"], a)])])
-    error_message = "purpose_subnets의 use는 ec2, eksadm, db, efs, cache, alb, nlb, eks-<노드그룹> 중 하나 이상이어야 하고, access는 db, efs, cache 중에서 고릅니다."
+    condition     = alltrue([for n, s in var.purpose_subnets : length(s.use) > 0 && alltrue([for u in s.use : contains(["ec2", "eksadm", "ekscp", "rslvin", "db", "efs", "cache", "alb", "nlb"], u) || can(regex("^eks-[a-z][a-z0-9]{0,9}$", u))]) && alltrue([for a in s.access : contains(["db", "efs", "cache"], a)])])
+    error_message = "purpose_subnets의 use는 ec2, eksadm, ekscp, rslvin, db, efs, cache, alb, nlb, eks-<노드그룹> 중 하나 이상이어야 하고, access는 db, efs, cache 중에서 고릅니다."
   }
   validation {
     condition     = alltrue(flatten([for n, s in var.purpose_subnets : [for k, c in s.cidrs : can(cidrhost(c, 0)) && cidrsubnet(c, 0, 0) == c && tonumber(split("/", c)[1]) >= 16 && tonumber(split("/", c)[1]) <= 28]]))

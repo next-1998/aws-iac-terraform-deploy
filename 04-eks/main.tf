@@ -220,6 +220,7 @@ locals {
     slot_subnet_cidrs    = module.eks_common[0].contract.slot_subnet_cidrs
     slot_usable_ips      = module.eks_common[0].contract.slot_usable_ips
     control_plane_tagged = module.eks_common[0].contract.control_plane_tagged
+    control_plane_source = module.eks_common[0].contract.control_plane_source # ekscp(VPC 밖에서 API 닿음) | node_group | internal
     eksadm               = local.eksadm
   }) : null
 }

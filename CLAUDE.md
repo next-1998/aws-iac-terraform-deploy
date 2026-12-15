@@ -24,6 +24,8 @@
   - internal 네트워크(100.64): **각 단계가** 자기 서브넷을 만들고 태그·라우팅도 직접 설정한다 (내부 대역 고정 칸).
     - 이유: internal 대역은 우리가 임의로 써도 되므로 내부 규칙(유형별 고정 칸)을 정해 코드가 자동 배치한다. 새 유형은 내부 대역 레이아웃(`deployment/network-base/layout.tf`)에 칸을 정해 넣는다.
   - 리소스 단계는 `Access-<종류>` 태그 서브넷을 plan 때 조회해 SG 기본 허용에 넣는다. 다른 단계가 만든 internal 서브넷 태그는 그 단계 apply 뒤 다시 apply해야 반영된다.
+  - **routable에 두는 리소스는 서브넷 태그(`Use-<종류>`)로 골라 배치한다** (사용자 원칙, 2026-12-15). 위치를 코드에 고정하지 않고, 사이트가 `purpose_subnets`로 서브넷과 태그를 정한다. 태그 서브넷이 없을 때만 정해진 기본 위치(예: transit, 내부 칸)를 쓴다.
+    - 예: EKS 컨트롤 플레인 `Use-ekscp`, Resolver inbound `Use-rslvin`(→ transit), DevOps Resolver outbound `Use-rslvout`(→ transit), eksadm `Use-eksadm`(→ `Use-ec2`)
 
 ## 버전
 - Terraform `>= 1.17`, AWS provider `6.74.0` (브랜치 `tf1.17-aws6_mgkim` 기준). `tf1.15-aws5_mgkim` 브랜치는 이전 버전용.
@@ -44,6 +46,16 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-15 2차 (GitLab Runner → EKS 접속 준비: 컨트롤 플레인 routable 서브넷 + Resolver, mock 테스트만, 실계정 확인 전)** — 세 repo 같이
+  - 배경: Runner(DevOps VPC)에서 06을 실행하려면 TGW 경로만으로는 부족. ① EKS 비공개 API 주소는 EKS가 클러스터 VPC에만 연결한 비공개 존 → 밖에서 조회 안 됨 (계정 분리해도 같음) ② 컨트롤 플레인 ENI가 기본 내부 대역(100.64, mgmt 칸) → TGW로 닿지 않음. 노드·Pod는 내부 대역 그대로 (Runner는 API 서버에만 붙음)
+  - **사용자 원칙**: routable 리소스는 태그로 서브넷을 골라 배치 (위 "설계 원칙")
+  - 01-network(network-base): `purpose_subnets` use에 `ekscp`·`rslvin` 추가, 두 용도가 내부 대역이면 plan 막음. 새 입력 `resolver_inbound { enabled, allowed_cidrs }`(기본 꺼짐): Resolver inbound `<np>-rslv-in-01` (태그 `Use-rslvin` 서브넷 → 없으면 transit. vpce 서브넷은 사내망 경로가 없어 안 씀), SG `<np>-sg-rslvin-01` 53 TCP·UDP ← allowed_cidrs(비우면 corp_cidrs + peering), AZ 2개 이상. 계약 `dns.resolver_inbound_ips`, 출력 `resolver_inbound`
+  - 04-eks(eks-common): 컨트롤 플레인 서브넷 순서 `Use-ekscp` → `Use-eks-<control_plane_node_group>` → 내부 mgmt 칸. 계약 `cluster.control_plane_source`(ekscp|node_group|internal), check `cp_free_ips`(Use-ekscp 서브넷 빈 IP 6개 미만 경고, AWS 최소 6·권장 16)
+  - module repo: `aws-route53-workload/resolver_endpoint`(INBOUND·OUTBOUND), `resolver_rule`(FORWARD + VPC 연결, vpc_ids는 이름 → ID 맵)
+  - cicd repo 01-network: 새 입력 `dns_forwards { <이름> = { domain, target_ips } }` → outbound `<np>-rslv-out-01`(태그 `Use-rslvout` → transit), SG `sg-rslvout` 53 → target IP, 규칙 `<np>-rslvr-<이름>-01`(DevOps VPC 연결). 도메인은 클러스터 endpoint 이름마다 (`eks.amazonaws.com` 전체 X), 사이트 비공개 존도 가능
+  - 테스트: 01-network 11(새 3), `tests/network_outside.tftest.hcl` 4(새: 거부 3 + 통과 1), 04-eks 19(새 2), 05-eks-node 24, cicd 01-network 18(새 4), nested_checks 통과, fmt 통과. `tests/` 전체는 아래 결과
+  - 테스트 계정 적용 예 (서버 test.tfvars, 커밋 안 함): 01 `purpose_subnets.ekscp = { cidrs = { a = "10.227.0.192/28", b = "10.227.0.208/28" }, use = ["ekscp"] }`(지금 비어 있는 .192/26), `resolver_inbound.enabled = true`, `tgw_id`, `corp_cidrs`에 DevOps VPC 대역
+  - 다음: 한 계정 GitLab 실검증 (cicd 00 → 01(TGW, VPC 이름·대역 다르게) → 02-registry → 02-gitlab → 03-runner(egress NAT) → 사이트 00 → 01(tgw_id, ekscp, resolver_inbound) → 02-shared → 04(sg_rules.csv Runner 대역 443, admin_role_arns Runner 역할) → 05 → cicd 01 `dns_forwards`(04 뒤 endpoint 이름·inbound IP) → Runner에서 nslookup·06 파이프라인 → destroy)
 - **2026-12-15 (7차 LB Controller 필수화 실계정 재확인 통과, 전체 destroy)** — 06 README 12장 "LB Controller 필수화 재확인"
   - 기반 00 → 01 → 02-shared → 04 → 05 (mgmt t3.large 3) → 06을 6차 코드(`c2d4a2b`)로 설치 → 7차 코드(`51c2d50`)로 plan: `moved` 2건 + 6차 주석 `iac/lb-controller` 제거 5건(한 번만) → apply → plan 변경 0 → 06 지우고 새로 설치 44개 한 번에(약 4분) → plan 변경 0 → 07 앱 apply·plan 0·NLB 경유 200 → 전체 destroy
   - 서버(커밋 안 함): `~/verify-1215.sh`, `~/destroy-1215.sh`, 06 `test-p7.tfvars`(p5에서 `lb_controller` 줄 뺌), 05 test.tfvars는 destroy 뒤 원래대로(`test.tfvars.pre-1215`)

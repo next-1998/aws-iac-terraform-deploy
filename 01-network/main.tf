@@ -59,6 +59,7 @@ module "network_base" {
 
   root_domain      = var.root_domain
   resolver_rule_id = var.resolver_rule_id
+  resolver_inbound = var.resolver_inbound
 
   enable_flow_logs    = var.enable_flow_logs
   flow_log_bucket_arn = local.log_bucket_arn

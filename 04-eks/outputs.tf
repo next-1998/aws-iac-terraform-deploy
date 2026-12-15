@@ -82,6 +82,14 @@ output "eksadm" {
 }
 
 # 경고만: EKS 관리 서버를 끄면 클러스터 API(private)에 접속할 곳은 사이트가 따로 마련해야 함
+# 경고만: 컨트롤 플레인 전용 서브넷(Use-ekscp)의 빈 IP가 6개 미만이면 EKS 버전 업그레이드가 실패할 수 있음 (AWS: 최소 6개, 권장 16개)
+check "cp_free_ips" {
+  assert {
+    condition     = !local.enabled || alltrue([for id, n in module.eks_common[0].cp_free_ips : n >= 6])
+    error_message = "EKS 컨트롤 플레인 서브넷(Use-ekscp)의 빈 IP가 6개보다 적습니다: ${local.enabled ? join(", ", [for id, n in module.eks_common[0].cp_free_ips : "${id}(${n}개)" if n < 6]) : ""}. EKS 버전 업그레이드가 실패할 수 있습니다 (AWS: 최소 6개, 권장 16개)."
+  }
+}
+
 check "eksadm" {
   assert {
     condition     = !local.enabled || var.eksadm.enabled
@@ -96,6 +104,7 @@ output "settings" {
     from_csv          = local.cluster_from_csv
     slot_subnet_cidrs = module.eks_common[0].contract.slot_subnet_cidrs
     cp_tagged         = module.eks_common[0].contract.control_plane_tagged
+    cp_source         = module.eks_common[0].contract.control_plane_source
     base_addons       = sort(keys(local.base_addon_inputs))
     pod_roles         = sort(keys(module.eks_pod_roles[0].role_arns))
     admins            = length(local.cluster_admins)

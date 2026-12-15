@@ -108,6 +108,16 @@ variable "resolver_rule_id" {
   default = null
 }
 
+variable "resolver_inbound" {
+  description = "Route 53 Resolver inbound endpoint { enabled, allowed_cidrs }. 설명: deployment/network-base/variables.tf"
+  type = object({
+    enabled       = optional(bool, false)
+    allowed_cidrs = optional(list(string), [])
+  })
+  default  = {}
+  nullable = false
+}
+
 variable "enable_flow_logs" {
   type    = bool
   default = true

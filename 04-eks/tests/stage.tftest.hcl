@@ -187,6 +187,61 @@ run "control_plane_in_tagged_subnet" {
   }
 }
 
+run "control_plane_in_ekscp_subnet" {
+  # 태그 Use-ekscp 서브넷(컨트롤 플레인 전용, VPC 밖에서 닿음)이 있으면 Use-eks-<노드그룹>보다 먼저 고름 (2026-12-15)
+  command = plan
+  override_data {
+    target = module.eks_common[0].module.cp_ekscp_use.data.aws_subnets.use["ap-northeast-2a"]
+    values = { ids = ["subnet-cpa"] }
+  }
+  override_data {
+    target = module.eks_common[0].module.cp_ekscp_use.data.aws_subnets.use["ap-northeast-2b"]
+    values = { ids = ["subnet-cpb"] }
+  }
+  override_data {
+    target = module.eks_common[0].module.cp_subnet_use.data.aws_subnets.use["ap-northeast-2a"]
+    values = { ids = ["subnet-mgmta"] }
+  }
+  override_data {
+    target = module.eks_common[0].module.cp_subnet_use.data.aws_subnets.use["ap-northeast-2b"]
+    values = { ids = ["subnet-mgmtb"] }
+  }
+  override_data {
+    target = module.eks_common[0].data.aws_subnet.cp_ekscp["ap-northeast-2a"]
+    values = { id = "subnet-cpa", available_ip_address_count = 11 }
+  }
+  override_data {
+    target = module.eks_common[0].data.aws_subnet.cp_ekscp["ap-northeast-2b"]
+    values = { id = "subnet-cpb", available_ip_address_count = 11 }
+  }
+  assert {
+    condition     = output.settings.cp_source == "ekscp" && output.settings.cp_tagged == true && toset(output.control_plane_check) == toset(["subnet-cpa", "subnet-cpb"])
+    error_message = "컨트롤 플레인 서브넷: ${output.settings.cp_source} ${jsonencode(output.control_plane_check)}"
+  }
+}
+
+run "warn_ekscp_few_free_ips" {
+  # Use-ekscp 서브넷의 빈 IP가 6개 미만이면 경고 (EKS 업그레이드 실패 가능)
+  command = plan
+  override_data {
+    target = module.eks_common[0].module.cp_ekscp_use.data.aws_subnets.use["ap-northeast-2a"]
+    values = { ids = ["subnet-cpa"] }
+  }
+  override_data {
+    target = module.eks_common[0].module.cp_ekscp_use.data.aws_subnets.use["ap-northeast-2b"]
+    values = { ids = ["subnet-cpb"] }
+  }
+  override_data {
+    target = module.eks_common[0].data.aws_subnet.cp_ekscp["ap-northeast-2a"]
+    values = { id = "subnet-cpa", available_ip_address_count = 3 }
+  }
+  override_data {
+    target = module.eks_common[0].data.aws_subnet.cp_ekscp["ap-northeast-2b"]
+    values = { id = "subnet-cpb", available_ip_address_count = 11 }
+  }
+  expect_failures = [check.cp_free_ips]
+}
+
 run "reject_no_internal_and_no_tagged" {
   # 내부 대역도 태그 서브넷도 없으면 컨트롤 플레인 서브넷이 없어 plan에서 막음
   command = plan

@@ -120,6 +120,9 @@ subnet_cidrs = null
 purpose_subnets = {}
 # purpose_subnets = {
 #   data = { cidrs = { a = "10.10.2.0/26", c = "10.10.2.64/26" }, use = ["db", "efs", "cache"] }
+#   # EKS 컨트롤 플레인 (VPC 밖 GitLab Runner·사내망에서 TGW로 EKS API에 붙을 때. 04-eks가 태그 Use-ekscp로 고름). 빈 IP 6개 이상 → /28
+#   #   layout v1(규칙 배치)이면 AZ 블록의 예비 .112/28 자리 권장
+#   ekscp = { cidrs = { a = "10.10.0.112/28", c = "10.10.1.112/28" }, use = ["ekscp"] }
 # }
 
 # ── 수동 서브넷 (sizing 출력의 spare 또는 추가 routable 대역에만) ──
@@ -141,6 +144,11 @@ vpce_reserved_ips = 0
 # 사내망에서 private 존을 조회하려면 중앙 쪽 Resolver inbound 설정이 필요합니다.
 root_domain      = "daytona-platform.com"
 resolver_rule_id = "rslvr-rr-bde3158ecb3342eba"
+
+# Resolver inbound (선택, 기본 꺼짐): VPC 밖(DevOps GitLab Runner, 사내망)에서 EKS 비공개 API 주소·private 존을 조회하는 입구
+#   위치: 태그 Use-rslvin 용도 지정 서브넷 → 없으면 transit. 허용 대역: allowed_cidrs (비우면 corp_cidrs + peering). AZ 2개 이상, IP마다 시간당 과금
+#   계약 dns.resolver_inbound_ips → DevOps(cicd 01-network dns_forwards)·사내 DNS 조건부 전달 대상
+resolver_inbound = { enabled = false }
 
 # ── 로그 ──────────────────────────────────────────────────────
 # central_log_bucket_arn = null(기본값)이면 00-bootstrap 로그 버킷 사용

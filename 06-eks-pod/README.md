@@ -24,14 +24,15 @@ EKS API가 private 전용이라 Terraform 실행 서버가 EKS 주소에 닿아�
 | Terraform·AWS CLI | eksadm(04-eks가 클러스터와 함께 만듦)에 terraform 설치 필요 (**아직 없음**: 04-eks eksadm 도구 목록에 terraform + provider 미러 추가 예정). AWS CLI는 있음 | runner가 가짐 |
 | API 443 허용 | 04-eks가 eksadm SG 허용 (됨) | 04-eks `deployment/eks-common/src/sg_rules.csv` (sg: `cluster`)에 runner 대역 (됨) |
 | 클러스터 관리자 | eksadm 역할 자동 등록 (됨) | runner 역할을 04-eks `admin_role_arns`에 (됨), 또는 등록된 역할을 `eks_exec_role_arn`으로 assume |
-| EKS 주소 DNS | 필요 없음 (VPC 안) | 서비스 VPC에 Route 53 Resolver inbound endpoint + runner 쪽 forwarding rule (**없음**: 중앙 네트워크팀 요청 또는 01-network 선택 항목으로 추가할지 그때 결정) |
+| EKS 주소 DNS | 필요 없음 (VPC 안) | **구현함 (2026-12-15, 실계정 확인 전)**: 서비스 01-network `resolver_inbound` (Resolver inbound, 태그 `Use-rslvin` 서브넷 → 없으면 transit) + DevOps cicd 01-network `dns_forwards` (outbound endpoint + 전달 규칙: 클러스터 endpoint 이름 → inbound IP) |
+| 컨트롤 플레인 서브넷 | 내부 대역이어도 됨 | **routable이어야 함** (내부 대역 100.64는 TGW로 닿지 않음): 01-network `purpose_subnets` `use = ["ekscp"]` 서브넷 (빈 IP 6개 이상, 전용 /28 권장) → 04-eks가 태그 `Use-ekscp`로 고름 (계약 `cluster.control_plane_source = "ekscp"`) |
 | AWS 자격 증명 | eksadm 인스턴스 역할 (06·07 state 버킷·Parameter Store 읽기 권한 필요) | runner가 서비스 계정 역할을 assume (다른 단계와 같은 방식) |
 
 - 04-eks는 **04-eks를 apply한 주체**도 관리자로 등록합니다. 06·07을 다른 주체로 돌리면 그 주체가 위 방법 중 하나로 관리자여야 합니다.
 
 > **2026-12-14 사용자 결정: 06·07 실행 위치는 VPC 밖** (실계정 검증에서 폐쇄망 eksadm은 IAM endpoint가 없어 06의 IAM 역할 생성이 실패함, 12장)
 > - **한 환경 배포 (GitLab 없음): 작업자 PC**. AWS API(IAM 포함)는 PC 인터넷으로. EKS 비공개 endpoint는 고객 VPN·전용선 + DNS가 있으면 그 경로, 없으면 **SSM 포트 포워딩**(eksadm 경유, 2026-12-14 확인): `aws ssm start-session --target <eksadm ID> --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters host=<EKS 주소 이름>,portNumber=443,localPortNumber=443` + hosts에 `127.0.0.1 <EKS 주소 이름>` (로컬 443은 관리자 권한). PC 역할(04-eks를 apply한 주체면 자동)이 클러스터 관리자, PC에 AWS CLI·session-manager-plugin
-> - **GitLab 환경 구성 후: GitLab Runner**(cicd 03-runner). IAM은 `egress.proxy`(폐쇄망)·NAT. 남은 준비물: EKS 주소 DNS(Resolver inbound endpoint + forwarding rule), Runner → 서비스 VPC 경로(TGW), cluster SG 443에 Runner 대역, Runner 역할 관리자 등록(`admin_role_arns` 또는 `eks_exec_role_arn`), job 이미지에 AWS CLI·kubernetes·helm provider mirror
+> - **GitLab 환경 구성 후: GitLab Runner**(cicd 03-runner). IAM은 `egress.proxy`(폐쇄망)·NAT. 남은 준비물: EKS 주소 DNS(2026-12-15 구현: 서비스 `resolver_inbound` + DevOps `dns_forwards`), 컨트롤 플레인 routable 서브넷(`Use-ekscp`), Runner → 서비스 VPC 경로(TGW, 서로의 `corp_cidrs`), cluster SG 443에 Runner 대역, Runner 역할 관리자 등록(`admin_role_arns` 또는 `eks_exec_role_arn`), job 이미지에 AWS CLI·kubernetes·helm provider mirror
 > - ①(eksadm)은 06이 IAM 역할을 만들지 않는 구성·확인용으로만
 
 ## 1. 한눈에 보기

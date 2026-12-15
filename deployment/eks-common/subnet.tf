@@ -7,7 +7,28 @@
 #     S3/DynamoDB gateway endpoint 연결 (ECR 이미지 레이어는 S3에서 받음)
 ############################################################
 
-# 컨트롤 플레인 ENI 서브넷: 태그 Use-eks-<control_plane_node_group> 서브넷 (없으면 mgmt 칸)
+# 컨트롤 플레인 ENI 서브넷 (routable 리소스는 태그로 고름): 고르는 순서
+#   1) 태그 Use-ekscp 서브넷 (01-network purpose_subnets use = ["ekscp"]): 컨트롤 플레인 전용. VPC 밖(GitLab Runner·사내망)에서 TGW로 API에 붙을 때
+#   2) 태그 Use-eks-<control_plane_node_group> 서브넷 (그 노드그룹과 같은 서브넷)
+#   3) 내부 대역 mgmt 칸 (VPC 안 eksadm에서만 API에 닿음)
+module "cp_ekscp_use" {
+  source = "../../../aws-iac-terraform-module/module/_subnet_use_lookup"
+
+  label      = "EKS 컨트롤 플레인 전용 서브넷 (Use-ekscp)"
+  vpc_id     = local.base.vpc_id
+  azs        = local.azs
+  use        = "ekscp"
+  tier       = "private"
+  need_cidrs = false
+}
+
+# 고른 컨트롤 플레인 서브넷의 빈 IP (Use-ekscp일 때만, 04-eks check cp_free_ips 경고용). EKS는 서브넷마다 빈 IP 6개 이상 필요 (권장 16개)
+data "aws_subnet" "cp_ekscp" {
+  for_each = module.cp_ekscp_use.subnet_ids
+  id       = each.value
+}
+
+
 module "cp_subnet_use" {
   source = "../../../aws-iac-terraform-module/module/_subnet_use_lookup"
 

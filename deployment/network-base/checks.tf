@@ -110,6 +110,19 @@ output "input_checks" {
     condition     = length(local.sub_size_errors) == 0
     error_message = "subnet_cidrs 크기가 작습니다 (edge는 ALB 때문에 /27 이상): ${join(", ", local.sub_size_errors)}"
   }
+  # ── VPC 밖에서 닿아야 하는 용도 (ekscp, rslvin)·Resolver inbound ──
+  precondition {
+    condition     = length(local.outside_internal) == 0
+    error_message = "용도 ekscp(EKS 컨트롤 플레인)·rslvin(Resolver inbound)은 VPC 밖에서 닿아야 하므로 routable 대역이어야 합니다. 내부 대역(100.64)에 있는 서브넷: ${join(", ", local.outside_internal)}"
+  }
+  precondition {
+    condition     = !local.rslv_in_on || length(local.azs) >= 2
+    error_message = "resolver_inbound는 IP가 2개 이상 필요합니다 (AZ마다 1개). az_count를 2 이상으로 하세요."
+  }
+  precondition {
+    condition     = !local.rslv_in_on || length(local.rslv_in_cidrs) > 0
+    error_message = "resolver_inbound를 켰는데 조회를 허용할 대역이 없습니다. resolver_inbound.allowed_cidrs 또는 corp_cidrs(TGW)·peerings를 넣으세요."
+  }
   precondition {
     # interface endpoint 하나가 AZ마다 vpce 서브넷 IP 1개를 씀 (/28 = 11개, /27 = 27개)
     # + vpce_reserved_ips: 다른 단계가 vpce 서브넷에 두는 ENI (예: 03-opensearch VPC endpoint 1개)
@@ -119,5 +132,7 @@ output "input_checks" {
 }
 
 locals {
-  vpce_capacity = min(concat([1000], [for az, c in try(local.subnet_cidrs["vpce"], {}) : local.usable[split("/", c)[1]]])...)
+  # VPC 밖에서 닿아야 하는 용도가 내부 대역 용도 지정 서브넷에 있으면 안 됨
+  outside_internal = [for k, s in local.purpose_map : "${s.name}-${s.short}(${s.cidr})" if length(setintersection(s.use, ["ekscp", "rslvin"])) > 0 && local.rt_internal[k]]
+  vpce_capacity    = min(concat([1000], [for az, c in try(local.subnet_cidrs["vpce"], {}) : local.usable[split("/", c)[1]]])...)
 }

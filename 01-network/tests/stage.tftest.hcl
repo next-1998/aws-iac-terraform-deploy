@@ -105,3 +105,49 @@ run "public_zone_uses_parent_zone" {
     error_message = "parent: ${jsonencode(module.network_base.contract.dns.parent_zone_id)}"
   }
 }
+
+# ── VPC 밖(GitLab Runner·사내망)에서 EKS API·비공개 존 조회 (2026-12-15) ──
+run "resolver_inbound_off_by_default" {
+  command = plan
+  assert {
+    condition     = module.network_base.resolver_inbound.enabled == false && module.network_base.contract.dns.resolver_inbound_ips == []
+    error_message = "기본은 꺼짐: ${jsonencode(module.network_base.resolver_inbound)}"
+  }
+}
+
+run "resolver_inbound_in_transit_by_default" {
+  # Use-rslvin 서브넷이 없으면 transit 서브넷, 허용 대역은 corp_cidrs (tcp·udp 53)
+  command = plan
+  variables {
+    corp_cidrs       = ["10.100.0.0/16"]
+    resolver_inbound = { enabled = true }
+  }
+  assert {
+    condition     = module.network_base.resolver_inbound.enabled && module.network_base.resolver_inbound.subnet_source == "transit" && jsonencode(module.network_base.resolver_inbound.allowed_cidrs) == jsonencode(["10.100.0.0/16"])
+    error_message = "inbound: ${jsonencode(module.network_base.resolver_inbound)}"
+  }
+  assert {
+    condition     = jsonencode(module.network_base.resolver_inbound.sg_rules) == jsonencode(["tcp|10.100.0.0/16", "udp|10.100.0.0/16"])
+    error_message = "SG: ${jsonencode(module.network_base.resolver_inbound.sg_rules)}"
+  }
+}
+
+run "resolver_inbound_and_ekscp_by_tag" {
+  # routable 리소스는 태그로 고름: 예비 .112/28에 컨트롤 플레인·Resolver 전용 서브넷 (태그 Use-ekscp, Use-rslvin)
+  command = plan
+  variables {
+    corp_cidrs       = ["10.100.0.0/16"]
+    resolver_inbound = { enabled = true, allowed_cidrs = ["10.50.0.0/24"] }
+    purpose_subnets = {
+      ekscp = { cidrs = { a = "10.227.0.112/28", b = "10.227.1.112/28" }, use = ["ekscp", "rslvin"] }
+    }
+  }
+  assert {
+    condition     = module.network_base.resolver_inbound.subnet_source == "rslvin" && jsonencode(module.network_base.resolver_inbound.allowed_cidrs) == jsonencode(["10.50.0.0/24"])
+    error_message = "inbound: ${jsonencode(module.network_base.resolver_inbound)}"
+  }
+  assert {
+    condition     = toset(keys(module.network_base.contract.subnets.purpose_cidrs_for)) == toset(["ekscp", "rslvin"]) && jsonencode(module.network_base.contract.subnets.purpose.ekscp.use) == jsonencode(["ekscp", "rslvin"])
+    error_message = "용도 지정: ${jsonencode(module.network_base.contract.subnets.purpose_cidrs_for)}"
+  }
+}

@@ -76,6 +76,8 @@ locals {
       private_zone_id = local.zone_name != null ? module.private_zone[0].route53_zone_zone_id[local.zone_name] : null
       public_zone_id  = local.create_public ? module.public_zone[0].route53_zone_zone_id[local.zone_name] : null
       parent_zone_id  = local.create_public ? data.aws_route53_zone.parent[0].zone_id : null # public 존을 만들 때만 (인증서 검증용 상위 존은 shared-common이 찾음)
+      # Resolver inbound (resolver_inbound): VPC 밖에서 이 VPC 이름(EKS 비공개 API 주소, 비공개 존)을 조회할 IP. 꺼져 있으면 []
+      resolver_inbound_ips = local.rslv_in_ready ? module.rslv_in[0].ip_addresses : []
     }
   }
 }

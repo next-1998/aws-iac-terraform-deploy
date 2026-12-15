@@ -26,6 +26,8 @@ output "contract" {
     log_groups              = { for k, m in module.log_group : k => { name = m.name, arn = m.arn } }
     control_plane_subnets   = local.control_plane_subnets
     control_plane_tagged    = local.cp_tagged
+    # 컨트롤 플레인 서브넷 출처: ekscp (Use-ekscp, VPC 밖에서 닿음) | node_group (Use-eks-<노드그룹>) | internal (내부 대역 mgmt 칸, VPC 안에서만)
+    control_plane_source = local.cp_subnet_source
     # 칸 → AZ → 서브넷 ID·CIDR·쓸 수 있는 IP 수 (05-eks-node가 노드그룹 서브넷·노드 수 검사에 씀)
     slot_subnet_ids   = local.slot_subnet_ids
     slot_subnet_cidrs = local.slot_subnet_cidrs
@@ -42,4 +44,9 @@ output "cp_missing_azs" {
 output "sg_base_rules" {
   description = "코드에 있는 클러스터 SG 기본 규칙 (<sg>|<방향>|<프로토콜>|<from>|<to>|<대상>). eksadm이 있으면 API 443 ← eksadm"
   value       = local.base_signatures
+}
+
+output "cp_free_ips" {
+  description = "컨트롤 플레인 전용 서브넷(Use-ekscp)의 서브넷 ID → 빈 IP 수 (Use-ekscp가 아니면 빈 값). 04-eks가 6개 미만이면 경고"
+  value       = { for az, s in data.aws_subnet.cp_ekscp : s.id => s.available_ip_address_count }
 }
