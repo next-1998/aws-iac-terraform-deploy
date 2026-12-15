@@ -60,7 +60,7 @@ bash tests/nested_checks.sh
     - GitLab auto destroy #30~#39: 05 51개 · 04 73 · 03-opensearch 9 · 03-cache 23 · 03-database 37 · 03-compute 2 · 02-efs 12 · 02-s3 0 · 02-shared 36 (**25분**, Lambda SG) · 01 83
     - 사이트 00 41개 → cicd 03-runner 19 · 02-gitlab 131 · 02-registry 5 · 01 114 (12분) · 00 45 → ECR `iactest/` 27개 삭제 (남은 저장소 0)
     - 남은 리소스(`bash ~/left.sh`): EKS·VPC·볼륨·ELB·SSM·S3·로그·TGW·Resolver endpoint 0, 직접 만든 KMS 별칭·AMI·스냅샷 없음, EventBridge 3(AWS 관리), EC2는 test-iac만
-    - `~/glview.sh down`, **test-iac 중지**. PC hosts `# iac-gl` 줄·SSH 터널은 이 PC에 없었음 (다른 PC에서 했다면 그 PC에서 지울 것)
+    - `~/glview.sh down`, **test-iac 중지**. PC hosts `# iac-gl` 줄은 넣었던 PC에서 2026-12-16 지움, SSH 터널도 닫힘 → **PC 쪽 정리도 끝** (테스트 GitLab은 destroy돼서 접속 경로 없음)
     - 참고: `~/left.sh`에 실행 권한이 없어 스크립트 마지막 단계는 `Permission denied` → `bash ~/left.sh`로 따로 확인
     - 삭제 금지: 계정 A IAM 정책 `NdsManagingPolicy`·`NdsOperatingPolicy`·`sts`, test-iac 인스턴스·EIP·기본 VPC·역할 `role-terraform-iac`. **계정 B는 사용자가 만든 `role-terraform-iac`만 남김 (사용자 지시)**, B에는 우리 리소스 없음 (2026-12-15 확인)
     - 서버(커밋 안 함): `~/glpush-1215/`(테스트 GitLab push용 사본, 커밋 `33fbf26` 이후 CI 수정·AUTO_APPLY), `~/glflow.sh`(manual 누름)·`~/glauto.sh`(auto)·`~/glpipe.sh <SITE> <STAGE> <ACTION> [APPLY_MODE]`·`~/final-1215.sh`·`~/wc-1215.sh`, `~/.gl-pat`(root PAT), cicd 01 test.tfvars `dns_forwards`(지금 클러스터용)
