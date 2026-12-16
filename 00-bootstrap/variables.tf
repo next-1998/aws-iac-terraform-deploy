@@ -292,3 +292,14 @@ variable "naming" {
     error_message = "naming.region_code는 소문자·숫자 2~5자여야 합니다."
   }
 }
+
+variable "environment" {
+  description = "파이프라인 ENV 값 (-var environment=, dev·stg·prd). 넣으면 naming.env와 같아야 함 → 계정에 기록하는 naming.env가 accounts.csv 환경과 맞음. PC에서 실행하면 비워 둠"
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.environment == null || (contains(["dev", "stg", "prd"], coalesce(var.environment, "x")) && var.environment == var.naming.env)
+    error_message = "environment(파이프라인 ENV)는 dev, stg, prd 중 하나이고 naming.env와 같아야 합니다 (config/<환경>/00-bootstrap.tfvars의 naming.env 확인)."
+  }
+}

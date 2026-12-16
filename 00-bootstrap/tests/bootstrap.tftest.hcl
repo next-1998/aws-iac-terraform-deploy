@@ -473,3 +473,23 @@ run "reject_unknown_deploy_mode" {
   }
   expect_failures = [var.deploy_mode]
 }
+
+# 파이프라인 ENV(-var environment=)는 naming.env와 같아야 함
+run "environment_matches_naming_env" {
+  command = plan
+  variables {
+    environment = "dev"
+  }
+  assert {
+    condition     = module.state_bucket.bucket == "hw-iac-dev-an2-s3-tfstate-01"
+    error_message = "state bucket: ${module.state_bucket.bucket}"
+  }
+}
+
+run "reject_environment_not_naming_env" {
+  command = plan
+  variables {
+    environment = "prd"
+  }
+  expect_failures = [var.environment]
+}

@@ -176,7 +176,8 @@ targets() {
 # <env> <단계>: accounts.csv 줄로 대상 계정 역할 assume → 계정 ID·00-bootstrap naming.env 확인 (부른 subshell 안에서만 유효)
 use_env() {
   local acct region role bucket auto c caller part actual naming acct_env
-  read -r acct region role bucket auto <<<"$(account_row "$1")"
+  local row; row=$(account_row "$1") || exit 1
+  read -r acct region role bucket auto <<<"$row"
   [[ "$acct" =~ ^[0-9]{12}$ ]] || die "$ACCOUNTS env=$1 account_id가 12자리 숫자가 아님"
   [ "$bucket" != - ] || die "$ACCOUNTS env=$1 state_bucket 없음"
   export TF_STATE_BUCKET="$bucket"
@@ -199,7 +200,7 @@ use_env() {
     acct_env=$(echo "$naming" | sed -n 's/.*"env" *: *"\([^"]*\)".*/\1/p')
     [ "$acct_env" = "$1" ] || die "env=$1: 계정 $acct의 00-bootstrap naming.env는 '$acct_env' (ENV와 다름)"
   fi
-  log "환경 $1 계정 $actual (naming.env 확인)"
+  log "환경 $1 계정 $actual ($([ "$2" = 00-bootstrap ] && echo "00-bootstrap: naming.env는 terraform이 ENV와 비교" || echo "naming.env 확인"))"
 }
 
 tf_init() { # <환경> <단계>  (단계 폴더 안에서)
