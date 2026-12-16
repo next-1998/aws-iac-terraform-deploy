@@ -12,9 +12,8 @@ variable "efs_csv" {
 }
 
 locals {
-  efs_csv_file = "${path.module}/src/efs.csv"
   # Excel "CSV UTF-8" 저장 시 붙는 BOM과 Windows 줄바꿈 제거
-  efs_csv_text = trimprefix(replace(var.efs_csv != null ? var.efs_csv : (fileexists(local.efs_csv_file) ? file(local.efs_csv_file) : ""), "\r\n", "\n"), "﻿")
+  efs_csv_text = trimprefix(replace(var.efs_csv != null ? var.efs_csv : module.efs_csv_src.content, "\r\n", "\n"), "﻿")
   efs_csv_rows = trimspace(local.efs_csv_text) == "" ? [] : csvdecode(local.efs_csv_text)
 
   efs_csv_parsed = [
@@ -82,6 +81,14 @@ output "efs_csv_check" {
 
   precondition {
     condition     = length(local.efs_csv_errors) == 0
-    error_message = "02-efs/src/efs.csv 오류: ${join(" / ", local.efs_csv_errors)}"
+    error_message = "02-efs/src/${coalesce(module.efs_csv_src.file, "efs.csv")} 오류: ${join(" / ", local.efs_csv_errors)}"
   }
+}
+
+# 환경별 파일: src/efs.<environment>.csv → 없으면 src/efs.csv (deployment/csv-file)
+module "efs_csv_src" {
+  source      = "../deployment/csv-file"
+  path        = "${path.module}/src/efs.csv"
+  environment = var.environment
+  label       = "02-efs/src"
 }

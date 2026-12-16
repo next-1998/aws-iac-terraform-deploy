@@ -23,7 +23,7 @@ module "common_sg" {
 locals {
   # 테스트 등에서 내용을 직접 넘기면(var.sg_rules_csv) 그 값을, 아니면 src/sg_rules.csv를 읽음
   sg_rules_csv_file = "${path.module}/src/sg_rules.csv"
-  sg_rules_csv      = var.sg_rules_csv != null ? var.sg_rules_csv : (fileexists(local.sg_rules_csv_file) ? file(local.sg_rules_csv_file) : "")
+  sg_rules_csv      = var.sg_rules_csv != null ? var.sg_rules_csv : module.sg_rules_csv_src.content
 
   # CSV의 sg 열에 쓸 수 있는 이름 (이 폴더에서 만드는 SG)
   sg_ids = { common = module.common_sg.securitygroup_id }
@@ -32,7 +32,7 @@ locals {
 module "sg_rules_csv" {
   source = "../../../aws-iac-terraform-module/module/_sg_rules_csv"
 
-  source_name     = "ec2-common/src/sg_rules.csv"
+  source_name     = "ec2-common/src/${basename(module.sg_rules_csv_src.path)}"
   csv             = local.sg_rules_csv
   sg_ids          = local.sg_ids
   prefix_list_ids = local.routing.prefix_list_ids
@@ -51,4 +51,11 @@ module "sg_ingress" {
 module "sg_egress" {
   source = "../../../aws-iac-terraform-module/module/security/aws-securitygroup-workload/egress-rule"
   rules  = module.sg_rules_csv.egress
+}
+
+# 환경별 파일: <이름>.<environment>.csv → 없으면 <이름>.csv (deployment/csv-file)
+module "sg_rules_csv_src" {
+  source      = "../csv-file"
+  path        = local.sg_rules_csv_file
+  environment = var.environment
 }

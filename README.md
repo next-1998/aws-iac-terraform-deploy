@@ -64,7 +64,7 @@ Parameter Store
 | IAM API (06이 역할을 만듦) | PC 인터넷 | Runner NAT·프록시 (cicd 03-runner `egress`) | 같음 |
 
 - 항목별 값(`manage_*`, `cloudtrail.enabled`)을 넣으면 방식 기본값보다 우선합니다.
-- 실행 역할 ARN(00-bootstrap 출력 `deploy_mode.exec_role`)은 cicd repo 03-runner `execution_role.arns`, 파이프라인 `config/<사이트>/site.env` `TF_ROLE_ARN`, 06·07을 Runner에서 돌리면 04-eks `eks_cluster.admin_role_arns`에 넣습니다.
+- 실행 역할 ARN(00-bootstrap 출력 `deploy_mode.exec_role`)은 cicd repo 03-runner `execution_role.arns`, 파이프라인 `config/accounts.csv` `role_name`(역할 이름), 06·07을 Runner에서 돌리면 04-eks `eks_cluster.admin_role_arns`에 넣습니다.
 - `with_cicd`: cicd repo 00-bootstrap은 `/iac/_devops/00-bootstrap`에 값을 남기므로 이 repo(`/iac/_account/00-bootstrap`)와 겹치지 않습니다. VPC 이름(`naming.vpc`)은 두 repo가 다르게 정합니다.
 - 서버 볼륨(eksadm, 03-compute, EKS 노드)은 00-bootstrap ebs 키를 직접 지정하므로 계정 EBS 기본 키를 누가 관리하든 이 사이트 키로 암호화됩니다.
 - Control Tower(조직 단위 계정 생성·기본값)는 이 값에 넣지 않았습니다. 구성할 때 따로 설계합니다.
@@ -88,7 +88,7 @@ cd 03-compute  && terraform init -backend-config=backend.hcl && terraform apply 
 
 ## GitLab 파이프라인
 
-DevOps 계정 GitLab Runner로 배포할 때는 [ci/README.md](ci/README.md)를 봅니다 (`.gitlab-ci.yml`). MR은 바뀐 단계를 검사·plan하고, 웹 실행에서 사이트·단계를 골라 apply합니다. 도구는 도구 버킷(S3)에서 받고, 사이트 값은 `config/<사이트>/`에 둡니다.
+DevOps 계정 GitLab Runner로 배포할 때는 [ci/README.md](ci/README.md)를 봅니다 (`.gitlab-ci.yml`). MR은 바뀐 단계를 검사·plan하고, 웹 실행에서 환경(`ENV` = dev·stg·prd)·단계를 골라 apply합니다. 환경 ↔ 계정 매핑은 `config/accounts.csv`, 환경 값은 `config/<환경>/`, 리소스 CSV는 `<이름>.<환경>.csv`가 있으면 그것을 씁니다 ([config/README.md](config/README.md)). 도구는 도구 버킷(S3)에서 받습니다.
 
 ## 사전 요청 사항 (이 코드 밖의 작업)
 

@@ -4,7 +4,8 @@
 #   CSV: src/<name>.parameters.csv (파라미터 그룹), src/<name>.sg_rules.csv (추가 SG 규칙)
 ############################################################
 module "core" {
-  source = "../rds-core"
+  source      = "../rds-core"
+  environment = var.environment
 
   common           = var.common
   name             = var.name

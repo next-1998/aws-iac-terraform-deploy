@@ -49,8 +49,9 @@ module "cache_common" {
 }
 
 module "cache" {
-  source   = "../deployment/cache-core"
-  for_each = local.all_cache # tfvars + src/caches.csv
+  source      = "../deployment/cache-core"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  for_each    = local.all_cache # tfvars + src/caches.csv
 
   common         = module.cache_common[0].contract
   name           = "cache-${each.key}"

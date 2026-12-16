@@ -11,9 +11,8 @@ variable "cluster_csv" {
 }
 
 locals {
-  cluster_csv_file = "${path.module}/src/cluster.csv"
   # Excel "CSV UTF-8" 저장 시 붙는 BOM과 Windows 줄바꿈 제거
-  cluster_csv_text = trimprefix(replace(var.cluster_csv != null ? var.cluster_csv : (fileexists(local.cluster_csv_file) ? file(local.cluster_csv_file) : ""), "\r\n", "\n"), "﻿")
+  cluster_csv_text = trimprefix(replace(var.cluster_csv != null ? var.cluster_csv : module.cluster_csv_src.content, "\r\n", "\n"), "﻿")
   cluster_csv_all  = trimspace(local.cluster_csv_text) == "" ? [] : csvdecode(local.cluster_csv_text)
   cluster_csv_rows = [for r in local.cluster_csv_all : r if trimspace(join("", [for k, v in r : v if k != "memo"])) != ""] # 빈 행은 건너뜀
   cluster_from_csv = length(local.cluster_csv_rows) > 0
@@ -54,4 +53,12 @@ locals {
     kube_proxy_version         = local.csv_cell.kube_proxy_version == "" ? null : local.csv_cell.kube_proxy_version
     pod_identity_agent_version = local.csv_cell.pod_identity_agent_version == "" ? null : local.csv_cell.pod_identity_agent_version
   } : var.eks_cluster
+}
+
+# 환경별 파일: src/cluster.<environment>.csv → 없으면 src/cluster.csv (deployment/csv-file)
+module "cluster_csv_src" {
+  source      = "../deployment/csv-file"
+  path        = "${path.module}/src/cluster.csv"
+  environment = var.environment
+  label       = "04-eks/src"
 }

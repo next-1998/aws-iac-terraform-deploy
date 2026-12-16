@@ -6,15 +6,11 @@
 #   사이트 단위 값은 tfvars: rds_nlb(개별/통합, 대상 등록 방법), rds_master_passwords(RDS 복제본), operation_mode
 #   CSV에 없는 설정(파라미터 그룹 값·SG 규칙)은 DB별 CSV(deployment/<엔진>/src/rds-<DB 키>.*.csv)로
 ############################################################
-locals {
-  databases_csv_file = "${path.module}/src/databases.csv"
-}
-
 module "databases_csv" {
   source = "../../aws-iac-terraform-module/module/_rds_databases_csv"
 
-  csv           = var.databases_csv != null ? var.databases_csv : (fileexists(local.databases_csv_file) ? file(local.databases_csv_file) : "")
-  source_name   = "03-database/src/databases.csv"
+  csv           = var.databases_csv != null ? var.databases_csv : module.databases_csv_src.content
+  source_name   = "03-database/src/${coalesce(module.databases_csv_src.file, "databases.csv")}"
   region        = var.region
   existing_keys = keys(merge(var.rds_postgres, var.rds_mysql, var.rds_mariadb, var.aurora_postgres, var.aurora_mysql))
 }
@@ -112,4 +108,12 @@ locals {
     [for k, v in local.aurora_postgres : coalesce(v.port, 5432) if v.nlb != null],
     [for k, v in local.aurora_mysql : coalesce(v.port, 3306) if v.nlb != null],
   )
+}
+
+# 환경별 파일: src/databases.<environment>.csv → 없으면 src/databases.csv (deployment/csv-file)
+module "databases_csv_src" {
+  source      = "../deployment/csv-file"
+  path        = "${path.module}/src/databases.csv"
+  environment = var.environment
+  label       = "03-database/src"
 }

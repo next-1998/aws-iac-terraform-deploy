@@ -1,13 +1,14 @@
 ############################################################
 # 서비스 계정 workload 배포 파이프라인 (DevOps 계정 GitLab Runner)
-#   MR      : 바뀐 단계를 찾아 검사(fmt·validate·테스트) → plan(설정된 사이트마다) → 정책·보안 검사. apply 없음
-#   웹 실행 : SITE·STAGE·ACTION을 골라 실행. plan → 정책·보안 검사 → apply(기본 브랜치)
+#   MR      : 바뀐 단계를 찾아 검사(fmt·validate·테스트) → plan(tfvars가 있는 환경마다) → 정책·보안 검사. apply 없음
+#   웹 실행 : ENV(dev·stg·prd)·STAGE·ACTION을 골라 실행. plan → 정책·보안 검사 → apply(기본 브랜치)
 #             ACTION = destroy면 plan -destroy를 만들고, 같은 apply job으로 그 plan을 실행
 #             APPLY_MODE = manual(기본, 사람이 눌러야 실행) | auto(검사를 모두 통과하면 바로 실행.
-#             config/<사이트>/site.env에 AUTO_APPLY=true인 사이트만, 아니면 apply job이 멈춤)
+#             config/accounts.csv auto_apply=true인 환경만, 아니면 apply job이 멈춤)
 #
 #   도구(terraform·provider·conftest·trivy)는 도구 버킷(TOOLS_BUCKET)에서 받습니다 (폐쇄망, ci/prepare_tools.sh로 준비)
-#   사이트 값: config/<사이트>/site.env(state 버킷·실행 역할), config/<사이트>/<단계>.tfvars
+#   환경 값: config/accounts.csv(환경 ↔ 계정·실행 역할·state 버킷), config/<환경>/<단계>.tfvars
+#   리소스 CSV는 환경별 파일 <이름>.<환경>.csv → 없으면 <이름>.csv (deployment/csv-file)
 #   자세한 내용: ci/README.md
 #
 #   프로젝트 CI/CD 변수 (Settings > CI/CD > Variables)
@@ -29,9 +30,14 @@ default:
     - terraform
 
 variables:
-  SITE:
-    value: ""
-    description: "사이트 이름 (config/<사이트>/). 웹 실행에서 필수"
+  ENV:
+    value: "환경을 고르세요"
+    options:
+      - "환경을 고르세요"
+      - "dev"
+      - "stg"
+      - "prd"
+    description: "배포할 환경. config/accounts.csv에서 계정·실행 역할을 찾고, config/<환경>/<단계>.tfvars와 <이름>.<환경>.csv를 씀"
   STAGE:
     value: "단계를 고르세요"
     options:
@@ -62,7 +68,7 @@ variables:
     options:
       - "manual"
       - "auto"
-    description: "manual = apply 버튼을 눌러야 실행, auto = 검사 통과 시 바로 실행 (site.env AUTO_APPLY=true 사이트만)"
+    description: "manual = apply 버튼을 눌러야 실행, auto = 검사 통과 시 바로 실행 (accounts.csv auto_apply=true 환경만)"
   MODULE_REF: "main"
   GIT_DEPTH: "50"
 
@@ -77,7 +83,7 @@ before_script:
   - |
     echo "*************************************************"
     echo "$CI_JOB_NAME | source=$CI_PIPELINE_SOURCE branch=${CI_COMMIT_BRANCH:-$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}"
-    if [ "$CI_PIPELINE_SOURCE" = web ]; then echo "SITE=$SITE STAGE=$STAGE ACTION=$ACTION APPLY_MODE=$APPLY_MODE"; fi
+    if [ "$CI_PIPELINE_SOURCE" = web ]; then echo "ENV=$ENV STAGE=$STAGE ACTION=$ACTION APPLY_MODE=$APPLY_MODE"; fi
     echo "*************************************************"
 
 # fmt·validate·mock 테스트 (AWS 계정 접근 없음)
@@ -102,7 +108,7 @@ tf-plan:
     expire_in: 3 days
     access: developer
 
-# conftest 정책 (policies/, 사이트 값 config/<사이트>/policy.json)
+# conftest 정책 (policies/, 환경 값 config/<환경>/policy.json)
 tf-policy:
   stage: verify
   needs: [tf-plan]
@@ -117,7 +123,7 @@ tf-security:
     - ci/pipeline.sh security
 
 # apply: 웹 실행 + 기본 브랜치 + ACTION apply/destroy
-#   APPLY_MODE auto  → plan·정책·보안 검사가 모두 통과하면 바로 실행 (사이트 허용은 ci/pipeline.sh가 확인)
+#   APPLY_MODE auto  → plan·정책·보안 검사가 모두 통과하면 바로 실행 (환경 허용(accounts.csv auto_apply)은 ci/pipeline.sh가 확인)
 #   그 외(manual)    → 사람이 눌러야 실행
 tf-apply:
   stage: apply
@@ -130,5 +136,5 @@ tf-apply:
     - if: $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($ACTION == "apply" || $ACTION == "destroy")
       when: manual
   allow_failure: false
-  # 같은 사이트·단계를 동시에 apply하지 않음 (state 잠금 외에 한 번 더)
-  resource_group: apply-$SITE-$STAGE
+  # 같은 환경·단계를 동시에 apply하지 않음 (state 잠금 외에 한 번 더)
+  resource_group: apply-$ENV-$STAGE

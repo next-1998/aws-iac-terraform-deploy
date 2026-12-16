@@ -76,8 +76,9 @@ locals {
 # EKS 관리 서버 (eksadm): 클러스터와 함께 만듦. 클러스터 SG·관리자 등록이 이 서버 SG·역할을 씀
 ############################################################
 module "eksadm_common" {
-  source = "../deployment/eksadm-common"
-  count  = local.eksadm_wanted ? 1 : 0
+  source      = "../deployment/eksadm-common"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  count       = local.eksadm_wanted ? 1 : 0
 
   network          = local.network
   ssh_port         = var.ssh_port
@@ -88,8 +89,9 @@ module "eksadm_common" {
 }
 
 module "ec2_eksadm" {
-  source = "../deployment/ec2-eksadm"
-  count  = local.eksadm_on ? 1 : 0
+  source      = "../deployment/ec2-eksadm"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  count       = local.eksadm_on ? 1 : 0
 
   protect_volumes = local.protect.ec2_volumes
   kms_key_id      = local.ebs_kms_key
@@ -129,8 +131,9 @@ locals {
 }
 
 module "eks_common" {
-  source = "../deployment/eks-common"
-  count  = local.enabled ? 1 : 0
+  source      = "../deployment/eks-common"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  count       = local.enabled ? 1 : 0
 
   network                  = local.network
   cluster_key              = local.eks_cluster.key

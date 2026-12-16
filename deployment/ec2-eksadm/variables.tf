@@ -318,3 +318,9 @@ variable "packages" {
     error_message = "packages에 쓸 수 있는 도구는 git입니다."
   }
 }
+
+variable "environment" {
+  description = "환경 (dev, stg, prd). CSV 파일 고르기: <이름>.<환경>.csv → 없으면 <이름>.csv. null이면 공통 파일만"
+  type        = string
+  default     = null
+}

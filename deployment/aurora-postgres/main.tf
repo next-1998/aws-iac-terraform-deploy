@@ -4,7 +4,8 @@
 #   CSV: src/<name>.cluster-parameters.csv (클러스터), src/<name>.parameters.csv (인스턴스), src/<name>.sg_rules.csv (SG)
 ############################################################
 module "core" {
-  source = "../aurora-core"
+  source      = "../aurora-core"
+  environment = var.environment
 
   common           = var.common
   name             = var.name

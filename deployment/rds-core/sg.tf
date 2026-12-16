@@ -21,7 +21,7 @@ locals {
   sg_ids = { db = module.sg.securitygroup_id }
 
   sg_rules_csv_file = "${var.src_dir}/${var.name}.sg_rules.csv"
-  sg_rules_csv      = var.sg_rules_csv != null ? var.sg_rules_csv : (fileexists(local.sg_rules_csv_file) ? file(local.sg_rules_csv_file) : "")
+  sg_rules_csv      = var.sg_rules_csv != null ? var.sg_rules_csv : module.sg_rules_csv_src.content
 
   base_ingress = {
     for c in local.allowed_cidrs : "base|db|${c}" => {
@@ -44,7 +44,7 @@ module "sg_rules_csv" {
   base_weights        = local.base_weights
   prefix_list_weights = try(local.routing.prefix_list_max_entries, {})
   rule_limit          = var.sg_rule_limit
-  source_name         = "${var.src_label}/${var.name}.sg_rules.csv"
+  source_name         = "${var.src_label}/${basename(module.sg_rules_csv_src.path)}"
 
   csv             = local.sg_rules_csv
   sg_ids          = local.sg_ids
@@ -94,3 +94,10 @@ module "sg_ro_ingress" {
   }
 }
 
+
+# 환경별 파일: <이름>.<environment>.csv → 없으면 <이름>.csv (deployment/csv-file)
+module "sg_rules_csv_src" {
+  source      = "../csv-file"
+  path        = local.sg_rules_csv_file
+  environment = var.environment
+}

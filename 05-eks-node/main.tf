@@ -137,8 +137,9 @@ locals {
 # 노드그룹 → 나머지 addon (클러스터·base addon은 04-eks에서 이미 만듦)
 ############################################################
 module "eks_nodegroup" {
-  source   = "../deployment/eks-nodegroup"
-  for_each = local.enabled ? local.node_groups : {}
+  source      = "../deployment/eks-nodegroup"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  for_each    = local.enabled ? local.node_groups : {}
 
   common      = module.eks_node_common[0].contract
   node_group  = each.key

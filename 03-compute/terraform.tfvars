@@ -26,7 +26,7 @@
 
 # ── 사이트 (모든 단계 같은 값) ────────────────────────────────
 site        = "simple"         # 소문자·숫자·'-', 20자 이하. 리소스 이름 접두어, 태그, Parameter Store 경로
-environment = "dev"            # dev | stg | prod
+environment = "dev"            # dev | stg | prd (파이프라인은 ENV 값으로 덮어씀)
 region      = "ap-northeast-2" # 기본 ap-northeast-2
 
 # 사이트 공통 선택 태그 (Owner, CostCenter 등). 고정 태그 키는 넣을 수 없음

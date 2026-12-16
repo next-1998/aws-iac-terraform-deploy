@@ -94,7 +94,7 @@ module "sg" {
 
 locals {
   sg_rules_csv_file = "${path.module}/src/${var.node_group}.sg_rules.csv"
-  sg_rules_csv      = var.sg_rules_csv != null ? var.sg_rules_csv : (fileexists(local.sg_rules_csv_file) ? file(local.sg_rules_csv_file) : "")
+  sg_rules_csv      = var.sg_rules_csv != null ? var.sg_rules_csv : module.sg_rules_csv_src.content
 }
 
 module "sg_rules_csv" {
@@ -103,7 +103,7 @@ module "sg_rules_csv" {
   base_weights        = {}
   prefix_list_weights = try(local.c.network.routing.prefix_list_max_entries, {})
   rule_limit          = var.sg_rule_limit
-  source_name         = "eks-nodegroup/src/${var.node_group}.sg_rules.csv"
+  source_name         = "eks-nodegroup/src/${basename(module.sg_rules_csv_src.path)}"
 
   csv             = local.sg_rules_csv
   sg_ids          = { node = module.sg.securitygroup_id }
@@ -218,4 +218,11 @@ locals {
   worst_ips    = max(values(local.ips_per_node)...)
   subnet_ips   = sum(concat([0], values(lookup(local.c.ng_usable_ips, var.node_group, {}))))
   max_nodes    = floor(local.subnet_ips / local.worst_ips)
+}
+
+# 환경별 파일: <이름>.<environment>.csv → 없으면 <이름>.csv (deployment/csv-file)
+module "sg_rules_csv_src" {
+  source      = "../csv-file"
+  path        = local.sg_rules_csv_file
+  environment = var.environment
 }

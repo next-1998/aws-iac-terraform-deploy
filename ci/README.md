@@ -7,14 +7,15 @@
 
 | 실행 | check | plan | verify | apply |
 |---|---|---|---|---|
-| **MR** | 바뀐 단계 fmt·validate·mock 테스트 | 바뀐 단계 × `config/<사이트>/<단계>.tfvars`가 있는 사이트 | conftest 정책, Trivy | 없음 |
-| **웹 실행** (Build > Pipelines > Run pipeline) | 고른 단계 | `SITE`·`STAGE` 하나 | conftest 정책, Trivy | `ACTION` = apply·destroy, **기본 브랜치**, `APPLY_MODE` = manual(사람이 눌러야 실행, 기본) · auto(검사 통과 시 바로 실행) |
+| **MR** | 바뀐 단계 fmt·validate·mock 테스트 | 바뀐 단계 × `config/<환경>/<단계>.tfvars`가 있는 환경 | conftest 정책, Trivy | 없음 |
+| **웹 실행** (Build > Pipelines > Run pipeline) | 고른 단계 | `ENV`(dev·stg·prd)·`STAGE` 하나 | conftest 정책, Trivy | `ACTION` = apply·destroy, **기본 브랜치**, `APPLY_MODE` = manual(사람이 눌러야 실행, 기본) · auto(검사 통과 시 바로 실행) |
 
-- 바뀐 단계: MR에서 바뀐 `NN-*/` 폴더와 `config/*/<단계>.tfvars`. 공용 코드(`deployment/`, `ci/`, `policies/`, `tests/`, `.gitlab-ci.yml`)가 바뀌면 모든 단계를 검사하고, `deployment/`·`tests/`가 바뀌면 repo 전체 조합 테스트(`tests/`)도 돌립니다. 사이트 설정 `config/<사이트>/policy.json`·`site.env`가 바뀌면 그 사이트의 모든 단계(`.tfvars`가 있는 것)를 plan·검사하고, `config/example/policy.json`이 바뀌면 자기 `policy.json`이 없는 사이트 모두를 plan·검사합니다.
+- 바뀐 단계: MR에서 바뀐 `NN-*/` 폴더와 `config/*/<단계>.tfvars`. 공용 코드(`deployment/`, `ci/`, `policies/`, `tests/`, `.gitlab-ci.yml`)가 바뀌면 모든 단계를 검사하고, `deployment/`·`tests/`가 바뀌면 repo 전체 조합 테스트(`tests/`)도 돌립니다. `config/accounts.csv`가 바뀌면 모든 환경, `config/<환경>/policy.json`이 바뀌면 그 환경의 모든 단계(`.tfvars`가 있는 것)를 plan·검사하고, `config/example/policy.json`이 바뀌면 자기 `policy.json`이 없는 환경 모두를 plan·검사합니다.
+- 환경 ↔ 계정: `config/accounts.csv` 한 줄 (계정 ID, 리전, 실행 역할, state 버킷, auto_apply). plan·apply마다 assume 뒤 실제 계정 = `account_id`, 계정 00-bootstrap `naming.env` = ENV인지 확인하고, Terraform에 `-var environment=<ENV>`를 넘깁니다 (리소스 CSV 환경별 파일 `<이름>.<환경>.csv`도 이 값으로 고름). 자세한 것은 [config/README.md](../config/README.md).
 - apply는 plan job이 만든 plan 파일을 **그대로** 적용합니다 (apply 때 plan을 다시 만들지 않음). destroy도 `plan -destroy` 파일을 같은 apply job으로 적용합니다.
   - plan job은 plan 파일과 함께 Lambda zip(`deployment/*/.build/`, plan 때 `archive_file`이 만듦)도 넘깁니다. 없으면 apply가 zip을 못 찾아 실패합니다 (2026-12-15 실계정).
-- 자동 apply (`APPLY_MODE = auto`): plan·conftest·Trivy가 모두 통과하면 apply job이 바로 실행됩니다 (destroy도 같음). **`config/<사이트>/site.env`에 `AUTO_APPLY=true`가 있는 사이트만** 허용하고, 없는 사이트에서 auto를 고르면 apply job이 멈춥니다 (아무것도 바꾸지 않음). 개발·테스트 사이트만 켜고 운영 사이트는 넣지 않습니다.
-- 같은 사이트·단계 apply는 동시에 하나만 (`resource_group`).
+- 자동 apply (`APPLY_MODE = auto`): plan·conftest·Trivy가 모두 통과하면 apply job이 바로 실행됩니다 (destroy도 같음). **`config/accounts.csv`에서 `auto_apply = true`인 환경만** 허용하고, 아닌 환경에서 auto를 고르면 apply job이 멈춥니다 (아무것도 바꾸지 않음). 개발·테스트 환경만 켜고 운영(prd)은 `false`로 둡니다.
+- 같은 환경·단계 apply는 동시에 하나만 (`resource_group`).
 - plan 파일(artifact)은 민감한 값이 있을 수 있어 3일만 보관하고 Developer 이상만 받을 수 있습니다.
 
 ## 도구: 도구 버킷(S3)에서 받기
@@ -59,8 +60,8 @@ provider 버전을 바꾸면(단계 `versions.tf`) 다시 download·upload 합�
 4. **Runner**: 태그 `terraform` (cicd repo `03-runner`가 만듦: docker executor, 사설 CA 신뢰). Runner 역할에 필요한 권한
    - 도구 버킷 읽기
    - 서비스 계정 실행 역할 `sts:AssumeRole`
-5. **서비스 계정 실행 역할**: DevOps Runner 역할만 신뢰. 역할 ARN은 `config/<사이트>/site.env`의 `TF_ROLE_ARN`
-6. **사이트 값**: [config/README.md](../config/README.md)
+5. **서비스 계정 실행 역할**: DevOps Runner 역할만 신뢰. 역할 이름은 `config/accounts.csv`의 `role_name` (비우면 Runner 역할 그대로, Runner와 같은 계정)
+6. **환경 값**: [config/README.md](../config/README.md)
 7. 기본 브랜치 보호: apply는 기본 브랜치에서만 되므로, 기본 브랜치 merge 권한이 곧 배포 권한입니다 (Settings > Repository > Protected branches)
 
 ## 정책 (conftest)
@@ -69,8 +70,8 @@ provider 버전을 바꾸면(단계 `versions.tf`) 다시 download·upload 합�
 
 | 규칙 | 적용 |
 |---|---|
-| 인터넷 게이트웨이, public NAT, EIP, 인터넷용 LB, 서버·시작 템플릿 public IP, 서브넷 public IP 자동 할당 금지 | 폐쇄망 사이트 (`policy.json` `allow_public` 없음·false) |
-| 관리 포트(22·3389)를 0.0.0.0/0·::/0에 열기 금지 | 모든 사이트 |
+| 인터넷 게이트웨이, public NAT, EIP, 인터넷용 LB, 서버·시작 템플릿 public IP, 서브넷 public IP 자동 할당 금지 | 폐쇄망 환경 (`config/<환경>/policy.json` `allow_public` 없음·false) |
+| 관리 포트(22·3389)를 0.0.0.0/0·::/0에 열기 금지 | 모든 환경 |
 
 정책 테스트: `conftest verify -p policies`
 

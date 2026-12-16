@@ -83,8 +83,9 @@ module "rds_common" {
 #   비밀번호: rds_master_passwords에 있으면 평문, 없으면 RDS가 Secrets Manager로 관리
 ############################################################
 module "rds_postgres" {
-  source   = "../deployment/rds-postgres"
-  for_each = local.rds_postgres
+  source      = "../deployment/rds-postgres"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  for_each    = local.rds_postgres
 
   common           = module.rds_common[0].contract
   name             = "rds-${each.key}"
@@ -97,8 +98,9 @@ module "rds_postgres" {
 }
 
 module "rds_mysql" {
-  source   = "../deployment/rds-mysql"
-  for_each = local.rds_mysql
+  source      = "../deployment/rds-mysql"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  for_each    = local.rds_mysql
 
   common           = module.rds_common[0].contract
   name             = "rds-${each.key}"
@@ -111,8 +113,9 @@ module "rds_mysql" {
 }
 
 module "rds_mariadb" {
-  source   = "../deployment/rds-mariadb"
-  for_each = local.rds_mariadb
+  source      = "../deployment/rds-mariadb"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  for_each    = local.rds_mariadb
 
   common           = module.rds_common[0].contract
   name             = "rds-${each.key}"
@@ -129,8 +132,9 @@ module "rds_mariadb" {
 #   비밀번호는 RDS가 Secrets Manager로 관리 (읽기 인스턴스가 클러스터 안이라 rds_master_passwords 불필요)
 ############################################################
 module "aurora_postgres" {
-  source   = "../deployment/aurora-postgres"
-  for_each = local.aurora_postgres
+  source      = "../deployment/aurora-postgres"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  for_each    = local.aurora_postgres
 
   common           = module.rds_common[0].contract
   name             = "rds-${each.key}"
@@ -142,8 +146,9 @@ module "aurora_postgres" {
 }
 
 module "aurora_mysql" {
-  source   = "../deployment/aurora-mysql"
-  for_each = local.aurora_mysql
+  source      = "../deployment/aurora-mysql"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  for_each    = local.aurora_mysql
 
   common           = module.rds_common[0].contract
   name             = "rds-${each.key}"

@@ -65,7 +65,8 @@ locals {
 # EC2
 ############################################################
 module "ec2_common" {
-  source = "../deployment/ec2-common"
+  source      = "../deployment/ec2-common"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
 
   network = local.network
 
@@ -98,8 +99,9 @@ locals {
 }
 
 module "ec2_was" {
-  source = "../deployment/ec2-was"
-  count  = var.was.enabled ? 1 : 0
+  source      = "../deployment/ec2-was"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  count       = var.was.enabled ? 1 : 0
 
   protect_volumes         = local.protect.ec2_volumes
   kms_key_id              = local.ebs_kms_key
@@ -132,8 +134,9 @@ module "ec2_was" {
 }
 
 module "ec2_webide" {
-  source = "../deployment/ec2-webide"
-  count  = var.webide.enabled ? 1 : 0
+  source      = "../deployment/ec2-webide"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  count       = var.webide.enabled ? 1 : 0
 
   protect_volumes         = local.protect.ec2_volumes
   kms_key_id              = local.ebs_kms_key

@@ -12,12 +12,12 @@ variable "site" {
 }
 
 variable "environment" {
-  description = "환경 (Environment 태그)"
+  description = "환경 (dev, stg, prd). Environment 태그, CSV 환경별 파일(<이름>.<환경>.csv) 고르기. 파이프라인은 ENV 값으로 덮어씀 (-var environment=)"
   type        = string
 
   validation {
-    condition     = contains(["dev", "stg", "prod"], var.environment)
-    error_message = "environment는 dev, stg, prod 중 하나여야 합니다."
+    condition     = contains(["dev", "stg", "prd"], var.environment)
+    error_message = "environment는 dev, stg, prd 중 하나여야 합니다."
   }
 }
 

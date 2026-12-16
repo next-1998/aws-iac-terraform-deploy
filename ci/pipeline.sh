@@ -1,14 +1,14 @@
 #!/bin/bash
 # GitLab 파이프라인 실행 스크립트 (.gitlab-ci.yml의 각 job이 부름)
 #   ci/pipeline.sh check     fmt·validate·mock 테스트 (AWS 접근 없음)
-#   ci/pipeline.sh plan      대상(사이트·단계)마다 plan → .plans/<사이트>/<단계>/
+#   ci/pipeline.sh plan      대상(환경·단계)마다 plan → .plans/<환경>/<단계>/
 #   ci/pipeline.sh policy    conftest 정책 검사 (plan JSON, policies/)
 #   ci/pipeline.sh security  Trivy 보안 검사 (plan JSON)
-#   ci/pipeline.sh apply     plan 파일 그대로 apply (웹 실행, 기본 브랜치. APPLY_MODE=auto는 site.env AUTO_APPLY=true 사이트만)
+#   ci/pipeline.sh apply     plan 파일 그대로 apply (웹 실행, 기본 브랜치. APPLY_MODE=auto는 accounts.csv auto_apply=true 환경만)
 #
 # 도구는 참고 방식대로 도구 버킷(DevOps 계정, Runner 역할)에서 받습니다:
 #   aws s3api get-object --bucket $TOOLS_BUCKET --key <도구>/<버전>/linux-amd64/<파일>
-# 대상 계정 작업은 config/<사이트>/site.env의 TF_ROLE_ARN을 assume해서 합니다 (비우면 Runner 역할 그대로).
+# 대상 계정: config/accounts.csv의 ENV 줄(account_id, role_name)로 assume → 계정 ID·00-bootstrap naming.env가 ENV와 맞는지 확인 (role_name 비우면 Runner 역할 그대로).
 set -euo pipefail
 
 ROOT=${CI_PROJECT_DIR:-$(cd "$(dirname "$0")/.." && pwd)}
@@ -91,7 +91,34 @@ checkout_module() {
 # 대상
 ############################################################
 all_stages() { for d in [0-9][0-9]-*/; do if [ -f "$d/versions.tf" ]; then echo "${d%/}"; fi; done; }
-sites() { for d in config/*/; do d=${d%/}; d=${d#config/}; [ "$d" = example ] || [ ! -f "config/$d/site.env" ] || echo "$d"; done; }
+
+# 환경 ↔ 계정 매핑: config/accounts.csv (예시 config/accounts.example.csv)
+#   env,account_id,region,role_name,state_bucket,auto_apply  (열 순서는 자유, 머리글 이름으로 찾음)
+ACCOUNTS="config/accounts.csv"
+ENVS_ALLOWED="dev stg prd" # common_variables.tf environment 검사와 같게
+
+# <env> → "account_id region role_name state_bucket auto_apply" (빈 칸은 -)
+account_row() {
+  [ -f "$ACCOUNTS" ] || die "$ACCOUNTS 없음 (config/accounts.example.csv 참고, 고객 GitLab에만 둠)"
+  awk -F, -v e="$1" '
+    { gsub(/\r/, ""); for (i = 1; i <= NF; i++) { gsub(/^[ \t]+|[ \t]+$/, "", $i) } }
+    NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
+    /^#/ || NF == 0 { next }
+    $col["env"] == e {
+      n++
+      printf "%s %s %s %s %s\n", v($col["account_id"]), v($col["region"]), v($col["role_name"]), v($col["state_bucket"]), v($col["auto_apply"])
+    }
+    function v(x) { return x == "" ? "-" : x }
+    END { if (n != 1) exit 1 }' "$ACCOUNTS" || die "$ACCOUNTS에 env=$1 줄이 하나여야 함"
+}
+
+# 파이프라인 대상 환경: accounts.csv에 있고 config/<env>/ 폴더가 있는 것
+envs() {
+  [ -f "$ACCOUNTS" ] || return 0
+  awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) { gsub(/[\r \t]/, "", $i); if ($i == "env") c = i }; next }
+    /^#/ { next } { gsub(/[\r \t]/, "", $c); if ($c != "") print $c }' "$ACCOUNTS" |
+    while read -r e; do if [ -d "config/$e" ]; then echo "$e"; fi; done
+}
 
 changed_files() {
   local base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}"
@@ -112,57 +139,71 @@ changed_stages() {
   } | sort -u | while read -r s; do if [ -f "$s/versions.tf" ]; then echo "$s"; fi; done
 }
 
-# MR: 사이트 설정(policy.json·site.env)이 바뀐 사이트 → 그 사이트의 모든 단계
-#   정책 값(policy.json)은 plan 검사에, site.env는 backend·실행 역할에 쓰이므로 단계 코드가 그대로여도 다시 plan·검사
-#   config/example/policy.json이 바뀌면 자기 policy.json이 없는 사이트(이 파일을 대신 씀) 모두
-changed_sites() {
-  local files site; files=$(changed_files)
-  for site in $(sites); do
-    if echo "$files" | grep -qxE "config/$site/(policy\.json|site\.env)" ||
-      { [ ! -f "config/$site/policy.json" ] && echo "$files" | grep -qx "config/example/policy.json"; }; then
-      echo "$site"
+# MR: 환경 설정이 바뀐 환경 → 그 환경의 모든 단계
+#   accounts.csv(계정·역할·state 버킷)가 바뀌면 모든 환경, config/<env>/policy.json이 바뀌면 그 환경
+#   config/example/policy.json이 바뀌면 자기 policy.json이 없는 환경(이 파일을 대신 씀) 모두
+changed_envs() {
+  local files e; files=$(changed_files)
+  for e in $(envs); do
+    if echo "$files" | grep -qxE "($ACCOUNTS|config/$e/policy\.json)" ||
+      { [ ! -f "config/$e/policy.json" ] && echo "$files" | grep -qx "config/example/policy.json"; }; then
+      echo "$e"
     fi
   done
 }
 
-# plan 대상: "사이트 단계" 줄
+# plan 대상: "환경 단계" 줄
 targets() {
   if [ "${CI_PIPELINE_SOURCE:-}" = merge_request_event ]; then
-    local st cs ss; st=$(changed_stages); cs=$(changed_sites)
-    for site in $(sites); do
+    local st ce ss e; st=$(changed_stages); ce=$(changed_envs)
+    for e in $(envs); do
       ss=$st
-      if echo "$cs" | grep -qx "$site"; then ss=$(all_stages); fi
-      for s in $ss; do if [ -f "config/$site/$s.tfvars" ]; then echo "$site $s"; fi; done
+      if echo "$ce" | grep -qx "$e"; then ss=$(all_stages); fi
+      for s in $ss; do if [ -f "config/$e/$s.tfvars" ]; then echo "$e $s"; fi; done
     done
   else
-    [ -n "${SITE:-}" ] || die "SITE를 넣으세요 (config/<사이트>/)"
-    [ -f "config/$SITE/site.env" ] || die "config/$SITE/site.env 없음"
+    echo " $ENVS_ALLOWED " | grep -q " ${ENV:-x} " || die "ENV를 고르세요 ($ENVS_ALLOWED)"
+    account_row "$ENV" >/dev/null
     [ -f "${STAGE:-x}/versions.tf" ] || die "STAGE를 고르세요 (00-bootstrap ~ 07-eks-app)"
-    [ -f "config/$SITE/$STAGE.tfvars" ] || die "config/$SITE/$STAGE.tfvars 없음"
-    echo "$SITE $STAGE"
+    [ -f "config/$ENV/$STAGE.tfvars" ] || die "config/$ENV/$STAGE.tfvars 없음"
+    echo "$ENV $STAGE"
   fi
 }
 
 ############################################################
-# 사이트 계정
+# 환경 계정
 ############################################################
-use_site() { # <사이트>: site.env 읽고 대상 계정 역할 assume (부른 subshell 안에서만 유효)
-  unset TF_STATE_BUCKET TF_STATE_REGION TF_ROLE_ARN AUTO_APPLY
-  . "config/$1/site.env"
-  [ -n "${TF_STATE_BUCKET:-}" ] || die "config/$1/site.env에 TF_STATE_BUCKET 없음"
-  export AWS_REGION="${TF_STATE_REGION:-ap-northeast-2}"
-  if [ -n "${TF_ROLE_ARN:-}" ]; then
-    local c
-    c=$(aws sts assume-role --role-arn "$TF_ROLE_ARN" --role-session-name "gitlab-${CI_PIPELINE_ID:-local}-${CI_JOB_ID:-0}" \
-      --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text) || die "역할 assume 실패: $TF_ROLE_ARN"
+# <env> <단계>: accounts.csv 줄로 대상 계정 역할 assume → 계정 ID·00-bootstrap naming.env 확인 (부른 subshell 안에서만 유효)
+use_env() {
+  local acct region role bucket auto c caller part actual naming acct_env
+  read -r acct region role bucket auto <<<"$(account_row "$1")"
+  [[ "$acct" =~ ^[0-9]{12}$ ]] || die "$ACCOUNTS env=$1 account_id가 12자리 숫자가 아님"
+  [ "$bucket" != - ] || die "$ACCOUNTS env=$1 state_bucket 없음"
+  export TF_STATE_BUCKET="$bucket"
+  export AWS_REGION="${region/#-/ap-northeast-2}"
+  if [ "$role" != - ]; then # 비우면 Runner 역할 그대로 (같은 계정)
+    caller=$(aws sts get-caller-identity --query Arn --output text) || die "Runner 자격 증명 없음"
+    part=$(echo "$caller" | cut -d: -f2)
+    c=$(aws sts assume-role --role-arn "arn:$part:iam::$acct:role/$role" --role-session-name "gitlab-${CI_PIPELINE_ID:-local}-${CI_JOB_ID:-0}" \
+      --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text) || die "역할 assume 실패: arn:$part:iam::$acct:role/$role"
     read -r AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN <<<"$c"
     export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
   fi
-  log "사이트 $1 계정 $(aws sts get-caller-identity --query Account --output text)"
+  # 1) 실제 계정 = accounts.csv 계정 (역할 이름·계정 ID 잘못 적은 것 막음)
+  actual=$(aws sts get-caller-identity --query Account --output text)
+  [ "$actual" = "$acct" ] || die "env=$1: 실행 계정 $actual ≠ $ACCOUNTS 계정 $acct"
+  # 2) 계정에 기록된 환경(00-bootstrap naming.env, 처음 배포 때 코드가 기록) = ENV (운영 계정에 개발 설정 등을 막음)
+  if [ "$2" != 00-bootstrap ]; then
+    naming=$(aws ssm get-parameter --name /iac/_account/00-bootstrap/naming --query Parameter.Value --output text 2>/dev/null) ||
+      die "env=$1: 계정 $acct에 00-bootstrap naming이 없음 (00-bootstrap을 먼저 배포)"
+    acct_env=$(echo "$naming" | sed -n 's/.*"env" *: *"\([^"]*\)".*/\1/p')
+    [ "$acct_env" = "$1" ] || die "env=$1: 계정 $acct의 00-bootstrap naming.env는 '$acct_env' (ENV와 다름)"
+  fi
+  log "환경 $1 계정 $actual (naming.env 확인)"
 }
 
-tf_init() { # <사이트> <단계>  (단계 폴더 안에서)
-  # 단계 폴더의 terraform.tfvars는 예시 값 → 자동으로 읽히지 않게 지우고 config/<사이트>/<단계>.tfvars만 씀
+tf_init() { # <환경> <단계>  (단계 폴더 안에서)
+  # 단계 폴더의 terraform.tfvars는 예시 값 → 자동으로 읽히지 않게 지우고 config/<환경>/<단계>.tfvars만 씀
   rm -f terraform.tfvars
   # provider는 커밋한 .terraform.lock.hcl의 버전·해시와 같아야 함 (readonly: 다르거나 없으면 멈춤, 잠금 파일을 고치지 않음)
   terraform init -input=false -reconfigure -lockfile=readonly \
@@ -205,20 +246,22 @@ cmd_plan() {
   setup_terraform
   checkout_module
   local t; t=$(targets)
-  [ -n "$t" ] || { log "plan 대상 없음 (바뀐 단계에 config/<사이트>/<단계>.tfvars가 없음)"; mkdir -p "$PLANS"; return 0; }
+  [ -n "$t" ] || { log "plan 대상 없음 (바뀐 단계에 config/<환경>/<단계>.tfvars가 없음)"; mkdir -p "$PLANS"; return 0; }
   local destroy=""
   [ "${ACTION:-plan}" = destroy ] && [ "${CI_PIPELINE_SOURCE:-}" != merge_request_event ] && destroy="-destroy"
-  echo "$t" | while read -r site stage; do
+  echo "$t" | while read -r env stage; do
     (
-      use_site "$site"
-      out="$PLANS/$site/$stage"; mkdir -p "$out"
+      use_env "$env" "$stage"
+      out="$PLANS/$env/$stage"; mkdir -p "$out"
       cd "$stage"
-      log "$site / $stage plan ${destroy}"
-      tf_init "$site" "$stage"
-      terraform plan -input=false -lock-timeout=5m $destroy -var-file="$ROOT/config/$site/$stage.tfvars" -out="$out/tfplan" -no-color | tee "$out/plan.txt"
+      log "$env / $stage plan ${destroy}"
+      tf_init "$env" "$stage"
+      # environment는 ENV 값으로 (tfvars 값보다 우선) → Environment 태그, CSV 환경별 파일(<이름>.<env>.csv)
+      terraform plan -input=false -lock-timeout=5m $destroy -var-file="$ROOT/config/$env/$stage.tfvars" -var "environment=$env" \
+        -out="$out/tfplan" -no-color | tee "$out/plan.txt"
       terraform show -json "$out/tfplan" > "$out/tfplan.json"
       cp .terraform.lock.hcl "$out/"
-      echo "$site $stage ${destroy:+destroy}" > "$out/target"
+      echo "$env $stage ${destroy:+destroy}" > "$out/target"
     )
   done
 }
@@ -227,8 +270,8 @@ cmd_policy() {
   setup_conftest
   local n=0
   for j in $(find "$PLANS" -name tfplan.json 2>/dev/null); do
-    site=$(basename "$(dirname "$(dirname "$j")")")
-    data="config/$site/policy.json"; [ -f "$data" ] || data="config/example/policy.json"
+    env=$(basename "$(dirname "$(dirname "$j")")")
+    data="config/$env/policy.json"; [ -f "$data" ] || data="config/example/policy.json"
     log "$(dirname "${j#$PLANS/}") (정책 값: $data)"
     conftest test --no-color -p policies --data "$data" "$j"
     n=$((n+1))
@@ -250,23 +293,24 @@ cmd_apply() {
   setup_terraform
   checkout_module
   local f; f=$(find "$PLANS" -name target | head -2)
-  [ "$(echo "$f" | grep -c .)" = 1 ] || die "apply는 plan 하나만 (사이트·단계 하나)"
-  read -r site stage mode < "$f"
-  [ "$site" = "$SITE" ] && [ "$stage" = "$STAGE" ] || die "plan 대상($site/$stage)과 입력($SITE/$STAGE)이 다름"
-  # 자동 모드는 사이트가 허용해야만 (운영 사이트는 AUTO_APPLY를 넣지 않음 → 실수로 auto를 골라도 여기서 멈춤)
-  local apply_mode="${APPLY_MODE:-manual}"
+  [ "$(echo "$f" | grep -c .)" = 1 ] || die "apply는 plan 하나만 (환경·단계 하나)"
+  read -r env stage mode < "$f"
+  [ "$env" = "$ENV" ] && [ "$stage" = "$STAGE" ] || die "plan 대상($env/$stage)과 입력($ENV/$STAGE)이 다름"
+  # 자동 모드는 환경이 허용해야만 (accounts.csv auto_apply=true. 운영은 false → 실수로 auto를 골라도 여기서 멈춤)
+  local apply_mode="${APPLY_MODE:-manual}" auto
   case "$apply_mode" in manual|auto) ;; *) die "APPLY_MODE는 manual 또는 auto: $apply_mode" ;; esac
   if [ "$apply_mode" = auto ]; then
-    [ "$(. "config/$site/site.env"; echo "${AUTO_APPLY:-false}")" = true ] ||
-      die "사이트 $site는 자동 apply를 허용하지 않음 (config/$site/site.env AUTO_APPLY=true 필요). APPLY_MODE=manual로 다시 실행하세요"
+    auto=$(account_row "$env" | awk '{print $5}')
+    [ "$auto" = true ] ||
+      die "환경 $env는 자동 apply를 허용하지 않음 ($ACCOUNTS auto_apply=true 필요). APPLY_MODE=manual로 다시 실행하세요"
   fi
   (
-    use_site "$site"
-    out="$PLANS/$site/$stage"
+    use_env "$env" "$stage"
+    out="$PLANS/$env/$stage"
     cd "$stage"
     cp "$out/.terraform.lock.hcl" .
-    tf_init "$site" "$stage"
-    log "$site / $stage apply ${mode} (검사를 통과한 plan 그대로, APPLY_MODE=$apply_mode)"
+    tf_init "$env" "$stage"
+    log "$env / $stage apply ${mode} (검사를 통과한 plan 그대로, APPLY_MODE=$apply_mode)"
     terraform apply -input=false -lock-timeout=5m -no-color "$out/tfplan"
   )
 }

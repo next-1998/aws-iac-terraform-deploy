@@ -32,7 +32,7 @@ variable "cicd_runner" {
                      역할 ARN을 직접 쓰지 않는 이유: Runner를 다시 만들면 역할 내부 ID가 바뀌어 직접 지정한 신뢰가 깨짐
       policy_arns  : 실행 역할 권한. 기본 AdministratorAccess (이 계정의 모든 단계가 IAM·EKS 등을 만듦). 사이트 보안 기준에 맞게 줄임
       max_session_duration : 초. 파이프라인 job이 assume한 자격 증명 유효 시간 상한 (기본 1시간)
-    만든 역할 ARN(출력 exec_role)을 cicd repo 03-runner execution_role.arns, 파이프라인 config/<사이트>/site.env TF_ROLE_ARN,
+    만든 역할 ARN(출력 exec_role)을 cicd repo 03-runner execution_role.arns, 파이프라인 config/accounts.csv role_name(역할 이름),
     04-eks eks_cluster.admin_role_arns(06·07을 Runner에서 실행할 때)에 넣습니다.
   EOT
   type = object({

@@ -12,9 +12,8 @@ variable "node_groups_csv" {
 }
 
 locals {
-  ng_csv_file = "${path.module}/src/node_groups.csv"
   # Excel "CSV UTF-8" 저장 시 붙는 BOM과 Windows 줄바꿈 제거
-  ng_csv_text = trimprefix(replace(var.node_groups_csv != null ? var.node_groups_csv : (fileexists(local.ng_csv_file) ? file(local.ng_csv_file) : ""), "\r\n", "\n"), "﻿")
+  ng_csv_text = trimprefix(replace(var.node_groups_csv != null ? var.node_groups_csv : module.node_groups_csv_src.content, "\r\n", "\n"), "﻿")
   ng_csv_rows = trimspace(local.ng_csv_text) == "" ? [] : csvdecode(local.ng_csv_text)
 
   ng_csv_cols = ["no", "name", "slot", "instance_types", "min_size", "desired_size", "max_size", "disk_size", "capacity_type", "architecture", "ami_id", "labels", "taints", "metadata_hop_limit", "max_unavailable"]
@@ -96,4 +95,12 @@ locals {
 
   # 이 단계가 쓰는 노드그룹: tfvars + CSV
   node_groups = merge(var.eks_node_groups, local.ng_csv_groups)
+}
+
+# 환경별 파일: src/node_groups.<environment>.csv → 없으면 src/node_groups.csv (deployment/csv-file)
+module "node_groups_csv_src" {
+  source      = "../deployment/csv-file"
+  path        = "${path.module}/src/node_groups.csv"
+  environment = var.environment
+  label       = "05-eks-node/src"
 }

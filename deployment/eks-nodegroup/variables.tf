@@ -78,3 +78,9 @@ variable "common_tags" {
   type    = map(string)
   default = {}
 }
+
+variable "environment" {
+  description = "환경 (dev, stg, prd). CSV 파일 고르기: <이름>.<환경>.csv → 없으면 <이름>.csv. null이면 공통 파일만"
+  type        = string
+  default     = null
+}

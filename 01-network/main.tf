@@ -29,7 +29,8 @@ locals {
 }
 
 module "network_base" {
-  source = "../deployment/network-base"
+  source      = "../deployment/network-base"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
 
   site           = var.site
   name_prefix    = local.name_prefix

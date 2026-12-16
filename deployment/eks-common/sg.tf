@@ -21,7 +21,7 @@ module "sg" {
 locals {
   sg_ids            = { cluster = module.sg.securitygroup_id }
   sg_rules_csv_file = "${path.module}/src/sg_rules.csv"
-  sg_rules_csv      = var.sg_rules_csv != null ? var.sg_rules_csv : (fileexists(local.sg_rules_csv_file) ? file(local.sg_rules_csv_file) : "")
+  sg_rules_csv      = var.sg_rules_csv != null ? var.sg_rules_csv : module.sg_rules_csv_src.content
 
   # 04-eks가 같은 state에서 eksadm을 만들므로 SG ID는 apply 전까지 모름 → 객체가 있는지(var.eksadm != null)로 분기
   eksadm_on    = var.eksadm != null
@@ -46,7 +46,7 @@ module "sg_rules_csv" {
   base_weights        = local.base_weights
   prefix_list_weights = try(local.routing.prefix_list_max_entries, {})
   rule_limit          = var.sg_rule_limit
-  source_name         = "eks-common/src/sg_rules.csv"
+  source_name         = "eks-common/src/${basename(module.sg_rules_csv_src.path)}"
 
   csv             = local.sg_rules_csv
   sg_ids          = local.sg_ids
@@ -62,4 +62,11 @@ module "sg_ingress" {
 module "sg_egress" {
   source = "../../../aws-iac-terraform-module/module/security/aws-securitygroup-workload/egress-rule"
   rules  = module.sg_rules_csv.egress
+}
+
+# 환경별 파일: <이름>.<environment>.csv → 없으면 <이름>.csv (deployment/csv-file)
+module "sg_rules_csv_src" {
+  source      = "../csv-file"
+  path        = local.sg_rules_csv_file
+  environment = var.environment
 }

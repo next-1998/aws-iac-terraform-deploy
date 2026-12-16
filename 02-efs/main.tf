@@ -37,8 +37,9 @@ module "efs_common" {
 }
 
 module "efs" {
-  source   = "../deployment/efs-core"
-  for_each = local.all_efs # tfvars + src/efs.csv
+  source      = "../deployment/efs-core"
+  environment = var.environment # CSV 환경별 파일 (<이름>.<환경>.csv)
+  for_each    = local.all_efs   # tfvars + src/efs.csv
 
   common           = module.efs_common[0].contract
   name             = "efs-${each.key}"

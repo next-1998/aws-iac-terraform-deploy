@@ -1,0 +1,4 @@
+env,account_id,region,role_name,state_bucket,auto_apply,memo
+dev,111111111111,ap-northeast-2,hw-iac-dev-an2-role-terraform-01,hw-iac-dev-an2-s3-tfstate-01,true,개발 (검사 통과 시 자동 apply 허용)
+stg,222222222222,ap-northeast-2,hw-iac-stg-an2-role-terraform-01,hw-iac-stg-an2-s3-tfstate-01,false,검증
+prd,333333333333,ap-northeast-2,hw-iac-prd-an2-role-terraform-01,hw-iac-prd-an2-s3-tfstate-01,false,운영 (자동 apply 금지)

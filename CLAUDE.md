@@ -46,6 +46,14 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-16 (이슈 #2 구현: 환경 dev·stg·prd ↔ 계정 매핑 + 파이프라인 ENV + CSV 환경별 파일, mock·validate만, 실계정 확인 전)** — 사용자 결정 "config/accounts.csv 하나 + ENV 하나 + 파일 이름 규칙"
+  - `config/accounts.csv` (열 `env,account_id,region,role_name,state_bucket,auto_apply[,memo]`, 머리글로 찾음, 고객 GitLab에만. 공개 repo는 `config/accounts.example.csv` 가짜 ID). `config/example/site.env` 삭제, 환경 폴더 `config/<환경>/<단계>.tfvars`·`policy.json`. 문서 `config/README.md`
+  - `.gitlab-ci.yml`: `SITE` → **`ENV`** 드롭다운(dev·stg·prd), `resource_group: apply-$ENV-$STAGE`
+  - `ci/pipeline.sh`: `account_row`(awk), `use_env` = role_name assume(비우면 Runner 역할) → 실제 계정 = account_id → 계정 `/iac/_account/00-bootstrap/naming` env = ENV (00-bootstrap 단계는 건너뜀) → `-var environment=$ENV`. state 키 `<환경>/<단계>/terraform.tfstate`. auto는 `auto_apply=true` 환경만. MR 대상: accounts.csv 바뀌면 모든 환경
+  - 공통 입력 `environment` 값 **dev·stg·prod → dev·stg·prd** (단계 12개 `common_variables.tf`)
+  - 새 조합 `deployment/csv-file`: `<이름>.<환경>.csv` → 없으면 `<이름>.csv`, 모르는 가운데 이름(예: `.prod.csv`)은 plan 막음. 테스트 7개 통과. 단계 CSV 로더(02-efs·02-s3·03-cache·03-database·04-eks·05-eks-node)와 deployment SG·파라미터 CSV(aurora/rds-core, cache·efs-core, ec2-*, eks-common, eks-nodegroup, eksadm-common, network-base prefix list)에 연결, `environment` 변수 전달
+  - 확인: fmt, 12단계 validate, **단계 mock 테스트 12개 단계 모두 통과** (01:11, 02-efs:11, 02-s3:14, 02-shared:13, 03-cache:15, 03-compute:13, 03-database:46, 03-opensearch:8, 04:19, 05:24, 06:33, 07:16), pipeline.sh `bash -n`·accounts.csv 파싱 시뮬레이션. **안 한 것**: `tests/` 전체(77개), 실계정 파이프라인
+  - 다음: 실계정에서 ENV 파이프라인 확인 (accounts.csv, naming.env 비교, auto_apply 거부) → 멀티 계정 검증 → 운영 보호(protected environment, 태그, module 버전 고정, 이중화 conftest)
 - **2026-12-15 3차 (한 계정 with_cicd + GitLab 전체 리소스 배포 실계정 검증 완료, 전체 destroy 완료)** — 세 repo 같이
   - **사용자 결정: 배포 방식 3가지** = 00-bootstrap `deploy_mode` (`00-bootstrap/deploy_mode.tf`, 루트 README "배포 방식")
     - `standalone`(기본, CI/CD 없이 바로 배포) / `with_cicd`(한 계정에 DevOps(cicd repo)와 같이: 계정 공통 설정(EBS 기본 암호화·키, IMDS, S3 계정 PAB, Backup 리전 설정, RDSOSMetrics 로그 그룹, CloudTrail)은 cicd 00이 관리, 항목별 `manage_*`로 덮어쓰기) / `service`(다른 계정 DevOps Runner로 배포: `cicd_runner.account_id` 필수)

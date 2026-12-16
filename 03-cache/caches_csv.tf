@@ -12,9 +12,8 @@ variable "caches_csv" {
 }
 
 locals {
-  caches_csv_file = "${path.module}/src/caches.csv"
   # Excel "CSV UTF-8" 저장 시 붙는 BOM과 Windows 줄바꿈 제거
-  caches_csv_text = trimprefix(replace(var.caches_csv != null ? var.caches_csv : (fileexists(local.caches_csv_file) ? file(local.caches_csv_file) : ""), "\r\n", "\n"), "﻿")
+  caches_csv_text = trimprefix(replace(var.caches_csv != null ? var.caches_csv : module.caches_csv_src.content, "\r\n", "\n"), "﻿")
   caches_csv_rows = trimspace(local.caches_csv_text) == "" ? [] : csvdecode(local.caches_csv_text)
 
   caches_csv_parsed = [
@@ -96,6 +95,14 @@ output "caches_csv_check" {
 
   precondition {
     condition     = length(local.caches_csv_errors) == 0
-    error_message = "03-cache/src/caches.csv 오류: ${join(" / ", local.caches_csv_errors)}"
+    error_message = "03-cache/src/${coalesce(module.caches_csv_src.file, "caches.csv")} 오류: ${join(" / ", local.caches_csv_errors)}"
   }
+}
+
+# 환경별 파일: src/caches.<environment>.csv → 없으면 src/caches.csv (deployment/csv-file)
+module "caches_csv_src" {
+  source      = "../deployment/csv-file"
+  path        = "${path.module}/src/caches.csv"
+  environment = var.environment
+  label       = "03-cache/src"
 }

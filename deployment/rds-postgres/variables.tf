@@ -51,3 +51,9 @@ variable "common_tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "environment" {
+  description = "환경 (dev, stg, prd). CSV 파일 고르기 (core 조합으로 전달)"
+  type        = string
+  default     = null
+}

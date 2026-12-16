@@ -374,3 +374,9 @@ variable "access_lists" {
     error_message = "access_lists 이름은 소문자, 숫자, '_'만 쓰고 max_entries는 1 이상이어야 합니다."
   }
 }
+
+variable "environment" {
+  description = "환경 (dev, stg, prd). CSV 파일 고르기: <이름>.<환경>.csv → 없으면 <이름>.csv. null이면 공통 파일만"
+  type        = string
+  default     = null
+}

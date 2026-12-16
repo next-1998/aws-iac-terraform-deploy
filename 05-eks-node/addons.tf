@@ -54,8 +54,7 @@ variable "addons_csv" {
 }
 
 locals {
-  addons_csv_file = "${path.module}/src/addons.csv"
-  addons_csv_text = trimprefix(replace(var.addons_csv != null ? var.addons_csv : (fileexists(local.addons_csv_file) ? file(local.addons_csv_file) : ""), "\r\n", "\n"), "﻿")
+  addons_csv_text = trimprefix(replace(var.addons_csv != null ? var.addons_csv : module.addons_csv_src.content, "\r\n", "\n"), "﻿")
   addons_csv_rows = trimspace(local.addons_csv_text) == "" ? [] : csvdecode(local.addons_csv_text)
   addons_from_csv = length(local.addons_csv_rows) > 0
 
@@ -105,4 +104,12 @@ locals {
 locals {
   # 인터넷이 없는 VPC에서 켠 ECR Public 이미지 addon
   addons_public_blocked = local.enabled && !try(local.network.base.enable_public, false) ? [for n, v in local.addons_enabled : n if try(local.addon_catalog[n].public_image, false)] : []
+}
+
+# 환경별 파일: src/addons.<environment>.csv → 없으면 src/addons.csv (deployment/csv-file)
+module "addons_csv_src" {
+  source      = "../deployment/csv-file"
+  path        = "${path.module}/src/addons.csv"
+  environment = var.environment
+  label       = "05-eks-node/src"
 }

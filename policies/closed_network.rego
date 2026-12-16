@@ -1,6 +1,6 @@
 # 폐쇄망 정책 (conftest, terraform plan JSON)
-#   사이트 값: config/<사이트>/policy.json → data.site.allow_public (없으면 false = 폐쇄망)
-#   폐쇄망이면 인터넷 경로를 만드는 리소스를 막습니다. 01-network enable_public = true 사이트는 allow_public = true
+#   환경 값: config/<환경>/policy.json → data.site.allow_public (없으면 false = 폐쇄망)
+#   폐쇄망이면 인터넷 경로를 만드는 리소스를 막습니다. 01-network enable_public = true 환경은 allow_public = true
 package main
 
 import rego.v1

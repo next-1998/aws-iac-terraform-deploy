@@ -9,14 +9,14 @@
 ############################################################
 locals {
   prefix_lists_csv_file = "${path.module}/src/prefix_lists.csv"
-  prefix_lists_csv      = var.prefix_lists_csv != null ? var.prefix_lists_csv : (fileexists(local.prefix_lists_csv_file) ? file(local.prefix_lists_csv_file) : "")
+  prefix_lists_csv      = var.prefix_lists_csv != null ? var.prefix_lists_csv : module.prefix_lists_csv_src.content
 }
 
 module "prefix_lists_csv" {
   source = "../../../aws-iac-terraform-module/module/_prefix_lists_csv"
 
   csv                = local.prefix_lists_csv
-  source_name        = "deployment/network-base/src/prefix_lists.csv"
+  source_name        = "deployment/network-base/src/${basename(module.prefix_lists_csv_src.path)}"
   other_source_count = length(var.prefix_lists)
 }
 
@@ -41,4 +41,11 @@ module "prefix_list" {
   site          = var.site
   stack         = local.stack
   key_target    = null
+}
+
+# 환경별 파일: <이름>.<environment>.csv → 없으면 <이름>.csv (deployment/csv-file)
+module "prefix_lists_csv_src" {
+  source      = "../csv-file"
+  path        = local.prefix_lists_csv_file
+  environment = var.environment
 }

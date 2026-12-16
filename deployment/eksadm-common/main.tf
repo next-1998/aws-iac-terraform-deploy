@@ -63,13 +63,13 @@ module "common_sg" {
 
 locals {
   sg_rules_csv_file = "${path.module}/../ec2-common/src/sg_rules.csv"
-  sg_rules_csv      = var.sg_rules_csv != null ? var.sg_rules_csv : (fileexists(local.sg_rules_csv_file) ? file(local.sg_rules_csv_file) : "")
+  sg_rules_csv      = var.sg_rules_csv != null ? var.sg_rules_csv : module.sg_rules_csv_src.content
 }
 
 module "sg_rules_csv" {
   source = "../../../aws-iac-terraform-module/module/_sg_rules_csv"
 
-  source_name     = "ec2-common/src/sg_rules.csv (EKS 관리 서버)"
+  source_name     = "ec2-common/src/${basename(module.sg_rules_csv_src.path)} (EKS 관리 서버)"
   csv             = local.sg_rules_csv
   sg_ids          = { common = module.common_sg.securitygroup_id }
   prefix_list_ids = local.routing.prefix_list_ids
@@ -87,4 +87,11 @@ module "sg_ingress" {
 module "sg_egress" {
   source = "../../../aws-iac-terraform-module/module/security/aws-securitygroup-workload/egress-rule"
   rules  = module.sg_rules_csv.egress
+}
+
+# 환경별 파일: <이름>.<environment>.csv → 없으면 <이름>.csv (deployment/csv-file)
+module "sg_rules_csv_src" {
+  source      = "../csv-file"
+  path        = local.sg_rules_csv_file
+  environment = var.environment
 }

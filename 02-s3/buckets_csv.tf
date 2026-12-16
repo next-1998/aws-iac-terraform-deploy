@@ -12,9 +12,8 @@ variable "buckets_csv" {
 }
 
 locals {
-  buckets_csv_file = "${path.module}/src/buckets.csv"
   # Excel "CSV UTF-8" 저장 시 붙는 BOM과 Windows 줄바꿈 제거
-  buckets_csv_text = trimprefix(replace(var.buckets_csv != null ? var.buckets_csv : (fileexists(local.buckets_csv_file) ? file(local.buckets_csv_file) : ""), "\r\n", "\n"), "﻿")
+  buckets_csv_text = trimprefix(replace(var.buckets_csv != null ? var.buckets_csv : module.buckets_csv_src.content, "\r\n", "\n"), "﻿")
   buckets_csv_rows = trimspace(local.buckets_csv_text) == "" ? [] : csvdecode(local.buckets_csv_text)
 
   buckets_csv_parsed = [
@@ -99,6 +98,14 @@ output "buckets_csv_check" {
 
   precondition {
     condition     = length(local.buckets_csv_errors) == 0
-    error_message = "02-s3/src/buckets.csv 오류: ${join(" / ", local.buckets_csv_errors)}"
+    error_message = "02-s3/src/${coalesce(module.buckets_csv_src.file, "buckets.csv")} 오류: ${join(" / ", local.buckets_csv_errors)}"
   }
+}
+
+# 환경별 파일: src/buckets.<environment>.csv → 없으면 src/buckets.csv (deployment/csv-file)
+module "buckets_csv_src" {
+  source      = "../deployment/csv-file"
+  path        = "${path.module}/src/buckets.csv"
+  environment = var.environment
+  label       = "02-s3/src"
 }
