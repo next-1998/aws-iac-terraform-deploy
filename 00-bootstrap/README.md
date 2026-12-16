@@ -119,7 +119,7 @@ terraform -chdir=00-bootstrap init && terraform -chdir=00-bootstrap test
 - Firehose 처리에 실패한 데이터만 `firehose-errors/`에 남습니다 (계정 단위라 VPC가 없음).
 
 - 계정 단위 구독 필터라 로그 그룹을 하나씩 등록하지 않아도 되고, 나중에 생기는 로그 그룹도 자동으로 포함됩니다.
-- **구독(실제 전송)은 선택**입니다: `enable_log_subscription = true`일 때만 계정 구독 정책을 만듭니다(기본 false = 준비만). 처음 배포할 때부터 true로 apply 한 번이면 됩니다.
+- **구독(실제 전송)은 기본 켬**입니다 (사용자 결정 2026-12-16): `enable_log_subscription`을 비우면 배포 방식을 따릅니다 — standalone·service는 켬, with_cicd는 끔 (같은 계정 cicd 00-bootstrap이 구독. 둘 다 켜면 이중 전송). `false`면 역할·권한·Firehose만 만들고 전송하지 않습니다.
 - VPC가 없는 계정 단위 로그 그룹은 만들지 않습니다. Firehose 전송 오류용 로그 그룹도 두지 않고, 실패 데이터는 S3 `firehose-errors/`와 Firehose 지표로 확인합니다.
 - S3 파일은 CloudWatch Logs 형식 JSON(레코드마다 한 줄)을 gzip으로 묶은 것입니다. Athena로 조회할 때 이 형식으로 테이블을 만듭니다.
 - 중앙 로그 계정을 쓰는 방법은 두 가지입니다.

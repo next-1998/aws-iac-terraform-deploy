@@ -13,7 +13,7 @@
 #      모든 로그 그룹 ─(계정 단위 구독 필터)→ 중앙 계정 CloudWatch Logs destination ─→ (중앙이 운영) Firehose ─→ 중앙 버킷
 #      이 계정에는 Firehose를 만들지 않음. 서비스 계정이 보관 경로를 바꾸거나 지울 수 없음
 #      중앙 destination 정책에 이 계정(또는 조직)의 구독 허용이 필요 (중앙 계정 사전 요청)
-#   - 구독(실제 전송)은 enable_log_subscription = true일 때만. 쓰지 않는 환경은 false(기본)
+#   - 구독(실제 전송)은 기본 켬 (enable_log_subscription, 비우면 배포 방식: standalone·service 켬, with_cicd는 cicd 00-bootstrap이 구독하므로 끔). false면 준비만
 #     정책을 만들 때 AWS가 역할로 테스트 메시지를 보내 검증하므로 PutRecord 권한이 먼저 퍼져 있어야 함
 #     → 권한을 역할과 함께 맨 먼저 붙이고(Firehose ARN은 이름으로 조립), Firehose를 만드는 동안 반영 시간을 벎. apply 한 번이면 됨
 #   - 계정 단위 필터라 로그 그룹을 하나씩 등록하지 않아도 되고, 나중에 생기는 로그 그룹도 포함
@@ -29,8 +29,8 @@ locals {
 
   # A(이 계정 Firehose)일 때만 만드는 것들
   cwlogs = local.cwlogs_enabled && !local.cwlogs_central ? { this = true } : {}
-  # 계정 구독 정책(A, B 모두)은 enable_log_subscription을 켰을 때만 (선택)
-  cwlogs_subscription = local.cwlogs_enabled && var.enable_log_subscription ? { this = true } : {}
+  # 계정 구독 정책(A, B 모두): local.manage.log_subscription (deploy_mode.tf)
+  cwlogs_subscription = local.cwlogs_enabled && local.manage.log_subscription ? { this = true } : {}
 
   cwlogs_name = "${local.name_prefix}-fh-cwlogs-01"
 

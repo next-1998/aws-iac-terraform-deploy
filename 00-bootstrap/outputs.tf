@@ -30,11 +30,11 @@ output "cloudwatch_logs_to_s3" {
   value = !local.cwlogs_enabled ? null : (local.cwlogs_central ? {
     mode         = "central"
     destination  = var.cloudwatch_logs_destination_arn
-    subscription = var.enable_log_subscription
+    subscription = local.manage.log_subscription
     } : {
     mode         = "local"
     firehose     = module.cwlogs_firehose["this"].name
-    subscription = var.enable_log_subscription
+    subscription = local.manage.log_subscription
     destination  = "${local.cwlogs_bucket_arn}/<로그 그룹 이름>/YYYY/MM/DD/"
   })
 }

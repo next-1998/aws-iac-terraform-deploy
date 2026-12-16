@@ -39,8 +39,8 @@ naming = {
 common_tags = {}
 
 # ── 로그 ──────────────────────────────────────────────────────
-# 모든 CloudWatch 로그 그룹을 S3 로그 버킷으로 보냄 (계정 단위 구독). 쓰지 않는 환경은 false
-enable_log_subscription = false
+# 모든 CloudWatch 로그 그룹을 S3 로그 버킷으로 보냄 (계정 단위 구독). 비우면 배포 방식을 따름 (standalone·service 켬, with_cicd 끔). 같이 쓰는 계정이면 false 검토
+# enable_log_subscription = false
 
 # ── 도구 버킷 (tools.tf) ──────────────────────────────────────
 # 폐쇄망 서버가 설치할 바이너리 보관 (EKS 관리 서버의 kubectl, helm, k9s, docker, awscli). 기본 생성 <접두어>-s3-tools-01

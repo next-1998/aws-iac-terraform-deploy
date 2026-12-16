@@ -15,7 +15,7 @@ GitLab 파이프라인(DevOps 계정 Runner)으로 서비스 계정에 배포하
 - [ ] 🔵 B 계정 공통 설정 (`deploy_mode = "service"`면 기본으로 모두 관리): EBS 기본 암호화·키, IMDSv2 기본, S3 계정 퍼블릭 차단, Backup 리전 설정, RDSOSMetrics 로그 그룹, CloudTrail
   - 계정을 다른 팀·서비스와 같이 쓰면 계정 전체에 적용되므로 소유자와 합의 → 안 하면 `manage_*` false, `cloudtrail.enabled` false
   - 조직 CloudTrail이 이미 기록하면 `cloudtrail.enabled = false`
-  - `enable_log_subscription = true`는 그 계정의 **모든 로그 그룹**을 내보냄 (다른 팀 로그 포함) → 같이 쓰는 계정이면 끔
+  - CloudWatch Logs 계정 구독(`enable_log_subscription`)은 **기본 켬** (with_cicd 제외) → 그 계정의 **모든 로그 그룹**을 내보냄 (다른 팀 로그 포함). 같이 쓰는 계정이면 소유자와 합의, 안 하면 `false`
 - [ ] 🟢 자동 apply 허용 환경 (`accounts.csv` `auto_apply`): 개발·테스트만 `true`, 운영(prd)은 `false`
 
 ## 2. DevOps 계정 A (cicd repo)
@@ -66,3 +66,4 @@ GitLab 파이프라인(DevOps 계정 Runner)으로 서비스 계정에 배포하
 - 파이프라인 `ACTION = destroy`로 번호 역순 (07 → 01), 00-bootstrap은 작업자가 마지막에
 - cicd 01 `dns_forwards`에서 그 클러스터 줄을 뺌, `service_accounts`·`execution_role.arns`에서 B를 뺌 (계정을 더 쓰지 않을 때)
 - B ECR에 반입한 이미지는 Terraform이 만든 것이 아니므로 따로 지움
+- 계정 공통 설정은 destroy 뒤 확인: EBS 기본 암호화·기본 키, IMDS, S3 계정 퍼블릭 차단은 Terraform이 원래대로 돌림. **Backup 리전 설정(대상 유형 켜기)은 destroy해도 그대로 남음** (Terraform이 state에서만 뺌) → 배포 전에 `aws backup describe-region-settings` 값을 저장해 두고 지운 뒤 `update-region-settings`로 되돌림 (2026-12-16 B 계정에서 확인. 유형 이름이 바뀐 것 주의: `RedshiftServerless` → `Redshift Serverless`, `SAPHANAonAmazonEC2` → `SAP HANA on Amazon EC2`, `StorageGateway` → `Storage Gateway`)

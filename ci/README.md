@@ -12,9 +12,9 @@
 
 - 바뀐 단계: MR에서 바뀐 `NN-*/` 폴더와 `config/*/<단계>.tfvars`. 공용 코드(`deployment/`, `ci/`, `policies/`, `tests/`, `.gitlab-ci.yml`)가 바뀌면 모든 단계를 검사하고, `deployment/`·`tests/`가 바뀌면 repo 전체 조합 테스트(`tests/`)도 돌립니다. `config/accounts.csv`가 바뀌면 모든 환경, `config/<환경>/policy.json`이 바뀌면 그 환경의 모든 단계(`.tfvars`가 있는 것)를 plan·검사하고, `config/example/policy.json`이 바뀌면 자기 `policy.json`이 없는 환경 모두를 plan·검사합니다.
 - 환경 ↔ 계정: `config/accounts.csv` 한 줄 (계정 ID, 리전, 실행 역할, state 버킷, auto_apply). plan·apply마다 assume 뒤 실제 계정 = `account_id`, 계정 00-bootstrap `naming.env` = ENV인지 확인하고, Terraform에 `-var environment=<ENV>`를 넘깁니다 (리소스 CSV 환경별 파일 `<이름>.<환경>.csv`도 이 값으로 고름). 자세한 것은 [config/README.md](../config/README.md).
-- apply는 plan job이 만든 plan 파일을 **그대로** 적용합니다 (apply 때 plan을 다시 만들지 않음). destroy도 `plan -destroy` 파일을 같은 apply job으로 적용합니다.
+- apply는 plan job이 만든 plan 파일을 **그대로** 적용합니다 (apply 때 plan을 다시 만들지 않음). destroy는 `plan -destroy` 파일을 `tf-destroy` job으로 적용합니다 (하는 일은 `tf-apply`와 같고 화면에서 구분되게 이름만 나눔). 웹 실행 파이프라인 이름은 `<ACTION> · <ENV> · <STAGE> (<APPLY_MODE>)`, destroy는 `DESTROY · …`로 목록에서 바로 구분됩니다.
   - plan job은 plan 파일과 함께 Lambda zip(`deployment/*/.build/`, plan 때 `archive_file`이 만듦)도 넘깁니다. 없으면 apply가 zip을 못 찾아 실패합니다 (2026-12-15 실계정).
-- 자동 apply (`APPLY_MODE = auto`): plan·conftest·Trivy가 모두 통과하면 apply job이 바로 실행됩니다 (destroy도 같음). **`config/accounts.csv`에서 `auto_apply = true`인 환경만** 허용하고, 아닌 환경에서 auto를 고르면 apply job이 멈춥니다 (아무것도 바꾸지 않음). 개발·테스트 환경만 켜고 운영(prd)은 `false`로 둡니다.
+- 자동 apply (`APPLY_MODE = auto`): plan·conftest·Trivy가 모두 통과하면 `tf-apply`(destroy는 `tf-destroy`) job이 바로 실행됩니다. **`config/accounts.csv`에서 `auto_apply = true`인 환경만** 허용하고, 아닌 환경에서 auto를 고르면 그 job이 멈춥니다 (아무것도 바꾸지 않음). 개발·테스트 환경만 켜고 운영(prd)은 `false`로 둡니다.
 - 같은 환경·단계 apply는 동시에 하나만 (`resource_group`).
 - plan 파일(artifact)은 민감한 값이 있을 수 있어 3일만 보관하고 Developer 이상만 받을 수 있습니다.
 

@@ -133,12 +133,24 @@ run "reject_alias_as_central_key" {
   expect_failures = [var.central_kms_key_arns]
 }
 
-run "log_subscription_off_by_default" {
+run "log_subscription_on_by_default" {
   command = plan
   assert {
-    # 기본: Firehose 등 준비만, 계정 구독 정책은 없음 (선택)
-    condition     = length(module.cwlogs_firehose) == 1 && length(module.cwlogs_account_subscription) == 0 && !output.cloudwatch_logs_to_s3.subscription
+    # 기본(standalone): 구독 켬 (사용자 결정 2026-12-16)
+    condition     = length(module.cwlogs_firehose) == 1 && length(module.cwlogs_account_subscription) == 1 && output.cloudwatch_logs_to_s3.subscription
     error_message = "기본 구독: ${jsonencode(output.cloudwatch_logs_to_s3)}"
+  }
+}
+
+run "log_subscription_explicitly_off" {
+  command = plan
+  variables {
+    enable_log_subscription = false
+  }
+  assert {
+    # false: Firehose 등 준비만, 계정 구독 정책은 없음
+    condition     = length(module.cwlogs_firehose) == 1 && length(module.cwlogs_account_subscription) == 0 && !output.cloudwatch_logs_to_s3.subscription
+    error_message = "구독 끔: ${jsonencode(output.cloudwatch_logs_to_s3)}"
   }
 }
 
@@ -416,6 +428,11 @@ run "mode_with_cicd_skips_account_defaults" {
   assert {
     condition     = length(module.rds_os_metrics_log) == 0 && length(module.cloudtrail) == 0 && length(local.cloudtrail_bucket_statements) == 0
     error_message = "with_cicd: CloudTrail·RDSOSMetrics도 cicd 00-bootstrap이 관리"
+  }
+  assert {
+    # CloudWatch Logs 계정 구독도 cicd 00-bootstrap이 함 (둘 다 켜면 이중 전송). Firehose 준비는 그대로
+    condition     = length(module.cwlogs_account_subscription) == 0 && length(module.cwlogs_firehose) == 1 && !output.deploy_mode.manages.log_subscription
+    error_message = "with_cicd: 로그 구독은 cicd 00-bootstrap이 관리"
   }
   assert {
     condition     = module.exec_role[0].name == "hw-iac-dev-an2-role-terraform-01" && output.deploy_mode.exec_role.trusted == "arn:aws:iam::111111111111:role/*-role-runner-01"

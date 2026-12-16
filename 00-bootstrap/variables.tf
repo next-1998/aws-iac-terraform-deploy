@@ -161,13 +161,14 @@ variable "cloudwatch_logs_to_s3" {
 
 variable "enable_log_subscription" {
   description = <<-EOT
-    계정 구독 정책(모든 로그 그룹 → S3/중앙 destination 전송) 사용 여부. 기본 false (선택)
-      false : 내보내기 준비(역할·권한·Firehose)만 만들고 실제 전송은 하지 않음
+    계정 구독 정책(모든 로그 그룹 → S3/중앙 destination 전송) 사용 여부 (사용자 결정 2026-12-16: 기본 켬)
+      null  : 배포 방식을 따름 (기본) — standalone·service = true, with_cicd = false (같은 계정 cicd 00-bootstrap이 구독. 둘 다 켜면 이중 전송)
       true  : 이 계정·리전의 모든 로그 그룹을 내보냄 (나중에 생기는 로그 그룹 포함)
-    처음 배포할 때부터 true로 apply 한 번이면 됩니다.
+      false : 내보내기 준비(역할·권한·Firehose)만 만들고 실제 전송은 하지 않음
+    계정 단위라 다른 팀 로그도 같이 나갑니다. 여러 팀이 같이 쓰는 계정이면 false를 검토 (CHECKLIST.md 1장)
   EOT
   type        = bool
-  default     = false
+  default     = null
 }
 
 variable "cloudwatch_logs_bucket_arn" {

@@ -46,6 +46,22 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-16 3차 (A·B 전체 destroy 완료 + 파이프라인 이름·job 분리 + 로그 구독 기본 켬, test-iac 중지)** — 세 repo 같이
+  - **전체 destroy (사용자 "리소스는 꼭 다 지우고 없는 것도 확인")**: 서버 `~/destroy-all-1216.sh` 한 번에 끝남 (07:40~09:14, 실패 없음)
+    - B GitLab auto destroy #23~#34: 07 5 · 06 44 · 05 51 · 04 73 · 03-opensearch 9 · 03-cache 23 · 03-database 37 · 03-compute 46 · 02-efs 12 · 02-s3 9 · 02-shared 36 · 01 83 → B 00 47 (서버 `svc`) → B ECR `svctest/` 27개
+    - A cicd 03-runner 19 · 02-gitlab 131 · 02-registry 5 · 01 117 (TGW·Resolver·RAM 공유) · 00 45
+    - 남은 리소스(`~/left2.sh <접두어>`, `AWS_PROFILE`로 계정 선택: EKS·EC2·VPC·EIP·NAT·TGW·RAM·Resolver·존·볼륨·AMI·스냅샷·ELB·RDS·캐시·EFS·AOSS·Lambda·SQS·SSM·Secrets·S3·ECR·로그·역할·정책·인스턴스 프로필·OIDC·KMS 별칭·EventBridge·Scheduler·Backup·CloudTrail·알람·vpce·SG·계정 공통 설정): **A = test-iac·EIP·볼륨, IAM 정책 3개, AWS 관리 EventBridge 규칙, Backup `Default` 볼트뿐. B = 다른 사람 것만** (ejkim VPC, CloudTrail `management-events`, LakeFormation RAM 공유, Directory SG, 2021년 EFS 자동 백업 볼트·플랜, IAM 정책)
+    - **B 계정 공통 설정 비교** (`~/svc/b-account-before.txt`): EBS 기본 암호화 false·키 `aws/ebs`, IMDS, S3 PAB 없음, CloudTrail 원래대로. **Backup 리전 설정은 destroy해도 안 돌아옴** (Terraform `aws_backup_region_settings`가 state에서만 뺌, 모든 유형 켬으로 남음) → CLI `update-region-settings`로 원래 값 복원 (유형 이름이 바뀜: `RedshiftServerless` → `Redshift Serverless` 등). CHECKLIST 6장에 추가
+    - 서버: cicd tfvars 원래대로(`*.pre-multi` → test.tfvars, 멀티 계정 값은 `*.multi-1216`), `/etc/hosts` `# iac-gl` 줄 지움, `~/glview.sh down`. **test-iac 중지**
+  - **사용자 요청: 파이프라인에서 apply·destroy 구분** → `.gitlab-ci.yml` `workflow:name` (웹 실행 `<ACTION> · <ENV> · <STAGE> (<APPLY_MODE>)`, destroy는 `DESTROY · …`, MR은 `MR !<번호>: <제목>`) + job을 `tf-apply`·`tf-destroy`로 나눔 (공통 `.tf-run`, 같은 `resource_group`). 테스트 GitLab CI Lint 통과, **실제 화면 확인은 다음 실계정 검증 때**. ci/README
+  - **로그 구독 (이번 B 배포에서 빠짐 = 시험 tfvars 누락)** → **사용자 결정: 기본 켬**. 사이트 00 `enable_log_subscription` 기본 null = 배포 방식 따름 (standalone·service 켬, with_cicd 끔: 같은 계정 cicd 00이 구독, 둘 다 켜면 이중 전송). `deploy_mode` 출력 `manages.log_subscription`. cicd 00은 기본 true. 테스트 00-bootstrap deploy 42·cicd 34 통과. README·tfvars 예시·CHECKLIST 1장
+  - **할 일로 남김 (사용자 "우선 할일로")**: **관리용 이미지를 DevOps 중앙 ECR에** (사용자 고민: 이미지 일관성 → Claude 추천 중앙)
+    - 추천 ① 교차 계정 직접 pull (cicd 02-registry가 이미 설계: 저장소 정책에 `service_accounts` root, KMS `kms:ViaService`). 선택 ② 중앙 원본 + ECR 교차 계정 복제 (런타임 의존 없음, prd 분리용)
+    - 보완 1: `deployment/ecr-image-check`가 같은 계정만 확인 → `registry_id`로 다른 계정 ECR도 확인해 plan에서 막기 / 보완 2: CMK 저장소 교차 계정 pull에 노드 역할(05·Karpenter) `kms:Decrypt` 필요한지 실계정 확인 / 보완 3: 폐쇄망 ECR endpoint 정책을 제한한 사이트는 A 계정 허용 (CHECKLIST)
+    - cicd `02-registry/src/repositories.csv`에 06 경로(`ecr-public/…`, `k8s/…`, `docker-hub/istio/…`, `ghcr/…`, `charts/…`) 추가. 06 helm 토큰은 이미 `registry_id = ecr_account`
+    - 검증: A 02-registry 반입 → B 06·07 `image_registry` = A → B ECR 없이 Pod 정상
+  - **사용자: "코드가 점점 복잡해지네"** → destroy 뒤 단순화 후보 목록을 만들기로 (코드 바꾸기 전 목록·영향 먼저). **with_cicd는 실제 고객 구성이 있어 유지** (사용자 확인). 후보: ① 00-bootstrap deploy·cicd 중복 (공용 조합) ② 단계 입력 tfvars·CSV 두 경로 ③ 쓰지 않을 선택형
+  - **다음**: 단순화 후보 목록 → 중앙 ECR 구현·검증 → Runner 2대(AZ 이중화) 줄일지 → 이슈 #2 댓글(구현 완료) → 운영 보호(protected environment, 태그, module 버전 고정, 이중화 conftest). PC 정리: hosts `# iac-gl` 줄(관리자 권한 필요)
 - **2026-12-16 2차 (ENV 파이프라인 실계정 확인 + 멀티 계정 01~07 실검증 성공, B 환경 유지 중)** — 세 repo 같이
   - **ENV 파이프라인 (계정 A, 테스트 GitLab #1~#7)**: dev 01 apply(state `dev/01-network`, 태그 Environment=dev, 로그 "naming.env 확인") / dev 02-s3 auto + `auto_apply=false` → apply job이 Terraform 전에 거부, plan은 `buckets.dev.csv`만(`devonly` 버킷) / prd(계정 naming.env=dev) plan 멈춤 / stg(다른 계정 ID) plan 멈춤 / `auto_apply=true` 후 auto apply·destroy 성공 → **모두 통과**. iactest(A) 02-s3·01·00 삭제 완료
   - **테스트에서 찾은 버그 (수정·push)**: ① `ci/pipeline.sh` check job `[ -d tests ] && terraform test || true`가 **테스트 실패를 가림** (전부터 있던 버그) → `if`로 ② 단계 테스트가 사이트 `src/*.csv`를 읽어 CSV 넣은 사이트에서 실패 (02-s3 `no_buckets_by_default`) → 02-efs·02-s3·03-cache·03-database·04-eks·05-eks-node 테스트 파일에 `<x>_csv = ""` (05 `addons.csv`는 기본 파일이라 그대로). CSV 넣은 상태로 6단계 통과, GitLab #5 check 14개 통과

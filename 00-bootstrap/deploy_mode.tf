@@ -2,7 +2,7 @@
 # 배포 방식 (deploy_mode) — 사용자 결정 2026-12-15
 #   standalone : CI/CD 없이 작업자 PC에서 모든 단계 실행 (기본, 이전 동작과 같음)
 #   with_cicd  : 한 계정에 CI/CD(cicd repo: GitLab·Runner)와 사이트를 같이 둠
-#                → 계정·리전 기본값(EBS·IMDS·S3 계정 퍼블릭 차단·Backup 리전 설정)과 CloudTrail·RDSOSMetrics는
+#                → 계정·리전 기본값(EBS·IMDS·S3 계정 퍼블릭 차단·Backup 리전 설정)과 CloudTrail·RDSOSMetrics·CloudWatch Logs 계정 구독은
 #                  cicd repo 00-bootstrap이 관리하므로 여기서는 건너뜀 (두 state가 같은 설정을 다투지 않게)
 #                → 같은 계정 Runner가 assume할 실행 역할을 만듦
 #   service    : DevOps 계정의 CI/CD가 이 서비스 계정을 배포 (계정 분리)
@@ -69,6 +69,7 @@ locals {
     backup_region_settings = coalesce(var.manage_backup_region_settings, !local.with_cicd)
     rds_os_metrics_log     = coalesce(var.manage_rds_os_metrics_log_group, !local.with_cicd)
     cloudtrail             = coalesce(var.cloudtrail.enabled, !local.with_cicd)
+    log_subscription       = coalesce(var.enable_log_subscription, !local.with_cicd) # CloudWatch Logs 계정 구독 (cloudwatch_logs.tf)
   }
 
   exec_role_on      = contains(["with_cicd", "service"], var.deploy_mode)
