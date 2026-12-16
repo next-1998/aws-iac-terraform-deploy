@@ -46,6 +46,18 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-16 4차 (단순화 후보 목록, 코드 변경 없음, 사용자 결정 대기 → 다른 환경에서 이어서 검토)**
+  - 실제 비교로 만든 목록 (줄 수는 `.tf` 기준). **A. 같은 코드 두 벌 (동작 그대로)**
+    1. `deployment/ec2-was` ↔ `ec2-webide` **사실상 같음** (각 1,522줄, 차이는 variables.tf 기본 이름 1줄 + src 예시·README) → 한 모듈(예: `ec2-app`)로, 03-compute가 두 번 호출. module 주소(`module.ec2_was`·`module.ec2_webide`) 그대로라 **state 이동·재생성 없음**. 위험 최저·효과 최대 (약 1,500줄)
+    2. 00-bootstrap deploy ↔ cicd 약 1,100줄 거의 같음 (`kms.tf`·`versions.tf` 동일, 나머지 파일 차이 2~38줄, deploy에만 `deploy_mode`·계정 기본 설정 항목 추가) → 공용 조합. 리소스가 모듈 안으로 → **`moved` 필요**. **공용 위치 결정 필요** (module repo / cicd가 deploy repo 조합을 git 주소로 참조)
+    3. `deployment/backup` deploy ↔ cicd **완전히 같음** (244줄), `network-base` 약 1,500줄 중 약 100줄 차이 (cicd TGW·Resolver outbound, deploy ekscp·rslvin) → 2번과 같은 방법·위치
+    4. SG 규칙 CSV 처리 `sg.tf` 9개 모듈 비슷 (합계 838줄: ec2-common/was/webide/eksadm, rds-core, aurora-core, cache-core, efs-core, eks-common, 모듈끼리 차이 52~136줄) → 공용 조합(예: `sg-csv`). SG 규칙 주소 이동 `moved` 많음, **틀리면 규칙 재생성 = 잠깐 통신 끊김** → 마지막에
+  - **B. 입력 경로 두 가지**: 5. 목록형 입력이 tfvars 맵 + CSV 둘 다 (02-efs·02-s3·03-cache·03-database·04-eks·05-eks-node, CSV 로더 합계 602줄 + 합치기·키 중복 검사 + 테스트) → CSV 하나(Excel 고객 합의용) / tfvars 하나. 키 같으면 state 그대로, 주니어 사용법 바뀜 → **사용자 결정**
+  - **C. 실행 안 하는 코드·선택형**: 6. `legacy/` 3,379줄 (실행 안 함, 공개 repo에 실제처럼 보이는 계정 ID·TGW ID·대역 = 기존 결정 대기 항목) → 삭제 + 이력까지 지울지 / 7. 둘 다 지원하는 선택형: 06 CA ↔ Karpenter(둘 다 실검증), 03-opensearch·WebIDE·Istio·Kyverno·KEDA는 사이트 사용 여부 → **사용자 판단**
+  - 그대로 두기 추천: `common_variables.tf` 12단계 복사(각 102줄, 동일. 단계끼리 변수 공유 불가, 링크는 Windows 불편), DB 엔진별 입구 모듈(rds-mysql/mariadb/postgres·aurora-*, 서로 8줄 차이), `with_cicd`(고객 구성 있음, 사용자 확인)
+  - Claude 추천 순서: 1 → 6 → 2·3(위치 결정 뒤) → 5(입력 방식 결정 뒤) → 4(마지막). 7은 결정되면 언제든
+  - **정할 것**: ① 1번부터 진행할지 ② 2·3 공용 위치 ③ 5 입력 방식(CSV / tfvars / 지금처럼 둘 다) ④ 6 legacy 삭제·이력 ⑤ 7 뺄 선택형
+  - 다음(3차에서 이어짐): 단순화 결정 → 중앙 ECR 구현·검증 → Runner 2대 줄일지 → 이슈 #2 댓글 → 운영 보호. Argo CD 결정도 대기 (2026-12-14 7차 항목)
 - **2026-12-16 3차 (A·B 전체 destroy 완료 + 파이프라인 이름·job 분리 + 로그 구독 기본 켬, test-iac 중지)** — 세 repo 같이
   - **전체 destroy (사용자 "리소스는 꼭 다 지우고 없는 것도 확인")**: 서버 `~/destroy-all-1216.sh` 한 번에 끝남 (07:40~09:14, 실패 없음)
     - B GitLab auto destroy #23~#34: 07 5 · 06 44 · 05 51 · 04 73 · 03-opensearch 9 · 03-cache 23 · 03-database 37 · 03-compute 46 · 02-efs 12 · 02-s3 9 · 02-shared 36 · 01 83 → B 00 47 (서버 `svc`) → B ECR `svctest/` 27개
