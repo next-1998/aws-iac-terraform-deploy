@@ -56,6 +56,8 @@ override_data {
 
 # terraform.tfvars의 예시 DB는 주석이라, 기존 검사가 쓰던 예시 값(app)을 여기서 넣음. run마다 rds_postgres를 바꾸면 그 값이 우선
 variables {
+  # 사이트 src/databases*.csv를 읽지 않음 (CSV를 넣은 사이트에서도 결과가 같게). CSV 검사 run은 값을 직접 넣음
+  databases_csv = ""
   rds_postgres = {
     app = {
       engine_version             = "16"

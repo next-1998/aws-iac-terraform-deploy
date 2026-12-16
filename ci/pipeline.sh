@@ -234,7 +234,7 @@ cmd_check() {
   for s in $stages; do
     log "$s validate·test"
     (cd "$s" && terraform init -input=false -backend=false -lockfile=readonly >/dev/null && terraform validate -no-color && \
-      { [ -d tests ] && terraform test -no-color || true; })
+      { if [ -d tests ]; then terraform test -no-color; fi; }) # 테스트 실패 = job 실패 (전에는 || true로 가려졌음)
   done
   # 공용 코드가 바뀌면 repo 전체 조합 테스트(tests/)도
   if [ "${CI_PIPELINE_SOURCE:-}" = merge_request_event ] && changed_files | grep -qE '^(__ALL__|deployment/|tests/)'; then

@@ -59,7 +59,7 @@ Parameter Store
 | 01 ~ 07 | PC | GitLab Runner (같은 계정 실행 역할 assume) | GitLab Runner (이 계정 실행 역할 assume, 교차 계정) |
 | 계정·리전 기본값 (EBS 기본 암호화·키, IMDSv2, S3 계정 퍼블릭 차단, Backup 리전 설정), CloudTrail, RDSOSMetrics | 이 단계 | **cicd repo 00-bootstrap** (여기서 건너뜀) | 이 단계 |
 | 실행 역할 `<접두어>-role-terraform-01` | 없음 | 만듦 (같은 계정 `*-role-runner-01`만 신뢰) | 만듦 (`cicd_runner.account_id`의 `*-role-runner-01`만 신뢰) |
-| TGW | 고객 TGW 또는 없음 | 같은 계정 TGW (`tgw_id`) | DevOps TGW를 RAM으로 공유받음 (같은 Organization이면 초대 수락 없음) |
+| TGW | 고객 TGW 또는 없음 | 같은 계정 TGW (`tgw_id`) | DevOps TGW를 RAM으로 공유받음. RAM 조직 공유가 꺼져 있으면 같은 조직이어도 초대 수락 필요 ([CHECKLIST.md](CHECKLIST.md) 3장) |
 | EKS 06·07 접속 | PC: VPN·사내 DNS 또는 SSM 포트 포워딩 (06 README 0장) | Runner: 01 `resolver_inbound` + `Use-ekscp` + cicd 01 `dns_forwards` + 04 클러스터 SG 443 | 같음 |
 | IAM API (06이 역할을 만듦) | PC 인터넷 | Runner NAT·프록시 (cicd 03-runner `egress`) | 같음 |
 
@@ -89,6 +89,8 @@ cd 03-compute  && terraform init -backend-config=backend.hcl && terraform apply 
 ## GitLab 파이프라인
 
 DevOps 계정 GitLab Runner로 배포할 때는 [ci/README.md](ci/README.md)를 봅니다 (`.gitlab-ci.yml`). MR은 바뀐 단계를 검사·plan하고, 웹 실행에서 환경(`ENV` = dev·stg·prd)·단계를 골라 apply합니다. 환경 ↔ 계정 매핑은 `config/accounts.csv`, 환경 값은 `config/<환경>/`, 리소스 CSV는 `<이름>.<환경>.csv`가 있으면 그것을 씁니다 ([config/README.md](config/README.md)). 도구는 도구 버킷(S3)에서 받습니다.
+
+**배포 전 준비 목록**(정할 것, DevOps·서비스 계정 작업, 파이프라인 설정, 단계 사이 작업)은 [CHECKLIST.md](CHECKLIST.md)에 있습니다.
 
 ## 사전 요청 사항 (이 코드 밖의 작업)
 

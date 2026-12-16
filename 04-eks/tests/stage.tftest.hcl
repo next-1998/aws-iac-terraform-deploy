@@ -93,6 +93,8 @@ override_data {
 }
 
 variables {
+  # 사이트 src/cluster*.csv를 읽지 않음 (CSV를 넣은 사이트에서도 결과가 같게). CSV 검사 run은 값을 직접 넣음
+  cluster_csv = ""
   eks_cluster = {
     kubernetes_version = "1.37"
     service_ipv4_cidr  = "172.20.0.0/16"

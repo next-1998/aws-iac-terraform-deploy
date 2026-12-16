@@ -46,6 +46,16 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-16 2차 (ENV 파이프라인 실계정 확인 + 멀티 계정 01~07 실검증 성공, B 환경 유지 중)** — 세 repo 같이
+  - **ENV 파이프라인 (계정 A, 테스트 GitLab #1~#7)**: dev 01 apply(state `dev/01-network`, 태그 Environment=dev, 로그 "naming.env 확인") / dev 02-s3 auto + `auto_apply=false` → apply job이 Terraform 전에 거부, plan은 `buckets.dev.csv`만(`devonly` 버킷) / prd(계정 naming.env=dev) plan 멈춤 / stg(다른 계정 ID) plan 멈춤 / `auto_apply=true` 후 auto apply·destroy 성공 → **모두 통과**. iactest(A) 02-s3·01·00 삭제 완료
+  - **테스트에서 찾은 버그 (수정·push)**: ① `ci/pipeline.sh` check job `[ -d tests ] && terraform test || true`가 **테스트 실패를 가림** (전부터 있던 버그) → `if`로 ② 단계 테스트가 사이트 `src/*.csv`를 읽어 CSV 넣은 사이트에서 실패 (02-s3 `no_buckets_by_default`) → 02-efs·02-s3·03-cache·03-database·04-eks·05-eks-node 테스트 파일에 `<x>_csv = ""` (05 `addons.csv`는 기본 파일이라 그대로). CSV 넣은 상태로 6단계 통과, GitLab #5 check 14개 통과
+  - **사용자 결정**: cicd(A)는 유지, iactest만 삭제 → **멀티 계정** (A = DevOps, B = 서비스). B 사이트 00 `deploy_mode = "service"`, 계정 공통 설정은 **service 기본값(모두 관리)** (B에 다른 사람 VPC·CloudTrail 있음을 알리고 사용자가 고름), 범위 **01~07 전체**, **끝나면 B 환경 유지** (사용자가 확인)
+  - **멀티 계정 결과**: B 00(서버 `svc` 프로필, 47) → cicd 01 `service_accounts=[B]`(TGW RAM 공유) → cicd 03-runner `execution_role.arns=[B 역할]` → GitLab Runner(A) → B: 01 83 · 02-shared 36 · 02-s3 9 · 02-efs 12 · 03-compute 2(→ WAS·WebIDE 켜고 44) · 03-database 37 · 03-cache 23 · 03-opensearch 9 · 04 73 · 05 51 → cicd 01 `dns_forwards`(B EKS → B Resolver inbound) → 06 44 · 07 5 → 06·07 plan **변경 0**. 노드 5 Ready, Pod 89 Running, 07 앱 Istio NLB 경유 200 (sidecar 2/2)
+  - **발견: TGW RAM 초대가 B에서 `PENDING`** (같은 조직이어도 RAM 조직 공유가 꺼져 있으면 수락 필요. README의 "같은 Organization이면 수락 없음"은 틀림) → CLI로 수락해 진행. **사용자 결정: 코드 대신 배포 전 체크리스트** → 새 `CHECKLIST.md` (정할 것, A·B 작업, 파이프라인 설정, 단계 사이, 지울 때) + README 수정 (push)
+  - 테스트 환경 문제 (코드 무관): 이 PC `git archive`가 CRLF → 서버 스크립트 깨짐 (`core.autocrlf=false`로 보낼 것), 병렬 init이 `TF_PLUGIN_CACHE_DIR` 경합, `~/glpush-1215.sh`가 끝날 때 `/etc/hosts` GitLab 줄을 지움
+  - **지금 떠 있는 것**: A cicd 전체(GitLab·Runner 2대·TGW, `dns_forwards` B 클러스터), B svctest 00~07 전체(이름 `ts-svc-dev-an2`). PC hosts `# iac-gl` 줄 + PC 443 → test-iac SSH 터널 + 서버 `~/glview.sh`(GitLab 접속), root 비밀번호 파일은 scratchpad. test-iac 켜짐
+  - 서버(커밋 안 함): `~/svc/`(B 작업 사본, 00 로컬 state, `b-account-before.txt` = B 계정 공통 설정 원래 값), `~/glpush-1216/`(테스트 GitLab push 사본: `config/accounts.csv` dev = B), `~/run-svc.sh`, `~/import-svc.sh`(B ECR `svctest/` 27개), `~/multi-1216.sh`·`multi-1216b.sh`, `~/glneg-1216.sh`, `~/gltrace.sh <파이프라인>`, cicd `~/cicd-test`(새 사본, 옛것 `~/cicd-test.bak-1215`, tfvars `*.pre-multi`), deploy·module 옛 변경은 git stash `pre-1216*`
+  - **다음**: 사용자 확인 후 → Runner 2대(AZ 이중화, 서버당 동시 4)를 줄일지 결정 → B destroy(07→01 파이프라인, 00 서버) + B 계정 공통 설정 원래 값과 비교 + B ECR 정리 → cicd 쪽 B 빼기 → 이슈 #2 댓글
 - **2026-12-16 (이슈 #2 구현: 환경 dev·stg·prd ↔ 계정 매핑 + 파이프라인 ENV + CSV 환경별 파일, mock·validate만, 실계정 확인 전)** — 사용자 결정 "config/accounts.csv 하나 + ENV 하나 + 파일 이름 규칙"
   - `config/accounts.csv` (열 `env,account_id,region,role_name,state_bucket,auto_apply[,memo]`, 머리글로 찾음, 고객 GitLab에만. 공개 repo는 `config/accounts.example.csv` 가짜 ID). `config/example/site.env` 삭제, 환경 폴더 `config/<환경>/<단계>.tfvars`·`policy.json`. 문서 `config/README.md`
   - `.gitlab-ci.yml`: `SITE` → **`ENV`** 드롭다운(dev·stg·prd), `resource_group: apply-$ENV-$STAGE`

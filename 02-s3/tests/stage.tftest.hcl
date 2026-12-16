@@ -1,4 +1,9 @@
 # 02-s3 단계 루트 검사 (plan만, mock provider). terraform.tfvars 값을 사용합니다.
+variables {
+  # 사이트 src/buckets*.csv를 읽지 않음 (CSV를 넣은 사이트에서도 결과가 같게). CSV 검사 run은 값을 직접 넣음
+  buckets_csv = ""
+}
+
 mock_provider "aws" {
   mock_data "aws_ssm_parameter" {
     defaults = { insecure_value = "{\"backup_tag_keys\":{\"daily\":\"Backup-daily\",\"pitr\":\"Backup-pitr\"}}" }

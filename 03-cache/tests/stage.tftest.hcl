@@ -1,5 +1,10 @@
 # 03-cache 단계 루트 검사 (plan만, mock provider). terraform.tfvars 값을 사용합니다.
 # 01-network가 남긴 Parameter Store 값은 아래 override_data로 대신합니다.
+variables {
+  # 사이트 src/caches*.csv를 읽지 않음 (CSV를 넣은 사이트에서도 결과가 같게). CSV 검사 run은 값을 직접 넣음
+  caches_csv = ""
+}
+
 mock_provider "aws" {
   # 02-shared 값 (알림 토픽 없음, 00-bootstrap logs 키 없음). 01-network 값은 아래 override_data가 우선
   mock_data "aws_ssm_parameter" {

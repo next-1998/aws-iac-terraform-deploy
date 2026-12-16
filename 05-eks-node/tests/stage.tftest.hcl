@@ -86,6 +86,8 @@ override_data {
 }
 
 variables {
+  # 사이트 src/node_groups*.csv를 읽지 않음 (CSV를 넣은 사이트에서도 결과가 같게). CSV 검사 run은 값을 직접 넣음
+  node_groups_csv = ""
   eks_node_groups = {
     mgmt = { slot = "mgmt", instance_types = ["t3.large"] }
     app  = { slot = "svc1", instance_types = ["t3.large"], max_size = 6, taints = [{ key = "role", value = "app", effect = "NO_SCHEDULE" }] }
