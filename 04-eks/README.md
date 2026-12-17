@@ -53,7 +53,7 @@ GitLab Runner(DevOps VPC)가 이 클러스터 비공개 API 주소를 조회하�
 | 만드는 조건 | 00-bootstrap `deploy_mode` = `with_cicd`·`service` **이고** 01-network `resolver_inbound.enabled = true` (standalone이거나 inbound가 없으면 만들지 않음, 출력 `dns_forward.reason`) |
 | `service` (계정 분리) | 이 파라미터만 RAM으로 DevOps 계정(00-bootstrap `cicd_runner.account_id`)에 공유 (`<접두어>-ram-dnsfwd-01`). 공유는 advanced 등급만 가능 (파라미터 1개, 유료). 값은 String (비밀 아님) |
 | `with_cicd` (같은 계정) | 공유 없음 |
-| 읽는 값 | `/iac/_account/00-bootstrap/deploy` (배포 방식, Runner 계정). **2026-12-17 이전에 만든 계정은 00-bootstrap을 다시 apply** (없으면 `ParameterNotFound`) |
+| 읽는 값 | `/iac/_account/00-bootstrap/deploy` (배포 방식, Runner 계정). 00-bootstrap이 만듦 |
 
 클러스터를 새로 만들면 endpoint 이름이 바뀌므로 cicd 01-network를 다시 apply합니다.
 

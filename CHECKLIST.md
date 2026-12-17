@@ -62,7 +62,6 @@ GitLab 파이프라인(DevOps 계정 Runner)으로 서비스 계정에 배포하
   - 값(EKS endpoint 이름, B Resolver inbound IP)은 B 04-eks가 `/iac/<site>/04-eks/dns-forward`에 남기고 RAM으로 A에 공유 → **손으로 옮겨 적지 않음**
   - 조건: B 00-bootstrap `deploy_mode = "service"`, B 01-network `resolver_inbound.enabled = true` (B 04 출력 `dns_forward`로 확인)
   - **A에서 공유 초대 수락** (RAM 조직 공유가 꺼져 있으면. 3장 TGW와 반대 방향): `aws ram get-resource-share-invitations` → `accept-resource-share-invitation` (공유 이름 `<B 접두어>-ram-dnsfwd-01`)
-  - 2026-12-17 이전에 만든 B는 00-bootstrap을 다시 apply (`/iac/_account/00-bootstrap/deploy` 추가) → 04-eks apply
   - 클러스터를 새로 만들면 cicd 01-network만 다시 apply (값은 자동)
 - [ ] 🟠 06 전: 이미지·차트 반입 확인
 
