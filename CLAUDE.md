@@ -46,6 +46,16 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-17 (DNS 전달 값 자동화: cicd가 서비스 04-eks 값을 Parameter Store에서 읽음, mock 테스트만, 실계정 확인 전)** — 세 repo 같이
+  - **사용자 결정 (A안)**: DNS 전달은 cicd 영역 유지. 손으로 옮겨 적던 `dns_forwards`(EKS endpoint 이름·inbound IP) 대신 서비스 사이트가 값을 남기고 cicd가 읽음. 비교한 B안(서비스가 outbound·규칙을 만들고 RAM 공유)은 사이트마다 outbound 비용, 클러스터 재생성 시 cicd apply는 두 안 모두 필요 → A안
+  - module: `aws-ssm-parameter-workload`에 `tier`(기본 Intelligent-Tiering, 공유용 Advanced), 출력 `arns`
+  - deploy 00-bootstrap: `/iac/_account/00-bootstrap/deploy` = `{ mode, runner_account_id }` (`local.deploy_info`, standalone은 runner null). 테스트 42 통과
+  - deploy 04-eks `dns_forward.tf`: 조건 = deploy mode `with_cicd`·`service` + 01 `resolver_inbound_ips` 있음 → `/iac/<site>/04-eks/dns-forward`(Advanced, String) = `{ domain = endpoint 소문자, target_ips, cluster }`. `service`면 RAM `<np>-ram-dnsfwd-01`로 Runner 계정에 공유. 출력 `dns_forward`(parameter, shared_to, reason). **2026-12-17 이전 계정은 00 다시 apply** (04가 deploy 값을 읽음, 없으면 ParameterNotFound). 테스트 23 통과 (새 4: standalone 없음, service 공유, with_cicd 공유 없음, inbound 없으면 없음)
+  - cicd 01-network: 새 입력 `dns_from_sites { <이름> = { site, account_id } }` → 같은 계정은 경로, 다른 계정은 ARN(`arn:aws:ssm:<리전>:<계정>:parameter/iac/<site>/04-eks/dns-forward`)으로 읽어 `dns_forwards`(직접 적는 EKS 외 도메인용으로 유지)와 합침, 같은 이름은 막음. 테스트 23 통과 (새 4)
+  - 문서: 04 README "DNS 전달 값", cicd 01 README "DNS 전달", CHECKLIST 5장(`dns_from_sites`, **A에서 RAM 초대 수락**, 00 재apply)·6장(04 지우기 전에 `dns_from_sites`에서 빼고 cicd 01 apply), cicd tfvars 예시
+  - 확인: fmt, validate(04·cicd 01), 사이트 `tests/` 81 통과, nested_checks 통과
+  - **실계정 확인 필요**: ① Terraform `data "aws_ssm_parameter"` `name`에 **ARN을 넣어 공유 파라미터를 읽는 것** (AWS 문서는 ARN 필수라 하지만 provider 문서에 명시 없음) ② RAM 공유 초대·수락 ③ 클러스터 재생성 후 cicd 01 apply로 규칙 교체
+  - 다음: 실계정 확인 (멀티 계정 A·B) → 단순화 결정(4차) → 중앙 ECR
 - **2026-12-16 4차 (단순화 후보 목록, 코드 변경 없음, 사용자 결정 대기 → 다른 환경에서 이어서 검토)**
   - 실제 비교로 만든 목록 (줄 수는 `.tf` 기준). **A. 같은 코드 두 벌 (동작 그대로)**
     1. `deployment/ec2-was` ↔ `ec2-webide` **사실상 같음** (각 1,522줄, 차이는 variables.tf 기본 이름 1줄 + src 예시·README) → 한 모듈(예: `ec2-app`)로, 03-compute가 두 번 호출. module 주소(`module.ec2_was`·`module.ec2_webide`) 그대로라 **state 이동·재생성 없음**. 위험 최저·효과 최대 (약 1,500줄)

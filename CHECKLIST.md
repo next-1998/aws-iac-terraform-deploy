@@ -58,12 +58,17 @@ GitLab 파이프라인(DevOps 계정 Runner)으로 서비스 계정에 배포하
 
 ## 5. 단계 사이에 할 것
 
-- [ ] 🟠 04-eks 뒤: cicd 01-network `dns_forwards`에 EKS endpoint 이름 → B Resolver inbound IP (01-network `resolver_inbound.enabled = true`, 계약 `dns.resolver_inbound_ips`) → 06·07을 Runner에서 실행 가능
+- [ ] 🟠 04-eks 뒤: cicd 01-network `dns_from_sites`에 `{ <이름> = { site = <B 사이트>, account_id = <B> } }` → cicd 01-network apply → 06·07을 Runner에서 실행 가능 (2026-12-17)
+  - 값(EKS endpoint 이름, B Resolver inbound IP)은 B 04-eks가 `/iac/<site>/04-eks/dns-forward`에 남기고 RAM으로 A에 공유 → **손으로 옮겨 적지 않음**
+  - 조건: B 00-bootstrap `deploy_mode = "service"`, B 01-network `resolver_inbound.enabled = true` (B 04 출력 `dns_forward`로 확인)
+  - **A에서 공유 초대 수락** (RAM 조직 공유가 꺼져 있으면. 3장 TGW와 반대 방향): `aws ram get-resource-share-invitations` → `accept-resource-share-invitation` (공유 이름 `<B 접두어>-ram-dnsfwd-01`)
+  - 2026-12-17 이전에 만든 B는 00-bootstrap을 다시 apply (`/iac/_account/00-bootstrap/deploy` 추가) → 04-eks apply
+  - 클러스터를 새로 만들면 cicd 01-network만 다시 apply (값은 자동)
 - [ ] 🟠 06 전: 이미지·차트 반입 확인
 
 ## 6. 지울 때
 
 - 파이프라인 `ACTION = destroy`로 번호 역순 (07 → 01), 00-bootstrap은 작업자가 마지막에
-- cicd 01 `dns_forwards`에서 그 클러스터 줄을 뺌, `service_accounts`·`execution_role.arns`에서 B를 뺌 (계정을 더 쓰지 않을 때)
+- **04-eks를 지우기 전에** cicd 01 `dns_from_sites`(또는 `dns_forwards`)에서 그 클러스터 줄을 빼고 cicd 01 apply (공유 파라미터가 먼저 사라지면 cicd 01 plan이 `ParameterNotFound`로 멈춤), `service_accounts`·`execution_role.arns`에서 B를 뺌 (계정을 더 쓰지 않을 때)
 - B ECR에 반입한 이미지는 Terraform이 만든 것이 아니므로 따로 지움
 - 계정 공통 설정은 destroy 뒤 확인: EBS 기본 암호화·기본 키, IMDS, S3 계정 퍼블릭 차단은 Terraform이 원래대로 돌림. **Backup 리전 설정(대상 유형 켜기)은 destroy해도 그대로 남음** (Terraform이 state에서만 뺌) → 배포 전에 `aws backup describe-region-settings` 값을 저장해 두고 지운 뒤 `update-region-settings`로 되돌림 (2026-12-16 B 계정에서 확인. 유형 이름이 바뀐 것 주의: `RedshiftServerless` → `Redshift Serverless`, `SAPHANAonAmazonEC2` → `SAP HANA on Amazon EC2`, `StorageGateway` → `Storage Gateway`)

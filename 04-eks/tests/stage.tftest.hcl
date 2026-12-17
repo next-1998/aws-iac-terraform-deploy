@@ -92,6 +92,12 @@ override_data {
   values = { insecure_value = "{\"key_arns\":{\"logs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/logs\",\"ebs\":\"arn:aws:kms:ap-northeast-2:111111111111:key/ebs\"}}" }
 }
 
+# 배포 방식 (00-bootstrap deploy): 기본 standalone (DNS 전달 값 없음). DNS 전달 run은 값을 직접 넣음
+override_data {
+  target = data.aws_ssm_parameter.bootstrap_deploy[0]
+  values = { insecure_value = "{\"mode\":\"standalone\",\"runner_account_id\":null}" }
+}
+
 variables {
   # 사이트 src/cluster*.csv를 읽지 않음 (CSV를 넣은 사이트에서도 결과가 같게). CSV 검사 run은 값을 직접 넣음
   cluster_csv = ""
@@ -417,4 +423,71 @@ run "reject_eksadm_auto_grow_without_shared_lambda" {
     eksadm = { ami = "ami-0123456789abcdef0", project_access = false, root_auto_grow = { max_size = 100 } }
   }
   expect_failures = [output.eksadm]
+}
+
+# ── DNS 전달 값 (cicd 01-network가 읽음, 2026-12-17) ──
+run "dns_forward_off_in_standalone" {
+  command = plan
+  override_data {
+    target = data.aws_ssm_parameter.network["dns"]
+    values = { insecure_value = "{\"zone_name\":\"simple.internal\",\"private_zone_id\":\"Z123\",\"resolver_inbound_ips\":[\"10.227.0.10\",\"10.227.0.20\"]}" }
+  }
+  assert {
+    condition     = length(module.dns_forward) == 0 && length(module.dns_forward_share) == 0 && strcontains(output.dns_forward.reason, "standalone")
+    error_message = "standalone이면 만들지 않음: ${jsonencode(output.dns_forward)}"
+  }
+}
+
+run "dns_forward_shared_to_devops_in_service" {
+  # 계정 분리: advanced 파라미터 + RAM 공유 (대상 = 00-bootstrap runner_account_id)
+  command = plan
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_deploy[0]
+    values = { insecure_value = "{\"mode\":\"service\",\"runner_account_id\":\"222222222222\"}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network["dns"]
+    values = { insecure_value = "{\"zone_name\":\"simple.internal\",\"private_zone_id\":\"Z123\",\"resolver_inbound_ips\":[\"10.227.0.10\",\"10.227.0.20\"]}" }
+  }
+  assert {
+    condition     = length(module.dns_forward) == 1 && module.dns_forward[0].names == { "dns-forward" = "/iac/simple/04-eks/dns-forward" } && module.dns_forward[0].tiers == { "dns-forward" = "Advanced" }
+    error_message = "파라미터: ${jsonencode(module.dns_forward[0].names)}"
+  }
+  assert {
+    condition     = local.dns_fwd_value.target_ips == ["10.227.0.10", "10.227.0.20"] && output.dns_forward.shared_to == "222222222222"
+    error_message = "값·공유: ${jsonencode(output.dns_forward)}"
+  }
+  assert {
+    condition     = length(module.dns_forward_share) == 1 && length(module.dns_forward_share_principal) == 1 && length(module.dns_forward_share_resource) == 1
+    error_message = "RAM 공유가 있어야 함"
+  }
+}
+
+run "dns_forward_not_shared_with_cicd_same_account" {
+  # 한 계정 (with_cicd): 파라미터만, 공유 없음 (cicd 01-network가 경로로 읽음)
+  command = plan
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_deploy[0]
+    values = { insecure_value = "{\"mode\":\"with_cicd\",\"runner_account_id\":\"111111111111\"}" }
+  }
+  override_data {
+    target = data.aws_ssm_parameter.network["dns"]
+    values = { insecure_value = "{\"zone_name\":\"simple.internal\",\"private_zone_id\":\"Z123\",\"resolver_inbound_ips\":[\"10.227.0.10\",\"10.227.0.20\"]}" }
+  }
+  assert {
+    condition     = length(module.dns_forward) == 1 && length(module.dns_forward_share) == 0 && output.dns_forward.shared_to == null
+    error_message = "with_cicd: ${jsonencode(output.dns_forward)}"
+  }
+}
+
+run "dns_forward_off_without_resolver_inbound" {
+  command = plan
+  override_data {
+    target = data.aws_ssm_parameter.bootstrap_deploy[0]
+    values = { insecure_value = "{\"mode\":\"service\",\"runner_account_id\":\"222222222222\"}" }
+  }
+  assert {
+    condition     = length(module.dns_forward) == 0 && strcontains(output.dns_forward.reason, "resolver_inbound")
+    error_message = "inbound 없으면 만들지 않음: ${jsonencode(output.dns_forward)}"
+  }
 }

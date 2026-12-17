@@ -43,6 +43,20 @@ EKS 클러스터 하나(프로젝트당)를 만듭니다. state 하나. **노드
 | 라우팅 (칸 서브넷) | 0.0.0.0/0 → public NAT (enable_public일 때), 사내망·peering → 같은 AZ private NAT (있을 때), S3/DynamoDB gateway endpoint |
 | 컨트롤 플레인 ENI | 태그 `Use-eks-<control_plane_node_group>` = true (Tier = private) 서브넷이 AZ마다 있으면 그것 (routable 배치), 없으면 mgmt 칸. AZ 2개 이상 필요 (없으면 plan 에러) |
 
+## DNS 전달 값 (DevOps Runner용, 2026-12-17)
+
+GitLab Runner(DevOps VPC)가 이 클러스터 비공개 API 주소를 조회하도록, 전달 규칙에 필요한 값을 Parameter Store에 남깁니다. 규칙은 cicd repo 01-network(`dns_from_sites`)가 이 값을 읽어 만듭니다 (DNS 전달은 CI/CD 영역).
+
+| 항목 | 값 |
+|---|---|
+| 경로 | `/iac/<site>/04-eks/dns-forward` = `{ domain = endpoint 이름(소문자), target_ips = 01-network Resolver inbound IP, cluster }` |
+| 만드는 조건 | 00-bootstrap `deploy_mode` = `with_cicd`·`service` **이고** 01-network `resolver_inbound.enabled = true` (standalone이거나 inbound가 없으면 만들지 않음, 출력 `dns_forward.reason`) |
+| `service` (계정 분리) | 이 파라미터만 RAM으로 DevOps 계정(00-bootstrap `cicd_runner.account_id`)에 공유 (`<접두어>-ram-dnsfwd-01`). 공유는 advanced 등급만 가능 (파라미터 1개, 유료). 값은 String (비밀 아님) |
+| `with_cicd` (같은 계정) | 공유 없음 |
+| 읽는 값 | `/iac/_account/00-bootstrap/deploy` (배포 방식, Runner 계정). **2026-12-17 이전에 만든 계정은 00-bootstrap을 다시 apply** (없으면 `ParameterNotFound`) |
+
+클러스터를 새로 만들면 endpoint 이름이 바뀌므로 cicd 01-network를 다시 apply합니다.
+
 ## 노드보다 먼저 까는 addon (base addon)
 
 | addon | 역할 | 버전 |

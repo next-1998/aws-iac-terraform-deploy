@@ -75,6 +75,12 @@ locals {
   exec_role_on      = contains(["with_cicd", "service"], var.deploy_mode)
   runner_account_id = coalesce(var.cicd_runner.account_id, local.account_id)
   exec_role_name    = "${local.name_prefix}-role-terraform-01"
+
+  # Parameter Store /iac/_account/00-bootstrap/deploy (04-eks가 읽음: DNS 전달 값을 DevOps 계정에 공유할지)
+  deploy_info = {
+    mode              = var.deploy_mode
+    runner_account_id = local.exec_role_on ? local.runner_account_id : null # standalone은 null
+  }
 }
 
 # 실행 역할: Runner 역할(이름 패턴)만 assume 허용

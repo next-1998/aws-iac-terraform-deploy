@@ -222,6 +222,8 @@ module "parameters" {
         region_code = local.region_code
         vpc_name    = local.vpc_name
       }
+      # 배포 방식 (deploy_mode.tf). 04-eks가 DNS 전달 값을 DevOps 계정(runner_account_id)에 공유할지 정함
+      deploy = local.deploy_info
     },
     var.create_log_bucket ? {
       logs = {

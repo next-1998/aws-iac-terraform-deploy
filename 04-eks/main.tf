@@ -7,7 +7,8 @@
 #   - eksadm-common, ec2-eksadm : EKS 관리 서버 eksadm (routable 서브넷 Use-eksadm → Use-ec2, 서버 접근 SG, 도구 설치). 2026-12-04 03-compute에서 이동
 #   읽는 값: /iac/<site>/01-network/*, /iac/<site>/02-shared/shared (백업 태그),
 #            /iac/_account/00-bootstrap/kms (logs 키), /iac/_account/00-bootstrap/tools (eksadm 도구 버킷). 03-compute는 읽지 않음 (EC2 없이 EKS만 가능)
-#   결과는 /iac/<site>/04-eks/cluster (05-eks-node가 읽음)
+#            /iac/_account/00-bootstrap/deploy (배포 방식, dns_forward.tf)
+#   결과는 /iac/<site>/04-eks/cluster (05-eks-node가 읽음), /iac/<site>/04-eks/dns-forward (cicd 01-network가 읽음, dns_forward.tf)
 #   클러스터 설정은 tfvars eks_cluster 또는 src/cluster.csv (cluster_csv.tf)
 ############################################################
 

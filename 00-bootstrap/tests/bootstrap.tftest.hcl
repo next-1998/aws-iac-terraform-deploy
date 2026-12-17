@@ -84,7 +84,7 @@ run "account_security_defaults" {
     error_message = "계정 S3 퍼블릭 차단 4개 모두 true여야 함: ${jsonencode(module.s3_account_public_access_block[0].settings)}"
   }
   assert {
-    condition     = toset(keys(module.parameters.names)) == toset(["state", "logs", "kms", "naming", "tools"])
+    condition     = toset(keys(module.parameters.names)) == toset(["state", "logs", "kms", "naming", "tools", "deploy"])
     error_message = "파라미터: ${jsonencode(keys(module.parameters.names))}"
   }
 }
@@ -413,6 +413,10 @@ run "mode_standalone_by_default" {
     condition     = length(module.ebs_default_kms_key) == 1 && length(module.backup_region_settings) == 1 && length(module.rds_os_metrics_log) == 1 && length(module.cloudtrail) == 1
     error_message = "standalone은 계정 기본값·CloudTrail·RDSOSMetrics를 관리"
   }
+  assert {
+    condition     = local.deploy_info.mode == "standalone" && local.deploy_info.runner_account_id == null
+    error_message = "deploy 파라미터: ${jsonencode(local.deploy_info)}"
+  }
 }
 
 run "mode_with_cicd_skips_account_defaults" {
@@ -439,8 +443,13 @@ run "mode_with_cicd_skips_account_defaults" {
     error_message = "with_cicd 실행 역할: ${jsonencode(output.deploy_mode.exec_role)}"
   }
   assert {
+    # 같은 계정 → Runner 계정 = 이 계정 (04-eks는 공유 없이 둠)
+    condition     = local.deploy_info == { mode = "with_cicd", runner_account_id = "111111111111" }
+    error_message = "deploy 파라미터: ${jsonencode(local.deploy_info)}"
+  }
+  assert {
     # 계정 단위 파라미터·버킷·키는 그대로 (사이트 단계가 읽음)
-    condition     = toset(keys(module.parameters.names)) == toset(["state", "logs", "kms", "naming", "tools"])
+    condition     = toset(keys(module.parameters.names)) == toset(["state", "logs", "kms", "naming", "tools", "deploy"])
     error_message = "파라미터: ${jsonencode(keys(module.parameters.names))}"
   }
 }
@@ -472,6 +481,11 @@ run "mode_service_trusts_devops_runner" {
   assert {
     condition     = module.exec_role_policy[0].policy_arns == { admin = "arn:aws:iam::aws:policy/AdministratorAccess" }
     error_message = "실행 역할 권한 기본값: ${jsonencode(module.exec_role_policy[0].policy_arns)}"
+  }
+  assert {
+    # 04-eks가 DNS 전달 값을 이 계정(DevOps)에 공유
+    condition     = local.deploy_info == { mode = "service", runner_account_id = "222222222222" }
+    error_message = "deploy 파라미터: ${jsonencode(local.deploy_info)}"
   }
 }
 
