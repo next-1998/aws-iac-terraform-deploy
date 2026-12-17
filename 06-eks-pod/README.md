@@ -118,7 +118,7 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 | `<레지스트리>/quay/…`, `docker-hub/…` | 그 밖의 공개 이미지 | `quay/jetstack/...` |
 | `<레지스트리>/ghcr/…` | ghcr.io 이미지 (2026-12-13 추가) | `ghcr/kyverno/kyverno:v1.20.0` |
 
-- `<레지스트리>`: tfvars `image_registry` (예: 같은 계정 ECR `<계정>.dkr.ecr.<리전>.amazonaws.com/<접두어>`, 또는 DevOps 중앙 ECR `url_prefix`)
+- `<레지스트리>`: tfvars `image_registry`. **CI/CD를 구성한 사이트(`deploy_mode` with_cicd·service)는 DevOps 중앙 ECR** (cicd 02-registry `url_prefix`, 서비스 계정은 교차 계정 pull), **CI/CD가 없는 standalone은 자기 계정 ECR** `<계정>.dkr.ecr.<리전>.amazonaws.com/<접두어>` (사용자 결정 2026-12-17). 같은 리전 ECR이면 같은 계정·다른 계정 모두 plan에서 이미지 유무를 확인
 - 반입 방법 (어느 것이든 같은 경로)
   1. **수동 (지금)**: 인터넷이 되는 곳에서 `skopeo copy`로 반입
   2. pull-through cache: ECR이 외부에서 받아 옴 (VPC는 폐쇄망 그대로, 고객 협의)

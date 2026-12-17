@@ -4,8 +4,18 @@ output "is_ecr" {
 }
 
 output "same_ecr" {
-  description = "같은 계정·리전 ECR이라 실제로 확인했는지 (false면 확인 안 함 → missing이 비어 있음)"
+  description = "같은 계정·리전 ECR인지"
   value       = local.same_ecr
+}
+
+output "cross_ecr" {
+  description = "다른 계정·같은 리전 ECR인지 (DevOps 중앙 ECR 교차 계정 pull)"
+  value       = local.cross_ecr
+}
+
+output "checked" {
+  description = "실제로 확인했는지 (같은 리전 ECR = 같은 계정·다른 계정 모두. false면 확인 안 함 → missing이 비어 있음)"
+  value       = local.checked
 }
 
 output "account" {

@@ -47,7 +47,7 @@ module "image_check" {
 }
 
 locals {
-  same_ecr     = try(module.image_check[0].same_ecr, false)
+  checked      = try(module.image_check[0].checked, false)
   missing_refs = try(module.image_check[0].missing, [])
 }
 
@@ -89,10 +89,10 @@ module "apps" {
   ingress_alb   = !local.istio_ingress
 }
 
-# 같은 계정 ECR이 아니면 이미지가 있는지 확인하지 못함 (경고만)
+# 같은 리전 ECR(같은 계정·다른 계정 중앙 ECR)이 아니면 이미지가 있는지 확인하지 못함 (경고만)
 check "images_not_verified" {
   assert {
-    condition     = !(local.apps_on && local.registry != null && !local.same_ecr)
-    error_message = "image_registry가 같은 계정·리전 ECR이 아니라 앱 이미지가 있는지 확인하지 않았습니다. 이미지가 없으면 apply 때 Pod가 이미지를 받지 못해 실패합니다."
+    condition     = !(local.apps_on && local.registry != null && !local.checked)
+    error_message = "image_registry가 같은 리전 ECR(같은 계정 또는 다른 계정 중앙 ECR)이 아니라 앱 이미지가 있는지 확인하지 않았습니다. 이미지가 없으면 apply 때 Pod가 이미지를 받지 못해 실패합니다."
   }
 }

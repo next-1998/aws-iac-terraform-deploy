@@ -289,6 +289,60 @@ run "missing_image_blocks" {
   expect_failures = [output.apps]
 }
 
+run "central_ecr_other_account_checked" {
+  # DevOps 중앙 ECR(다른 계정, 같은 리전): 저장소 목록 없이 저장소마다 이미지를 읽어 확인 (registry_id = 중앙 계정)
+  command = plan
+
+  variables {
+    eks_app_enabled = true
+    image_registry  = "222222222222.dkr.ecr.ap-northeast-2.amazonaws.com/ts-cicd"
+    apps = {
+      web = { namespace = "web", image = "app/web/nginx:1.27.0", replicas = 1, cpu = "100m", memory = "128Mi", port = 8080 }
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.eks_pod[0]
+    values = { names = [], values = [] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["ts-cicd/app/web/nginx"]
+    values = { image_ids = [{ image_tag = "1.27.0", image_digest = "sha256:a" }] }
+  }
+
+  assert {
+    condition     = local.checked && module.image_check[0].cross_ecr && output.images.verified && length(module.apps) == 1
+    error_message = "중앙 ECR 확인: checked=${local.checked}, missing=${jsonencode(local.missing_refs)}"
+  }
+}
+
+run "central_ecr_missing_tag_blocks" {
+  command = plan
+
+  variables {
+    eks_app_enabled = true
+    image_registry  = "222222222222.dkr.ecr.ap-northeast-2.amazonaws.com/ts-cicd"
+    apps = {
+      web = { namespace = "web", image = "app/web/nginx:1.27.1", cpu = "100m", memory = "128Mi" }
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.eks_pod[0]
+    values = { names = [], values = [] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["ts-cicd/app/web/nginx"]
+    values = { image_ids = [{ image_tag = "1.27.0", image_digest = "sha256:a" }] }
+  }
+
+  assert {
+    condition     = jsonencode(local.missing_refs) == jsonencode(["ts-cicd/app/web/nginx:1.27.1"]) && length(module.apps) == 0
+    error_message = "중앙 ECR 없는 태그: ${jsonencode(local.missing_refs)}"
+  }
+  expect_failures = [output.apps]
+}
+
 run "no_registry_blocks" {
   command = plan
 
@@ -335,7 +389,7 @@ run "ingress_needs_lb_controller_and_internal" {
   }
 
   assert {
-    condition     = length(local.apps_errors) == 3 && length(module.apps) == 0 && !local.same_ecr
+    condition     = length(local.apps_errors) == 3 && length(module.apps) == 0 && !local.checked
     error_message = "IngressClass 없음, internet-facing, root 실행 세 가지를 막아야 합니다: ${jsonencode(local.apps_errors)}"
   }
   expect_failures = [output.apps, check.images_not_verified]

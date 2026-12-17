@@ -356,7 +356,7 @@ run "other_registry_local_chart_missing" {
   }
 
   assert {
-    condition     = !local.same_ecr && !module.image_check[0].is_ecr && output.images.charts.lbc == "./charts/aws-load-balancer-controller-3.7.1.tgz"
+    condition     = !local.checked && !module.image_check[0].is_ecr && output.images.charts.lbc == "./charts/aws-load-balancer-controller-3.7.1.tgz"
     error_message = "다른 레지스트리는 ECR 조회를 하지 않고, 로컬 차트 경로를 보여야 합니다: ${jsonencode(output.images)}"
   }
   expect_failures = [output.platform, check.images_not_verified]

@@ -31,6 +31,6 @@ output "images" {
     registry = local.registry
     refs     = local.required_refs
     charts   = var.chart_source == "local" ? local.local_charts : null
-    verified = local.same_ecr
+    verified = local.checked
   } : null
 }

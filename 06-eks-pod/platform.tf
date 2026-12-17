@@ -133,7 +133,7 @@ locals {
   missing_local_charts = [for k, p in local.local_charts : p if !fileexists(p)]
 }
 
-# 같은 계정·리전 ECR이면 있는지 확인 (다른 계정 ECR·다른 레지스트리는 확인 못 함 → check 경고). 07-eks-app과 같은 코드
+# 같은 리전 ECR이면 있는지 확인 (같은 계정, 다른 계정 중앙 ECR 모두. 다른 리전·다른 레지스트리는 확인 못 함 → check 경고). 07-eks-app과 같은 코드
 module "image_check" {
   source = "../deployment/ecr-image-check"
   count  = local.enabled && local.needs_images && local.registry != null ? 1 : 0
@@ -144,7 +144,7 @@ module "image_check" {
 
 locals {
   is_ecr       = try(module.image_check[0].is_ecr, false)
-  same_ecr     = try(module.image_check[0].same_ecr, false)
+  checked      = try(module.image_check[0].checked, false)
   ecr_account  = try(module.image_check[0].account, null)
   ecr_prefix   = try(module.image_check[0].prefix, null)
   ref_repo     = try(module.image_check[0].repos, {})
@@ -276,11 +276,11 @@ module "platform" {
   } : null
 }
 
-# 같은 계정 ECR이 아니면 이미지가 있는지 확인하지 못함 (경고만)
+# 같은 리전 ECR(같은 계정·다른 계정 중앙 ECR)이 아니면 이미지가 있는지 확인하지 못함 (경고만)
 check "images_not_verified" {
   assert {
-    condition     = !(local.enabled && local.needs_images && local.registry != null && !local.same_ecr)
-    error_message = "image_registry가 같은 계정·리전 ECR이 아니라 이미지·차트가 있는지 확인하지 않았습니다. 필요한 목록은 output images를 보세요."
+    condition     = !(local.enabled && local.needs_images && local.registry != null && !local.checked)
+    error_message = "image_registry가 같은 리전 ECR(같은 계정 또는 다른 계정 중앙 ECR)이 아니라 이미지·차트가 있는지 확인하지 않았습니다. 필요한 목록은 output images를 보세요."
   }
 }
 

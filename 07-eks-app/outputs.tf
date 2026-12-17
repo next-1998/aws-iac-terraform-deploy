@@ -30,6 +30,6 @@ output "images" {
   value = local.apps_on ? {
     registry = local.registry
     refs     = { for k, a in var.apps : "app:${k}" => a.image }
-    verified = local.same_ecr
+    verified = local.checked
   } : null
 }
