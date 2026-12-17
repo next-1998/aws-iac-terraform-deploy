@@ -24,9 +24,10 @@ variable "eks_exec_role_arn" {
 
 variable "image_registry" {
   description = <<-EOT
-    앱 이미지를 둔 레지스트리 (경로 접두어까지). null(기본값)이면 06-eks-pod 계약 image_registry를 씀
-      예: 같은 계정 ECR "<계정>.dkr.ecr.ap-northeast-2.amazonaws.com/<접두어>"
-    같은 계정·리전 ECR이면 앱 이미지가 있는지 plan 때 확인하고, 없으면 막음
+    앱 이미지를 둔 레지스트리 (경로 접두어까지). null(기본값)이면 이 계정 ECR + app_repository_prefix
+      "<이 계정>.dkr.ecr.<리전>.amazonaws.com/svc" → 저장소 svc/app/<서비스>/<이름>
+      앱 이미지는 각 서비스 계정에 둠 (사용자 결정 2026-12-17). 06 관리용 이미지 레지스트리(CI/CD 구성이면 DevOps 중앙 ECR mgmt/)를 따라가지 않음
+    같은 리전 ECR(같은 계정 또는 다른 계정)이면 앱 이미지가 있는지 plan 때 확인하고, 없으면 막음
   EOT
   type        = string
   default     = null
@@ -34,6 +35,18 @@ variable "image_registry" {
   validation {
     condition     = var.image_registry == null || can(regex("^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._/-]+)?$", var.image_registry))
     error_message = "image_registry는 <호스트>[/<경로>] 형식이어야 합니다 (https://·태그 없이)."
+  }
+}
+
+variable "app_repository_prefix" {
+  description = "image_registry가 null일 때 이 계정 ECR 저장소 이름 앞부분 (기본 svc = 서비스 앱, 관리용 mgmt와 짝, 사용자 결정 2026-12-17)"
+  type        = string
+  default     = "svc"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[a-z0-9]+([._-][a-z0-9]+)*$", var.app_repository_prefix))
+    error_message = "app_repository_prefix는 소문자·숫자로 시작·끝나고 . _ - 만 쓸 수 있습니다 (/ 없이)."
   }
 }
 

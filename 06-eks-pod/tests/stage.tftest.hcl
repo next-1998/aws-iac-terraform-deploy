@@ -939,7 +939,7 @@ run "kyverno_values" {
     error_message = "정책 값 (Enforce = Deny + Fail, 고른 정책만): ${jsonencode(module.platform[0].settings.kyverno_policy_values)}"
   }
   assert {
-    condition     = jsonencode(module.platform[0].settings.kyverno_policy_values.allowedRegistries) == jsonencode(["111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac"]) && contains(module.platform[0].settings.kyverno_policy_values.excludeNamespaces, "kube-system") && contains(module.platform[0].settings.kyverno_policy_values.excludeNamespaces, "kyverno")
+    condition     = jsonencode(module.platform[0].settings.kyverno_policy_values.allowedRegistries) == jsonencode(["111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac", "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/svc"]) && contains(module.platform[0].settings.kyverno_policy_values.excludeNamespaces, "kube-system") && contains(module.platform[0].settings.kyverno_policy_values.excludeNamespaces, "kyverno")
     error_message = "허용 레지스트리 = image_registry, 시스템 namespace 제외"
   }
 }

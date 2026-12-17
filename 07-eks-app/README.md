@@ -43,8 +43,8 @@
 **만드는 것**: namespace, Deployment, Service(포트가 있을 때), Ingress(`ingress`가 있을 때), PDB(replicas 2 이상). 06에서 Istio를 켰으면 namespace에 sidecar 주입 라벨 `istio-injection=enabled`도 (06 `istio.inject_app_namespaces`)
 
 **자동으로 정하는 것**
-- 레지스트리: `image_registry`(null이면 06-eks-pod 계약 `image_registry`)
-- 이미지 확인: 같은 계정·리전 ECR이면 이미지 태그가 있는지 plan 때 확인하고, 없으면 막음 (`deployment/ecr-image-check`, 06과 같은 코드). 다른 레지스트리면 경고만
+- 레지스트리: `image_registry`, null이면 **이 계정 ECR `svc`** (`<계정>.dkr.ecr.<리전>.amazonaws.com/svc`, 접두어 `app_repository_prefix`). 앱 이미지는 각 계정에 둠: CI/CD 구성이라 06 관리용 이미지가 DevOps 중앙 ECR(`mgmt/`)이어도 07은 따라가지 않음 (사용자 결정 2026-12-17). 06 Kyverno `restrict-registries`도 이 계정 `svc`를 자동 허용
+- 이미지 확인: 같은 리전 ECR(같은 계정 또는 다른 계정)이면 이미지 태그가 있는지 plan 때 확인하고, 없으면 막음 (`deployment/ecr-image-check`, 06과 같은 코드). 다른 레지스트리면 경고만
 - namespace 라벨: 06 Pod Security 수준(enforce·warn·audit)을 07이 만드는 namespace에도 붙임
 - 컨테이너 보안 기본값: runAsNonRoot, seccomp RuntimeDefault, 권한 상승 금지, capabilities 모두 제거 (restricted 수준)
 
@@ -59,7 +59,7 @@
 | 1 | 워크로드 배포 방식 | 정함: 기본은 CI/CD, 07은 이미 만들어진 이미지 보조 배포. 한 앱은 한쪽만 |
 | 2 | 앱 입력 형식 | 정함 (3장, 2026-12-11) |
 | 3 | OpenSearch 로그 | 서비스 namespace를 05-eks-node `eks_log_namespaces`에 넣으면 namespace별 로그 그룹·인덱스 |
-| 4 | 이미지 저장소 | 경로 규칙 `app/<서비스>/…` (cicd repo 02-registry와 같음). 지금은 같은 계정 ECR, 멀티 계정은 Control Tower 단계에서 |
+| 4 | 이미지 저장소 | 정함 (2026-12-17): 각 계정 ECR `svc/app/<서비스>/…` (관리용은 `mgmt/`) |
 | 5 | 이미지 반입 | 이미 있는 이미지를 반입 (06-eks-pod 4장과 같은 방법) |
 
 - 읽는 값: `/iac/<site>/04-eks/cluster`, `/iac/<site>/05-eks-node/nodes`, `/iac/<site>/06-eks-pod/platform`(있으면), `/iac/<site>/01-network/base`(Ingress를 쓸 때)

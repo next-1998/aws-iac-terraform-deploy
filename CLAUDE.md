@@ -46,6 +46,12 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 작업 현황
+- **2026-12-18 (07 앱 레지스트리 기본값 = 이 계정 ECR `svc`, mock 테스트만, 실계정 확인 전)**
+  - **사용자 결정**: 앱 이미지 저장소 접두어 **`svc`** (관리용 `mgmt`와 짝) → 저장소 `svc/app/<서비스>/<이름>` (07 입력 형식 `app/<서비스>/<이름>:<태그>` 그대로). 앱은 각 서비스 계정 ECR
+  - 07: `image_registry` null이면 **이 계정 ECR `<계정>.dkr.ecr.<리전>.amazonaws.com/<app_repository_prefix>`** (새 입력 `app_repository_prefix` 기본 `svc`). 전에는 06 계약 레지스트리를 따라가서 CI/CD 구성이면 앱도 중앙 ECR(`mgmt/app/...`)로 갔음 (12-17 시험 demo 2개). "레지스트리 없음" 오류 제거. 테스트 19 통과 (새: 기본 svc·접두어 변경, `no_registry_blocks` 대체, 비 ECR 시험 run은 07 `image_registry` 직접 넣음)
+  - 06 Kyverno `restrict-registries` 허용 목록에 **이 계정 ECR `svc` 자동 추가** (`local.kv_app_registry`, 07 기본과 같음. 접두어를 바꾸면 `allowed_registries`). 안 하면 CI/CD 구성(image_registry = 중앙 `mgmt`)에서 앱이 Audit 위반·Enforce 거부. 테스트 33 통과
+  - 문서: 07 README·tfvars 예시, 06 README 121·315줄, CHECKLIST 2·3·4장 (06 = 중앙, 07 = B ECR `svc`)
+  - 실계정 확인 필요: B ECR `svc/app/...`에서 07 앱 pull, Kyverno 정책 허용 목록
 - **2026-12-17 3차 (DNS 전달 자동화 실계정 통과 + 중앙 ECR 구현·실검증 + destroy 정책·보안 검사 빼기, A·B 전체 destroy 완료, test-iac 중지)** — 세 repo 같이 (module 변경 없음)
   - **사용자 결정: 레지스트리** — CI/CD 구성(`deploy_mode` with_cicd·service)이면 관리용 이미지(06)는 **DevOps 중앙 ECR**(교차 계정 pull), CI/CD 없는 standalone은 **자기 계정 ECR**. cicd 저장소 접두어 **`mgmt/<출처>/...`** (예: `mgmt/ecr-public/eks/...`, 출처를 경로에 남김). **앱 이미지(07)는 각 계정에** 둠. 07 레지스트리를 프로젝트 이름 접두어로 바꿀지는 **결정 대기** (사용자 "우선 현안 유지")
   - `deployment/ecr-image-check`: 같은 리전의 **다른 계정 ECR도 확인** (`aws_ecr_images` `registry_id`). 출력 `same_ecr`·`cross_ecr`·`checked`. 06·07은 `checked`로 확인 여부 판단 (check `images_not_verified`, 출력 `verified`). 테스트 06 33·07 18 (07 새 2: 다른 계정 중앙 ECR 확인·태그 없으면 막음). 06 README 레지스트리 규칙, CHECKLIST 2·3·4·6장
@@ -59,7 +65,7 @@ bash tests/nested_checks.sh
     - 시험 중 문제 (코드 무관): 02-registry 시험 CSV와 tfvars에 같은 저장소 → 시험 CSV에서 tools 줄 뺌. eksadm kubectl 없어 B 도구 버킷 임시 업로드
   - **destroy**: B 07 5 · 06 44 · (cicd 01 `dns_from_sites` 비움 8) · 05 50 · 04 77 · 02-shared 36 · 01 83 · 00 49 → B Backup 리전 설정 CLI 복원(원래 값과 같음) → A cicd 03-runner 18 · 02-gitlab 131 · 02-registry 90(중앙 ECR 이미지 포함) · 01 109 · 00 45. 남은 리소스: **A = test-iac·EIP·볼륨, IAM 정책 3, AWS 관리 EventBridge, Backup `Default`뿐 / B = 다른 사람 것뿐** (태그 조회 후 ID별 실제 조회까지 확인, KMS 키는 삭제 대기). B 계정 공통 설정 원래 값과 같음. **test-iac 중지**
   - 서버(커밋 안 함): `~/destroy-1217b.sh`(B), `~/destroy-1217c.sh`(A), `~/v1217*.sh`, `~/import-a.sh`, `~/glpush-1217/`, cicd tfvars 원래대로(멀티 값 `*.multi-1217`). PC hosts `gitlab.cicdtest.iac.internal` 줄 2개 남음 (관리자 권한으로 지울 것)
-  - **다음**: 07 앱 레지스트리·프로젝트 접두어 결정 → (선택) CI/CD 모드인데 `image_registry`가 Runner 계정이 아니면 plan 경고 → 단순화 후보 결정(4차) → 보류 1·2(Identity Center·Keycloak, EC2 용도별 서브넷) → 이슈 #2 댓글 → 운영 보호 → Argo CD 결정
+  - **다음**: (07 앱 레지스트리 → 2026-12-18 `svc`로 결정·구현) → (선택) CI/CD 모드인데 `image_registry`가 Runner 계정이 아니면 plan 경고 → 단순화 후보 결정(4차) → 보류 1·2(Identity Center·Keycloak, EC2 용도별 서브넷) → 이슈 #2 댓글 → 운영 보호 → Argo CD 결정
 - **2026-12-17 2차 (보류 항목 기록, 코드 변경 없음, 사용자 결정 대기)**
   - **보류 1: Identity Center 구성 + 고객 IdP가 없으면 Keycloak 연동** (사용자 제기). 현재 코드 없음 (legacy는 기존 Keycloak을 Web IDE OIDC에 쓰던 흔적뿐)
     - 조건: 조직(Organizations) Identity Center는 관리 계정(또는 위임 관리자) 필요. 계정 단위 인스턴스로는 AWS 계정 접근(permission set) 불가 → Organizations 없거나 관리 계정 못 쓰면 **IAM SAML 연동**(계정마다 `aws_iam_saml_provider` + 역할, 전부 Terraform 가능)

@@ -319,7 +319,7 @@ variable "kyverno" {
       replicas           : { admission (기본 3), background (2), cleanup (2), reports (2) }
       action             : Audit (기본, 위반을 리포트만) | Enforce (거부). 처음엔 Audit로 리포트를 보고 Enforce로
       policies           : 켤 기본 정책 (기본 셋 다)
-                           restrict-registries : 이미지는 image_registry(+ allowed_registries)에서만
+                           restrict-registries : 이미지는 image_registry, 이 계정 ECR svc/(앱, 07 기본), allowed_registries에서만
                            disallow-latest-tag : 태그 없음·latest 금지
                            require-resources   : cpu·memory requests와 memory limit 필수
       allowed_registries : image_registry 말고 더 허용할 레지스트리 접두어 (예: "<계정>.dkr.ecr.<리전>.amazonaws.com/<접두어>")

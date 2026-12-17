@@ -1,6 +1,6 @@
 ############################################################
 # 07-eks-app 앱 (README 3장). 보조 배포: 이미 만들어진 이미지를 바로 올림 (앱 배포의 기본은 CI/CD)
-#   06-eks-pod 계약(레지스트리, IngressClass, Pod Security) → 입력 검사 → (같은 계정 ECR이면) 이미지 확인 → deployment/eks-app
+#   06-eks-pod 계약(IngressClass, Pod Security, Istio) + 레지스트리(기본 이 계정 ECR svc/) → 입력 검사 → (같은 계정 ECR이면) 이미지 확인 → deployment/eks-app
 #   오류가 하나라도 있으면 아무것도 만들지 않고 output apps가 이유를 보여 주며 막음
 ############################################################
 
@@ -13,6 +13,11 @@ locals {
 data "aws_ssm_parameters_by_path" "eks_pod" {
   count = local.apps_on ? 1 : 0
   path  = "/iac/${var.site}/06-eks-pod"
+}
+
+# 기본 레지스트리(이 계정 ECR)용
+data "aws_caller_identity" "current" {
+  count = local.apps_on && var.image_registry == null ? 1 : 0
 }
 
 # 폐쇄망인지 (internet-facing Ingress 거부)
@@ -28,7 +33,8 @@ locals {
   platform       = try(jsondecode(local.eks_pod_params["/iac/${var.site}/06-eks-pod/platform"]), {})
   closed_net     = !try(jsondecode(data.aws_ssm_parameter.network_base[0].insecure_value).enable_public, false)
 
-  registry      = var.image_registry != null ? trimsuffix(var.image_registry, "/") : try(trimsuffix(local.platform.image_registry, "/"), null)
+  # 앱 이미지는 이 계정 ECR (06 관리용 레지스트리를 따라가지 않음: CI/CD 구성이면 06은 DevOps 중앙 ECR)
+  registry      = var.image_registry != null ? trimsuffix(var.image_registry, "/") : try("${data.aws_caller_identity.current[0].account_id}.dkr.ecr.${data.aws_region.current.region}.amazonaws.com/${var.app_repository_prefix}", null)
   ingress_class = try(local.platform.ingress_class, null)
   pod_security  = try(local.platform.pod_security, null)
   # Istio를 고른 사이트: Ingress는 gateway가 받고(앞단 NLB scheme은 06이 정함), namespace에 sidecar 주입 라벨
@@ -59,7 +65,6 @@ locals {
   scheme_mismatch = local.istio_ingress ? sort([for k, a in var.apps : k if a.ingress != null && try(a.ingress.scheme, "") != local.istio_scheme]) : []
 
   apps_errors = local.apps_on ? compact([
-    local.registry == null ? "image_registry가 없습니다: 07 image_registry를 넣거나 06-eks-pod image_registry가 계약에 있어야 합니다." : "",
     local.ingress_on && local.ingress_class == null ? "ingress를 쓰는 앱이 있는데 06-eks-pod IngressClass가 없습니다: 06-eks-pod를 먼저 배포하세요 (eks_pod_enabled = true, LB Controller는 필수로 설치됨)." : "",
     local.closed_net && length(local.internet_apps) > 0 ? "폐쇄망 사이트는 internet-facing Ingress를 쓸 수 없습니다: ${join(", ", local.internet_apps)}." : "",
     try(local.pod_security.enforce, "") == "restricted" && length(local.root_apps) > 0 ? "06 Pod Security가 restricted라 root 실행(run_as_root)을 쓸 수 없습니다: ${join(", ", local.root_apps)}." : "",

@@ -28,7 +28,7 @@ GitLab 파이프라인(DevOps 계정 Runner)으로 서비스 계정에 배포하
 - [ ] 🔵 GitLab: module·deploy 프로젝트, CI 변수(`TF_CI_IMAGE`, `TOOLS_BUCKET`, `MODULE_PROJECT`, `MODULE_REF`), module 프로젝트 job token 허용 목록에 deploy 프로젝트, Runner 토큰을 Secrets Manager(`<접두어>-sm-runnertoken-01`)에 넣음, 기본 브랜치 보호
 - [ ] 🟢 cicd 01-network `service_accounts`에 B 계정 ID → TGW RAM 공유 (출력 `tgw.share_arn`)
 - [ ] 🟢 cicd 03-runner `execution_role.arns`에 B 실행 역할 ARN (B 00-bootstrap 출력 `deploy_mode.exec_role`)
-- [ ] 🟠 **06·07 이미지·Helm 차트는 A 중앙 ECR에** (사용자 결정 2026-12-17: CI/CD를 구성하면 중앙, CI/CD가 없는 standalone만 계정마다 자기 ECR)
+- [ ] 🟠 **06 관리용 이미지·Helm 차트는 A 중앙 ECR에** (사용자 결정 2026-12-17: CI/CD를 구성하면 중앙 `mgmt/`, CI/CD가 없는 standalone만 계정마다 자기 ECR). **07 앱 이미지는 각 서비스 계정 ECR `svc/app/<서비스>/<이름>`** (중앙에 넣지 않음)
   - cicd 02-registry `src/repositories.csv`에 06 README 4·9장 경로를 넣고 apply (06 구성요소 전체는 `repositories.example.csv`) → A에 한 번 반입
   - B를 01 `service_accounts`에 넣은 뒤 **02-registry도 다시 apply** → 저장소 정책·KMS 키 정책에 B 계정이 들어감
 
@@ -44,8 +44,9 @@ GitLab 파이프라인(DevOps 계정 Runner)으로 서비스 계정에 배포하
   ```
   - 또는 관리 계정에서 RAM 조직 공유를 켬 (`aws ram enable-sharing-with-aws-organization`) → 같은 조직 계정은 수락 없이 공유
 - [ ] 🟠 04-eks eksadm 도구를 B 도구 버킷에 올림 (`deployment/ec2-eksadm/README.md`)
-- [ ] 🟠 06·07 이미지·Helm 차트는 **A 중앙 ECR에서 교차 계정 pull** (B ECR에 넣지 않음, 2장). `image_registry` = A 02-registry `url_prefix` (`<A>.dkr.ecr.<리전>.amazonaws.com/mgmt`, 저장소 접두어 `mgmt/<출처>/...`)
-  - 06·07은 같은 리전 다른 계정 ECR도 plan에서 이미지 유무를 확인 (저장소가 없으면 plan이 RepositoryNotFound로 멈춤)
+- [ ] 🟠 06 이미지·Helm 차트는 **A 중앙 ECR에서 교차 계정 pull** (B ECR에 넣지 않음, 2장). 06 `image_registry` = A 02-registry `url_prefix` (`<A>.dkr.ecr.<리전>.amazonaws.com/mgmt`, 저장소 접두어 `mgmt/<출처>/...`)
+- [ ] 🟠 07 앱 이미지는 **B ECR `svc/app/<서비스>/<이름>`에** 올림 (07 `image_registry`를 비워 두면 B ECR `svc`. 06 Kyverno `restrict-registries`가 B `svc`를 자동 허용)
+  - 06은 같은 리전 다른 계정 ECR도 plan에서 이미지 유무를 확인 (저장소가 없으면 plan이 RepositoryNotFound로 멈춤)
   - B VPC endpoint 정책을 제한했다면 A 계정 ECR 허용 (`ecr.api`·`ecr.dkr`·S3)
 - [ ] 🟠 AMI: 공개 AMI이거나 B에 공유된 AMI (03-compute, 04-eks eksadm, 05 custom AMI)
 
@@ -55,7 +56,7 @@ GitLab 파이프라인(DevOps 계정 Runner)으로 서비스 계정에 배포하
 - [ ] 🟢 `config/<환경>/<단계>.tfvars`: 단계 `terraform.tfvars`를 **전체 복사**해 고침 (빠진 값이 예시로 들어가지 않게)
   - 01-network: `tgw_id`(A의 TGW), `corp_cidrs`에 DevOps VPC 대역
   - 04-eks: `eks_cluster.admin_role_arns`에 B 실행 역할 (06·07을 Runner에서 실행할 때)
-  - 06-eks-pod·07-eks-app: `image_registry` = A 중앙 ECR `url_prefix` (2장)
+  - 06-eks-pod: `image_registry` = A 중앙 ECR `url_prefix` (2장). 07-eks-app: `image_registry` 비워 둠 (B ECR `svc`)
   - 다른 계정 ARN(콘솔 역할 등)은 B 계정 것으로
 - [ ] 🟢 `config/<환경>/policy.json` (`allow_public`: 01 `enable_public = true` 환경만 true)
 - [ ] 🟠 리소스 CSV: 환경마다 다르면 `<이름>.<환경>.csv`, 같으면 `<이름>.csv` (`<이름>.prod.csv` 같은 모르는 환경 이름은 plan에서 막힘)

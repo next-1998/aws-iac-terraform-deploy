@@ -118,7 +118,7 @@ EKS 위에 **관리용(플랫폼) Pod**를 배포하는 단계입니다. 서비�
 | `<레지스트리>/quay/…`, `docker-hub/…` | 그 밖의 공개 이미지 | `quay/jetstack/...` |
 | `<레지스트리>/ghcr/…` | ghcr.io 이미지 (2026-12-13 추가) | `ghcr/kyverno/kyverno:v1.20.0` |
 
-- `<레지스트리>`: tfvars `image_registry`. **CI/CD를 구성한 사이트(`deploy_mode` with_cicd·service)는 DevOps 중앙 ECR** (cicd 02-registry `url_prefix`, 서비스 계정은 교차 계정 pull), **CI/CD가 없는 standalone은 자기 계정 ECR** `<계정>.dkr.ecr.<리전>.amazonaws.com/<접두어>` (사용자 결정 2026-12-17). 같은 리전 ECR이면 같은 계정·다른 계정 모두 plan에서 이미지 유무를 확인
+- `<레지스트리>`: tfvars `image_registry`. **CI/CD를 구성한 사이트(`deploy_mode` with_cicd·service)는 DevOps 중앙 ECR** (cicd 02-registry `url_prefix`, 서비스 계정은 교차 계정 pull), **CI/CD가 없는 standalone은 자기 계정 ECR** `<계정>.dkr.ecr.<리전>.amazonaws.com/<접두어>` (사용자 결정 2026-12-17). **07 앱은 따라가지 않고 각 계정 ECR `svc/`** (07 README 3장). 같은 리전 ECR이면 같은 계정·다른 계정 모두 plan에서 이미지 유무를 확인
 - 반입 방법 (어느 것이든 같은 경로)
   1. **수동 (지금)**: 인터넷이 되는 곳에서 `skopeo copy`로 반입
   2. pull-through cache: ECR이 외부에서 받아 옴 (VPC는 폐쇄망 그대로, 고객 협의)
@@ -312,7 +312,7 @@ for c in base cni istiod gateway; do helm push $c-$V.tgz oci://$R/charts; done  
 
 | 정책 | 규칙 |
 |---|---|
-| restrict-registries | 이미지가 `image_registry/`(+ `allowed_registries`)로 시작해야 함 |
+| restrict-registries | 이미지가 `image_registry/`, 이 계정 ECR `svc/`(앱, 07 기본 레지스트리, 2026-12-17), `allowed_registries`로 시작해야 함 (07 접두어를 바꾸면 `allowed_registries`에 추가) |
 | disallow-latest-tag | 태그 없음·`:latest` 금지 (digest `@sha256:`는 허용) |
 | require-resources | 컨테이너·초기 컨테이너마다 cpu·memory requests + memory limit (디버그 임시 컨테이너 제외) |
 

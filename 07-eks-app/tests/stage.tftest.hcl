@@ -138,7 +138,7 @@ run "reject_bad_exec_role" {
 ############################################################
 
 run "apps_with_ingress" {
-  # 06 계약(레지스트리, IngressClass, Pod Security) + 같은 계정 ECR에 이미지 있음
+  # 06 계약(IngressClass, Pod Security) + 이 계정 ECR svc/에 이미지 있음. 06 레지스트리(중앙 ECR mgmt)는 따라가지 않음
   command = plan
 
   variables {
@@ -168,7 +168,7 @@ run "apps_with_ingress" {
     target = data.aws_ssm_parameters_by_path.eks_pod[0]
     values = {
       names  = ["/iac/simple/06-eks-pod/platform"]
-      values = [jsonencode({ image_registry = "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac", ingress_class = "alb", pod_security = { enforce = "baseline", warn = "restricted" } })]
+      values = [jsonencode({ image_registry = "222222222222.dkr.ecr.ap-northeast-2.amazonaws.com/mgmt", ingress_class = "alb", pod_security = { enforce = "baseline", warn = "restricted" } })]
     }
   }
   override_data {
@@ -177,14 +177,14 @@ run "apps_with_ingress" {
   }
   override_data {
     target = module.image_check[0].data.aws_ecr_repositories.this[0]
-    values = { names = ["hw-iac/app/order/api", "hw-iac/app/order/batch"] }
+    values = { names = ["svc/app/order/api", "svc/app/order/batch"] }
   }
   override_data {
-    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/app/order/api"]
+    target = module.image_check[0].data.aws_ecr_images.this["svc/app/order/api"]
     values = { image_ids = [{ image_tag = "1.4.2", image_digest = "sha256:a" }] }
   }
   override_data {
-    target = module.image_check[0].data.aws_ecr_images.this["hw-iac/app/order/batch"]
+    target = module.image_check[0].data.aws_ecr_images.this["svc/app/order/batch"]
     values = { image_ids = [{ image_tag = "1.0.0", image_digest = "sha256:b" }] }
   }
 
@@ -193,8 +193,8 @@ run "apps_with_ingress" {
     error_message = "오류 없이 만들어야 합니다: ${jsonencode(local.apps_errors)}"
   }
   assert {
-    condition     = module.apps[0].settings.containers["order-api"].image == "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/hw-iac/app/order/api:1.4.2"
-    error_message = "이미지는 레지스트리 + app 경로여야 합니다."
+    condition     = module.apps[0].settings.containers["order-api"].image == "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/svc/app/order/api:1.4.2"
+    error_message = "image_registry가 없으면 06 레지스트리(중앙 ECR)가 아니라 이 계정 ECR svc/ + app 경로여야 합니다."
   }
   assert {
     condition     = jsonencode(module.apps[0].settings.node_selector) == jsonencode({ "iac/role" = "svc" })
@@ -343,13 +343,14 @@ run "central_ecr_missing_tag_blocks" {
   expect_failures = [output.apps]
 }
 
-run "no_registry_blocks" {
+run "default_registry_own_account_svc" {
+  # image_registry를 안 넣고 06 계약도 없으면: 이 계정 ECR svc/ (앱은 각 계정, 사용자 결정 2026-12-17)
   command = plan
 
   variables {
     eks_app_enabled = true
     apps = {
-      web = { namespace = "web", image = "app/web/nginx:1.27.0", cpu = "100m", memory = "128Mi" }
+      web = { namespace = "web", image = "app/web/nginx:1.27.0", replicas = 1, cpu = "100m", memory = "128Mi" }
     }
   }
 
@@ -357,10 +358,44 @@ run "no_registry_blocks" {
     target = data.aws_ssm_parameters_by_path.eks_pod[0]
     values = { names = [], values = [] }
   }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
+    values = { names = ["svc/app/web/nginx"] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_images.this["svc/app/web/nginx"]
+    values = { image_ids = [{ image_tag = "1.27.0", image_digest = "sha256:a" }] }
+  }
 
   assert {
-    condition     = length(module.apps) == 0 && length(module.image_check) == 0
-    error_message = "레지스트리가 없으면 만들지 않아야 합니다."
+    condition     = local.registry == "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/svc" && module.image_check[0].same_ecr && length(module.apps) == 1
+    error_message = "기본 레지스트리는 이 계정 ECR svc/여야 합니다: ${coalesce(local.registry, "null")}, ${jsonencode(local.apps_errors)}"
+  }
+}
+
+run "app_repository_prefix_changes_default" {
+  command = plan
+
+  variables {
+    eks_app_enabled       = true
+    app_repository_prefix = "shop"
+    apps = {
+      web = { namespace = "web", image = "app/web/nginx:1.27.1", cpu = "100m", memory = "128Mi" }
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.eks_pod[0]
+    values = { names = [], values = [] }
+  }
+  override_data {
+    target = module.image_check[0].data.aws_ecr_repositories.this[0]
+    values = { names = [] }
+  }
+
+  assert {
+    condition     = local.registry == "111111111111.dkr.ecr.ap-northeast-2.amazonaws.com/shop" && jsonencode(local.missing_refs) == jsonencode(["shop/app/web/nginx:1.27.1"]) && length(module.apps) == 0
+    error_message = "접두어를 바꾸면 그 저장소에서 확인: ${coalesce(local.registry, "null")}, ${jsonencode(local.missing_refs)}"
   }
   expect_failures = [output.apps]
 }
@@ -371,6 +406,7 @@ run "ingress_needs_lb_controller_and_internal" {
 
   variables {
     eks_app_enabled = true
+    image_registry  = "harbor.example.internal/iac"
     apps = {
       web = { namespace = "web", image = "app/web/nginx:1.27.0", cpu = "100m", memory = "128Mi", port = 8080, ingress = { scheme = "internet-facing" }, run_as_root = true }
     }
@@ -440,6 +476,7 @@ run "istio_ingress_and_injection" {
 
   variables {
     eks_app_enabled = true
+    image_registry  = "registry.example.com/hw-iac"
     apps = {
       order-api = {
         namespace = "order"
@@ -488,6 +525,7 @@ run "istio_ingress_class_without_alb_annotations" {
 
   variables {
     eks_app_enabled = true
+    image_registry  = "registry.example.com/hw-iac"
     apps = {
       order-api = {
         namespace = "order"

@@ -16,8 +16,9 @@ eks_app_enabled = false
 # 토큰용 assume 역할. 실행 주체가 클러스터 관리자가 아닐 때만 (eksadm에서 실행하면 비워 둠)
 eks_exec_role_arn = null
 
-# 레지스트리. null이면 06-eks-pod 계약 image_registry를 씀
+# 레지스트리. null이면 이 계정 ECR + app_repository_prefix (<계정>.dkr.ecr.<리전>.amazonaws.com/svc → 저장소 svc/app/<서비스>/<이름>). 06 관리용 레지스트리를 따르지 않음
 image_registry = null
+# app_repository_prefix = "svc"   # 기본 svc (관리용 mgmt와 짝)
 
 # 앱 (이름 → 값). 이미지는 레지스트리 아래 app/<서비스>/<이름>:<태그> (반입 방법은 06-eks-pod README 4장)
 # 예:

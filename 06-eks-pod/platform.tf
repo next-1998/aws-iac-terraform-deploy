@@ -374,9 +374,19 @@ locals {
 }
 
 # Kyverno 값 (eks-platform kyverno 입력). 컨트롤러는 mgmt
+# Kyverno 앱 레지스트리(이 계정 ECR)용
+data "aws_caller_identity" "kv" {
+  count = local.platform_on && local.kv_on ? 1 : 0
+}
+
 locals {
   # 차트가 쓰는 이미지 (태그 = 차트 appVersion). 훅: kyverno-cli(CRD 이전·옛 정책 확인), readiness-checker(지울 때 webhook 정리)
   kv_images = ["kyverno", "kyvernopre", "background-controller", "cleanup-controller", "reports-controller", "kyverno-cli", "readiness-checker"]
+  # 앱 이미지 레지스트리: 07 image_registry 기본값(이 계정 ECR + app_repository_prefix 기본 svc)과 같음.
+  # 앱은 각 계정에 둠 (사용자 결정 2026-12-17) → CI/CD 구성이라 image_registry가 DevOps 중앙 ECR이어도 앱은 허용.
+  # 07 접두어를 바꾼 사이트는 allowed_registries에 추가
+  kv_app_registry = try("${data.aws_caller_identity.kv[0].account_id}.dkr.ecr.${data.aws_region.current.region}.amazonaws.com/svc", null)
+
   # 정책을 적용하지 않는 namespace (시스템·06 구성요소·05 addon). 사이트 exclude_namespaces를 더함
   kv_system_namespaces = [
     "kube-system", "kube-public", "kube-node-lease", "kyverno", "istio-system",
@@ -389,8 +399,8 @@ locals {
     replicas       = var.kyverno.replicas
     action         = var.kyverno.action
     policies       = sort(distinct(var.kyverno.policies))
-    # restrict-registries: image_registry + 추가 허용
-    allowed_registries = distinct(concat([local.registry], var.kyverno.allowed_registries))
+    # restrict-registries: image_registry(관리용) + 이 계정 ECR svc/(앱, 07 기본 레지스트리와 같음) + 추가 허용
+    allowed_registries = distinct(concat([local.registry, local.kv_app_registry], var.kyverno.allowed_registries))
     exclude_namespaces = sort(distinct(concat(local.kv_system_namespaces, var.kyverno.exclude_namespaces)))
   } : null
 }
