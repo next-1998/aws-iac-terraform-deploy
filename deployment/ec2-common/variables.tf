@@ -87,7 +87,7 @@ variable "ssh_port" {
 }
 
 variable "operation" {
-  description = "운영 모드인지 (operation_mode = \"enable\"). 운영 모드면 01-network 접근자 목록 중 operation = false인 목록(project_adm, project_dev)을 EC2 접근자 SG에서 뺌"
+  description = "운영 모드인지 (operation_mode = \"enable\"). 운영 모드면 01-network 접근자 목록 중 operation = false인 목록(project_adm, project_dev)을 빼서 project_access 수행사 SSH도 없음"
   type        = bool
   default     = false
 }
@@ -96,4 +96,27 @@ variable "environment" {
   description = "환경 (dev, stg, prd). CSV 파일 고르기: <이름>.<환경>.csv → 없으면 <이름>.csv. null이면 공통 파일만"
   type        = string
   default     = null
+}
+
+variable "purpose_sgs" {
+  description = <<-EOT
+    용도별 SG (용도 → 만들 SG 역할 목록: app, acc, alb). 03-compute가 서버 입력에서 정해 넘김
+      app : <np>-sg-<용도>-01      (서비스 포트, 항상)
+      acc : <np>-sg-<용도>acc-01   (다른 시스템 연동, sg_rules.csv에 acc 줄이 있을 때만)
+      alb : <np>-sg-<용도>alb-01   (ALB를 켠 용도만)
+    규칙은 deployment/ec2-app이 붙임. SG를 여기서 먼저 만들어 용도끼리 서로 참조(sg:<용도>.<sg>)해도 순환이 없음
+  EOT
+  type        = map(list(string))
+  default     = {}
+
+  validation {
+    condition     = alltrue([for p, sgs in var.purpose_sgs : can(regex("^[a-z][a-z0-9]*$", p)) && alltrue([for s in sgs : contains(["app", "acc", "alb"], s)])])
+    error_message = "purpose_sgs: 용도 이름은 소문자·숫자, SG 역할은 app, acc, alb 중에서."
+  }
+}
+
+variable "project_access" {
+  description = "수행사 SSH 허용 (사이트 전체, 기본 false). true면 01-network 접근자 목록 중 수행사 목록(project_adm, project_dev: operation = false)을 공통 SG에 ssh_port로 허용. 운영 모드(operation)면 목록이 빠져 규칙도 없음"
+  type        = bool
+  default     = false
 }

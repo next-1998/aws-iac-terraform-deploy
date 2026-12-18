@@ -5,20 +5,17 @@
 #
 # [구축 전 협의 항목]
 #   항목                     협의 대상            값
-#   ★ EC2 서브넷              고객 네트워크팀      01-network Use-ec2 태그 서브넷(routable)이 있으면 그것, 없으면 내부 대역 자동. ec2_subnet_access (DB·EFS 접근 허용)
+#   ★ EC2 서브넷             고객 네트워크팀      용도마다 01-network Use-ec2-<용도> 태그 서브넷 → 없으면 Use-ec2 태그 서브넷(routable) → 없으면 내부 대역 자동. ec2_subnet_access (DB·EFS 접근 허용)
 #     암호화 키 (CMK)        고객 보안팀          central_kms_key_arns (조직 중앙 CMK를 쓸지, 쓰면 용도별 키 ARN)
-#     SG 규칙 (접근 경로)    고객 보안팀          deployment/ec2-*/src/sg_rules.csv (포트, 출발지 prefix list)
-#     서버 이미지 (AMI)      고객 보안/플랫폼     was/webide.ami (커스텀 이미지, 공유·암호화 키, 루트 볼륨 크기)
-#     서버 사양              고객 (서비스 담당)   was/webide.instance_type, root_volume_size, ebs_volumes
-#     디스크 자동 증설       고객 운영팀          root_auto_grow, ebs_volumes[].auto_grow (기준 %, 증가량, 상한. Lambda는 02-shared ebs_auto_grow.enabled)
+#   ★ 서버 목록              고객 (서비스 담당)   src/servers.csv (용도, AMI, 사양, AZ, 디스크), purposes.csv (ALB·자동 확장), volumes.csv
+#     SG 규칙 (접근 경로)    고객 보안팀          src/sg_rules.csv (용도 서비스 포트·연동·ALB 허용 대역), 서버 관리 접근은 deployment/ec2-common/src/sg_rules.csv
+#     서버 이미지 (AMI)      고객 보안/플랫폼     servers.csv ami (커스텀 이미지, 공유·암호화 키, 루트 볼륨 크기)
+#     디스크 자동 증설       고객 운영팀          servers.csv root_auto_grow_max, volumes.csv auto_grow_max (상한), auto_grow (기준). Lambda는 02-shared
 #     SSH 포트               고객 보안팀          ssh_port (사이트 전체 하나, 기본 22). 서버는 처음 만들 때 user_data로 적용, 이후 변경은 서버에서 직접. SG CSV 포트 칸에 ssh
-#     수행자 접근 여부       고객 PM·보안팀       <항목>.project_access (필수, true | false). true면 프로젝트 수행자 접근자 목록(project_adm, project_dev)을 이 리소스 접근자 SG에 붙임. 비우면 plan에서 막힘
-#     서버 접속 키           고객 보안팀          was/webide.key_pair_name (사용 여부, 담당자가 만든 key pair 이름. pem 전달은 담당자. 기본은 Session Manager만)
-#     서비스 포트·헬스체크   고객 (서비스 담당)   app_port, health_check_path
-#     LB 공개 범위           고객 보안팀          enable_alb, alb_internal (외부용은 01-network enable_public 필요)
-#     서비스 도메인 이름     고객 DNS 담당        alb_record_name
-#     WAF                    고객 보안팀          외부용 LB에 붙일 Web ACL (필요 시 main.tf에서 ec2-<용도>의 waf_acl_arn으로 넘김)
-#     주말 중지 대상         고객 운영팀          was/webide.weekend_stop_enable (시간·켜기는 02-shared ec2_weekend_stop)
+#     수행사 접근 여부       고객 PM·보안팀       project_access (사이트 전체, 기본 false). true면 수행사 접근자 목록(project_adm, project_dev) SSH를 공통 SG에
+#     서버 접속 키           고객 보안팀          servers.csv key_pair_name (사용 여부, 담당자가 만든 key pair 이름. pem 전달은 담당자. 기본은 Session Manager만)
+#     ALB·포트·도메인·WAF    고객 (서비스 담당)   purposes.csv alb, alb_internal(외부용은 01-network enable_public), app_port, health_check_path, alb_record_name, waf_acl_arn
+#     주말 중지 대상         고객 운영팀          servers.csv weekend_stop (시간·켜기는 02-shared ec2_weekend_stop)
 #     접근 로그              고객 보안팀          ALB 접근·연결 로그는 항상 저장 (00-bootstrap 로그 버킷, 중앙화하면 central_log_bucket_arn)
 #     로그 최종 보관 기간    고객 보안팀          00-bootstrap log_retention_days (S3, 기본 365일. CloudWatch는 14일)
 #     삭제 보호 (운영 모드)  고객 운영팀          operation_mode, deletion_protection
@@ -33,7 +30,8 @@ region      = "ap-northeast-2" # 기본 ap-northeast-2
 common_tags = {}
 
 # ── EC2 서브넷 ────────────────────────────────────────────────
-# 01-network에 태그 Use-ec2 = true (Tier = private) 서브넷이 AZ마다 있으면 그것 (routable. 경로·Access 태그는 01-network purpose_subnets)
+# 용도마다: 태그 Use-ec2-<용도> = true 서브넷이 모든 AZ에 있으면 그것 (01-network purpose_subnets use = ["ec2-<용도>"])
+# 없으면 01-network에 태그 Use-ec2 = true (Tier = private) 서브넷이 AZ마다 있으면 그것 (routable. 경로·Access 태그는 01-network purpose_subnets)
 # 없으면 자기 서브넷: 배치 규칙(v1) ec2 칸 → 없으면 내부 대역 고정 칸 (AZ당 /24). 둘 다 없으면 plan에서 막힘
 # 자기 서브넷에서 접근할 종류 → 서브넷 태그 Access-<종류> = true. DB·EFS가 이 대역을 SG 기본 허용에 넣음
 ec2_subnet_access = ["db", "efs"]
@@ -44,105 +42,43 @@ ec2_subnet_access = ["db", "efs"]
 central_log_bucket_arn = null
 # central_log_bucket_arn = "arn:aws:s3:::<중앙 로그 버킷>"
 
-# ── 보안 그룹 규칙 (CSV) ──────────────────────────────────────
-# SG 규칙은 tfvars가 아니라 그 SG를 만드는 폴더의 src/sg_rules.csv에 넣습니다.
-#   공통 SG(서버 접근)  : deployment/ec2-common/src/sg_rules.csv   (sg 열: common)
-#   용도별 SG, ALB SG   : deployment/ec2-<용도>/src/sg_rules.csv   (sg 열: app, alb)
-# 서비스에 꼭 필요한 기본 규칙은 코드에 이미 있고, CSV에는 협의한 추가 규칙만 넣습니다.
+# ── EC2 서버 입력 (ec2_input) ─────────────────────────────────
+# 서버는 엑셀 시트마다 CSV로 적습니다 (기본). 열 정의·예시는 src/README.md, src/*.example.csv
+#   src/servers.csv   (필수) 서버 한 대 = 한 줄. 여기 적은 용도마다 SG·IAM 역할이 만들어짐 (헤더만 있으면 서버 없음)
+#   src/purposes.csv  ALB·자동 확장이 필요한 용도만
+#   src/volumes.csv   데이터 디스크
+#   src/sg_rules.csv  용도 SG 규칙 (app 서비스 포트, acc 연동, alb 허용 대역). 서버 관리 접근(common)은 deployment/ec2-common/src/sg_rules.csv
+#   src/policies.csv  용도 IAM 역할에 더할 정책
+# 환경별 파일: servers.prd.csv가 있으면 prd에서 그 파일
+ec2_input = "csv" # csv(기본) | tfvars
 
-# ── 서버 이미지 (AMI) ────────────────────────────────────────
-# 보안 기준상 보통 공개 이미지가 아니라 고객사 커스텀 이미지(골든 AMI)를 씁니다. 서버마다 다른 이미지를 넣을 수 있습니다.
-# 협의 항목 (고객 보안/플랫폼 담당)
-#   - 서버별 AMI ID (이 계정·리전 기준. 다른 계정 이미지는 이 계정에 공유되어 있어야 함)
-#   - 이미지가 고객 CMK로 암호화되어 있으면: 그 키를 이 계정이 쓸 수 있게 키 정책 공유 (없으면 서버 생성 실패)
-#   - 이미지 루트 볼륨 크기 (root_volume_size는 이미지 크기 이상이어야 함)
-#   - 이미지에 포함된 데이터 볼륨: 이미지대로 만들어지고 Terraform은 관리하지 않음 (증설 등은 AWS에서 직접)
-#     권장: 이미지에는 OS(루트)만 넣고 데이터 볼륨은 아래 ebs_volumes로 추가
-#   - OS (Agent 설치 스크립트는 Amazon Linux/RHEL 계열, Ubuntu/Debian 계열 지원. 이미지에 Agent가 있으면 설치는 건너뜀)
-# 이미지를 바꿔도 이미 떠 있는 서버는 교체되지 않습니다 (새로 만드는 서버에만 적용).
-# 새 이미지로 바꾸려면 의도적으로: terraform apply -replace='module.ec2_was[0].module.ec2.aws_instance.vm'
+# tfvars로 넣을 때 (ec2_input = "tfvars"): 칸 이름은 CSV 열과 같음. 키는 구분용 (권장 <용도>-<no>)
+# ec2_servers = {
+#   "frontend-1" = { purpose = "frontend", no = 1, ami = "ami-0123456789abcdef0", instance_type = "t3.medium", az = "a" }
+#   "frontend-2" = { purpose = "frontend", no = 2, ami = "ami-0123456789abcdef0", instance_type = "t3.medium", az = "c" }
+# }
+# ec2_purposes = { "frontend" = { purpose = "frontend", alb = true, app_port = 8080, autoscale_max = 4 } }
+# ec2_volumes  = { "frontend-1-1" = { purpose = "frontend", server_no = 1, no = 1, device_name = "/dev/sdf", volume_size = 100, mount_point = "/data" } }
+# ec2_sg_rules = { "frontend-app-1" = { purpose = "frontend", sg = "app", no = 1, direction = "egress", protocol = "tcp", from_port = 1521, to_port = 1521, source = "cidr:10.185.10.0/24", description = "to oracle" } }
+# ec2_policies = { "frontend-1" = { purpose = "frontend", no = 1, policy_arn = "arn:aws:iam::111111111111:policy/read-app-bucket" } }
 
-# ── WAS ───────────────────────────────────────────────────────
-was = {
-  enabled          = true                    # false면 WAS 서버와 관련 리소스(SG, ALB 등)를 만들지 않음
-  ami              = "ami-05377cf8cfef186c2" # (필수) 이 서버의 AMI ID (커스텀 이미지)
-  instance_type    = "t3.micro"              # 기본 t3.micro
-  project_access   = false                   # (필수 협의값) 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지
-  root_volume_size = 30                      # 루트 볼륨 GB (기본 30, 이미지 크기 이상)
-  # EBS 자동 증설 (선택, 기본 꺼짐). 고정 서버만. 디스크 사용률 > threshold% 이면 크기 + max(increase_percent%, min_increase GiB), max_size까지
-  #   Lambda가 볼륨을 늘리고 서버 안 파일시스템까지 확장 (파티션 growpart → xfs_growfs / resize2fs, LVM은 지원 안 함). 결과는 02-shared 알림 토픽
-  #   같은 볼륨은 6시간에 한 번만 늘릴 수 있음 (AWS 제한). 대기 중이면 1시간마다 다시 확인
-  #   늘어난 크기는 Terraform이 유지 (tfvars보다 크면 실제 크기 사용). tfvars를 더 크게 하면 그 값으로 늘어남
-  #   01-network interface_endpoints에 ec2, ssm, monitoring(+ 알림 시 sns) 필요 (public 여부와 무관, VPC endpoint로만)
-  #   데이터 볼륨은 ebs_volumes 항목에 auto_grow = { max_size = 200 } (mount_point 필요)
-  # root_auto_grow = { max_size = 100 } # threshold = 80, increase_percent = 20, min_increase = 10 (기본값)
-  # backup_plans   = ["daily"]          # AWS Backup 플랜 목록 (02-shared backup_plans). 없는 이름이면 plan에서 막힘. 고정 서버에 태그 Backup-daily = true (서버 + 볼륨 이미지). 확장 서버는 제외
-  # key_pair_name  = "hw-iac-dev-an2-kp-was-01"   # (선택) 담당자가 콘솔(EC2 > 키 페어)에서 미리 만든 key pair 이름. pem은 만든 사람이 전달 (Git·Terraform에는 이름만)
-  #                                      null이면 key pair 없음 (Session Manager로만 접속). 이 계정·리전에 없으면 plan에서 실패
-  #                                      서버를 만들 때만 적용 (바꿔도 떠 있는 서버는 그대로). SSH(22)는 src/sg_rules.csv로 따로 열어야 함
-  # 데이터 볼륨 (기본 없음). 서버를 만든 뒤 따로 만들어 붙임. volume_type 기본 gp3
-  #   크기는 여기서만 바꿈 (서버 교체 없이 늘어남, 줄일 수 없음). 장치 이름을 바꾸면 볼륨이 다시 만들어짐
-  #   마운트 (mount_point가 있는 볼륨만. 붙인 뒤 SSM이 서버 안에서 deployment/ec2-<용도>/src/mount_volumes.sh 실행)
-  #     mount_point   : 마운트 경로. 비우면 붙이기만 함 (마운트는 고객이 직접)
-  #                     디렉터리가 없으면 만들고, 있으면 그대로 씀 (비어 있지 않거나 다른 장치가 마운트돼 있으면 그 볼륨은 실패 처리)
-  #                     /, /etc, /usr, /var, /tmp, /home 같은 시스템 경로는 불가 (하위 경로는 가능, 예: /var/app)
-  #     fs_type       : xfs(기본) | ext4. 파일시스템이 없을 때만 포맷 (기존 데이터·파티션이 있으면 포맷하지 않음)
-  #     mount_options : fstab 옵션 (기본 defaults,nofail. nofail = 볼륨이 없어도 부팅은 계속)
-  #     볼륨을 추가하거나 크기를 늘리면 다시 실행됨 (새 볼륨은 마운트, 늘린 볼륨은 파일시스템 확장)
-  #     결과 확인: SSM 연결 <site>-ec2-<용도>-mount 상태 (Success / Failed)
-  ebs_volumes = [
-    { device_name = "/dev/xvdb", volume_size = 20, mount_point = "/data" }, # xfs, 기본 옵션
-    # { device_name = "/dev/sdg", volume_size = 50, mount_point = "/app/logs", fs_type = "ext4" }, # ext4
-    # { device_name = "/dev/sdh", volume_size = 200, volume_type = "gp3", mount_point = "/backup",
-    #   fs_type = "xfs", mount_options = "defaults,nofail,noatime" },                             # 옵션 지정
-    # { device_name = "/dev/sdi", volume_size = 30 },                                             # 붙이기만 (마운트 안 함)
-    # { device_name = "/dev/sdj", volume_size = 100, mount_point = "/app/data", auto_grow = { max_size = 500 } }, # 자동 증설
-  ]
-  weekend_stop_enable = false # 주말 중지 대상 (02-shared ec2_weekend_stop.enabled일 때 동작. 태그 WEEKEND_STOP_ENABLE)
-  enable_alb          = true  # ALB 생성 (기본 true)
-  alb_internal        = true  # 내부용(기본). 외부용(false)은 01-network enable_public = true 필요
-  alb_record_name     = "web" # 서비스 도메인 <이름>.<site>.<root_domain> (기본 web)
-  app_port            = 8080  # 서버 서비스 포트 = ALB 대상 포트 (기본 8080)
-  health_check_path   = "/"   # ALB 헬스체크 경로 (기본 /)
+# 서버 이미지 (AMI): 보통 고객사 커스텀 이미지(골든 AMI). 이 계정·리전 기준 ID (다른 계정 이미지는 공유 필요, CMK 암호화면 키 공유)
+#   이미지를 바꿔도 떠 있는 서버는 교체되지 않음. 바꾸려면 의도적으로:
+#   terraform apply -replace='module.ec2_app["frontend"].module.ec2["1"].module.ec2.aws_instance.vm'  (주소는 plan으로 확인)
 
-  # 자동 확장 (선택, 기본 꺼짐): 고정 서버(위) 1대 + 확장 서버 ASG 0 ~ max_extra대, 같은 ALB 대상 그룹
-  #   켜기 전 확인 (협의 항목, 고객 서비스 담당)
-  #     - 이미지만으로 애플리케이션이 뜨는가 (수동 설치·설정 없음)
-  #     - 세션·업로드 파일이 서버 밖(DB·Redis·S3·EFS)에 있는가. 데이터 볼륨은 이미지 시점 복사본이 들어가고,
-  #       확장 서버에서 쓴 데이터는 줄어들 때 사라짐
-  #     - 라이선스가 서버 대수·IP에 묶여 있지 않은가 / 외부 방화벽이 서버 IP가 아니라 대역·SG로 허용되는가
-  #   이미지: ami가 없으면 처음 한 번 고정 서버로 이미지를 만들어 씀 (데이터 볼륨 포함, 마운트·Agent 설치 후)
-  #           이후 바꿀 때는 Terraform 밖에서 만든 이미지 ID를 ami에 → 확장 서버만 순차 교체
-  #   확장 기준: CPU·메모리 그룹 평균 (고정 + 확장). 하나라도 scale_out% 초과 5분 → +1, 둘 다 scale_in% 미만 15분 → -1
-  autoscale = {
-    enabled = false # true로 켜야 동작
-    # ami           = "ami-…"  # 확장 서버 이미지 (고정 ID). 비우면 최초 1회 고정 서버로 생성
-    # max_extra     = 0        # 확장 서버 최대 대수 (0이면 대기만)
-    # scale_out     = 80       # %
-    # scale_in      = 50       # %
-    # image_reboot  = false    # 최초 이미지 생성 시 고정 서버 재부팅 (true = 파일 일관성, 잠시 중단)
-    # instance_type = null     # 확장 서버 사양 (null = 고정 서버와 같음)
-    # refresh_min_healthy_percentage = 90  # 이미지 변경 시 순차 교체 중 유지할 정상 비율
-    # weekend_stop  = { enabled = false, stop_schedule = "0 21 * * FRI", start_schedule = "0 7 * * MON" }  # 확장 서버만 0대 ↔ 원복
-  }
-}
+# ── 수행사 SSH (사이트 전체) ──────────────────────────────────
+# true면 모든 EC2 공통 SG에 01-network 접근자 목록 project_adm·project_dev → ssh_port. 구축 기간에 켜고 운영 전환 때 끔
+# 운영 모드(operation_mode = "enable")면 켜도 수행사 목록은 빠짐. 관리자·개발자 접근은 deployment/ec2-common/src/sg_rules.csv
+project_access = false
 
-# ── Web IDE ───────────────────────────────────────────────────
-webide = {
-  enabled             = true                    # false면 Web IDE 서버와 관련 리소스를 만들지 않음
-  ami                 = "ami-0eff555c11692fc96" # (필수) 이 서버의 AMI ID (커스텀 이미지)
-  instance_type       = "t3.medium"             # 기본 t3.medium
-  project_access      = false                   # (필수 협의값) 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지
-  root_volume_size    = 30                      # 루트 볼륨 GB (기본 30, 이미지 크기 이상)
-  ebs_volumes         = []                      # 추가 데이터 볼륨 (형식은 was와 같음)
-  weekend_stop_enable = false                   # 주말 중지 대상
-  enable_alb          = false                   # ALB 생성 (기본 false)
-  alb_internal        = true                    # 내부용(기본). 외부용(false)은 01-network enable_public = true 필요
-  alb_record_name     = "ide"                   # 서비스 도메인 이름 (기본 ide)
-  app_port            = 80                      # 서버 서비스 포트 (기본 80)
-  health_check_path   = "/"                     # ALB 헬스체크 경로 (기본 /)
-  autoscale           = { enabled = false }     # 자동 확장 (형식은 was와 같음, 기본 꺼짐)
-}
+# ── 서버 운영 값 (사이트 전체) ────────────────────────────────
+log_retention_days        = 14   # Agent 로그 보관 (일). 장기 보관은 00-bootstrap S3
+enable_cloudwatch_agent   = true # OS 로그·자동 확장·자동 증설 지표 (끄면 자동 확장·증설 동작 안 함)
+cloudwatch_agent_schedule = null # 예: "rate(7 days)" (Agent 설정 다시 적용 주기)
+sg_rule_limit             = 60   # SG 방향별 규칙 한도 (Service Quotas로 올렸으면 그 값)
+# EBS 자동 증설 기준 (servers root_auto_grow_max, volumes auto_grow_max가 있는 디스크만. Lambda는 02-shared ebs_auto_grow.enabled)
+#   사용률 > threshold% → 크기 + max(increase_percent%, min_increase GiB), 상한까지. 같은 볼륨은 6시간에 한 번 (AWS 제한)
+auto_grow = { threshold = 80, increase_percent = 20, min_increase = 10 }
 
 # ── SSH 포트 (사이트 전체) ─────────────────────────────────────
 # 서버를 처음 만들 때 user_data로 sshd 포트를 바꿈 (SELinux 허용 포함). 이후 변경은 서버에서 직접 (Terraform은 기존 서버를 바꾸지 않음)

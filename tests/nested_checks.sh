@@ -3,7 +3,7 @@
 # 참조하지 않는 자식 모듈 검사 회귀 테스트
 #
 # 확인하는 것
-#   deployment 폴더의 output precondition(network-base input_checks, ec2-<용도> alb_arn,
+#   deployment 폴더의 output precondition(network-base input_checks, ec2-app alb,
 #   SG CSV helper ingress/egress)이 "루트에서 그 출력을 참조하지 않아도" plan을 막는지.
 #   운영 루트(01-network, 03-compute)는 이 출력을 참조하지 않으므로, 같은 조건에서 확인합니다.
 #

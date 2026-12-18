@@ -1,64 +1,66 @@
 ############################################################
-# 03-compute 입력 (사이트마다 구성이 다르므로 사이트에 맞게 추가·삭제합니다)
+# 03-compute 입력
+#   서버는 src/*.csv (엑셀 시트마다 CSV, 기본) 또는 tfvars ec2_* 중 하나 (ec2_input). 열 정의는 src/README.md
 ############################################################
 
-# ── 공통 ──────────────────────────────────────────────────────
-# ── ec2-was ───────────────────────────────────────────────────
-variable "was" {
-  description = "WAS 서버 설정"
-  type = object({
-    enabled          = optional(bool, true)
-    ami              = string
-    instance_type    = optional(string, "t3.micro")
-    root_volume_size = optional(number, 30)
-    root_auto_grow   = optional(object({ max_size = number, threshold = optional(number, 80), increase_percent = optional(number, 20), min_increase = optional(number, 10) })) # 루트 볼륨 자동 증설 (null이면 끔)
-    backup_plans     = optional(list(string), [])                                                                                                                              # AWS Backup 플랜 목록 (02-shared, 예: ["daily"]). 고정 서버에 태그 Backup-daily = true
-    key_pair_name    = optional(string)                                                                                                                                        # 미리 만든 key pair 이름 (null이면 Session Manager로만 접속)
-    project_access   = optional(bool)                                                                                                                                          # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지. 비우면 plan에서 막힘
-
-    ebs_volumes         = optional(list(object({ device_name = string, volume_size = number, volume_type = optional(string, "gp3"), mount_point = optional(string), fs_type = optional(string, "xfs"), mount_options = optional(string, "defaults,nofail"), auto_grow = optional(object({ max_size = number, threshold = optional(number, 80), increase_percent = optional(number, 20), min_increase = optional(number, 10) })) })), [])
-    weekend_stop_enable = optional(bool, false)
-    enable_alb          = optional(bool, true)
-    alb_internal        = optional(bool, true)
-    alb_record_name     = optional(string, "web")
-    app_port            = optional(number, 8080)
-    health_check_path   = optional(string, "/")
-    autoscale           = optional(any, {}) # 자동 확장 (deployment/ec2-<용도>/variables.tf의 autoscale, 기본 꺼짐)
-  })
+# ── EC2 입력 고르기 ───────────────────────────────────────────
+variable "ec2_input" {
+  description = <<-EOT
+    EC2 서버 입력을 어디서 읽을지 (하나만 씀)
+      csv    (기본): src/servers.csv(필수), purposes.csv, volumes.csv, sg_rules.csv, policies.csv
+      tfvars       : ec2_servers(필수), ec2_purposes, ec2_volumes, ec2_sg_rules, ec2_policies
+    고르지 않은 쪽에 값이 있으면 쓰지 않고 plan 경고만
+  EOT
+  type        = string
+  default     = "csv"
 
   validation {
-    condition     = can(regex("^ami-[0-9a-f]{8,17}$", var.was.ami))
-    error_message = "was.ami는 AMI ID(ami-로 시작) 형식이어야 합니다. 커스텀 이미지는 이 계정·리전에 공유된 AMI ID를 넣습니다."
+    condition     = contains(["csv", "tfvars"], var.ec2_input)
+    error_message = "ec2_input은 csv 또는 tfvars입니다."
   }
 }
 
-# ── ec2-webide ────────────────────────────────────────────────
-variable "webide" {
-  description = "Web IDE 서버 설정"
-  type = object({
-    enabled          = optional(bool, true)
-    ami              = string
-    instance_type    = optional(string, "t3.medium")
-    root_volume_size = optional(number, 30)
-    root_auto_grow   = optional(object({ max_size = number, threshold = optional(number, 80), increase_percent = optional(number, 20), min_increase = optional(number, 10) })) # 루트 볼륨 자동 증설 (null이면 끔)
-    backup_plans     = optional(list(string), [])                                                                                                                              # AWS Backup 플랜 목록 (02-shared, 예: ["daily"]). 고정 서버에 태그 Backup-daily = true
-    key_pair_name    = optional(string)                                                                                                                                        # 미리 만든 key pair 이름 (null이면 Session Manager로만 접속)
-    project_access   = optional(bool)                                                                                                                                          # 필수 협의값: 프로젝트 수행자(project_adm, project_dev)가 이 서버에 SSH로 접근하는지. 비우면 plan에서 막힘
+# tfvars 입력 (ec2_input = "tfvars"일 때만). 칸 이름은 CSV 열과 같음, 값은 문자열·숫자·true/false. 키는 구분용 (권장: 서버 <용도>-<no>)
+#   예) ec2_servers = { "frontend-1" = { purpose = "frontend", no = 1, ami = "ami-…", az = "a" } }
+variable "ec2_servers" {
+  description = "서버 (servers.csv와 같은 칸): purpose, no, ami(필수), instance_type, az, root_volume_size, root_auto_grow_max, backup_plan, key_pair_name, weekend_stop"
+  type        = map(map(string))
+  default     = {}
+}
 
-    ebs_volumes         = optional(list(object({ device_name = string, volume_size = number, volume_type = optional(string, "gp3"), mount_point = optional(string), fs_type = optional(string, "xfs"), mount_options = optional(string, "defaults,nofail"), auto_grow = optional(object({ max_size = number, threshold = optional(number, 80), increase_percent = optional(number, 20), min_increase = optional(number, 10) })) })), [])
-    weekend_stop_enable = optional(bool, false)
-    enable_alb          = optional(bool, false)
-    alb_internal        = optional(bool, true)
-    alb_record_name     = optional(string, "ide")
-    app_port            = optional(number, 80)
-    health_check_path   = optional(string, "/")
-    autoscale           = optional(any, {}) # 자동 확장 (deployment/ec2-<용도>/variables.tf의 autoscale, 기본 꺼짐)
-  })
+variable "ec2_purposes" {
+  description = "용도별 추가 설정 (purposes.csv와 같은 칸, ALB·자동 확장이 필요한 용도만)"
+  type        = map(map(string))
+  default     = {}
+}
 
-  validation {
-    condition     = can(regex("^ami-[0-9a-f]{8,17}$", var.webide.ami))
-    error_message = "webide.ami는 AMI ID(ami-로 시작) 형식이어야 합니다. 커스텀 이미지는 이 계정·리전에 공유된 AMI ID를 넣습니다."
-  }
+variable "ec2_volumes" {
+  description = "데이터 디스크 (volumes.csv와 같은 칸)"
+  type        = map(map(string))
+  default     = {}
+}
+
+variable "ec2_sg_rules" {
+  description = "용도 SG 규칙 (sg_rules.csv와 같은 칸: purpose, sg, no, direction, protocol, from_port, to_port, source, description)"
+  type        = map(map(string))
+  default     = {}
+}
+
+variable "ec2_policies" {
+  description = "용도 IAM 역할에 더할 정책 (policies.csv와 같은 칸: purpose, no, policy_arn)"
+  type        = map(map(string))
+  default     = {}
+}
+
+# ── 사이트 전체 값 (용도마다 다를 이유가 없는 값) ────────────────
+variable "project_access" {
+  description = <<-EOT
+    수행사 SSH 허용 (사이트 전체, 기본 false, 고객 PM·보안팀 협의)
+      true면 모든 EC2 공통 SG에 01-network 접근자 목록 project_adm·project_dev(prefix list) → ssh_port
+      구축 기간에 켜고 운영 전환 때 끔. 운영 모드(operation_mode = enable)면 켜도 수행사 목록은 빠짐
+  EOT
+  type        = bool
+  default     = false
 }
 
 variable "ec2_subnet_access" {
@@ -80,4 +82,38 @@ variable "ssh_port" {
     condition     = var.ssh_port == 22 || (var.ssh_port >= 1024 && var.ssh_port <= 65535)
     error_message = "ssh_port는 22 또는 1024~65535여야 합니다 (잘 알려진 포트와 겹치지 않게)."
   }
+}
+
+variable "log_retention_days" {
+  description = "CloudWatch Agent 로그 보관 기간 (일). 장기 보관은 00-bootstrap이 S3로"
+  type        = number
+  default     = 14
+}
+
+variable "enable_cloudwatch_agent" {
+  description = "CloudWatch Agent 설치·설정 (OS 로그, 자동 확장·자동 증설 지표). 끄면 자동 확장·자동 증설이 동작하지 않음"
+  type        = bool
+  default     = true
+}
+
+variable "cloudwatch_agent_schedule" {
+  description = "Agent 설정을 다시 적용할 주기 (예: rate(7 days)). null이면 만들 때와 서버·스크립트가 바뀔 때만"
+  type        = string
+  default     = null
+}
+
+variable "sg_rule_limit" {
+  description = "SG 하나의 방향별 규칙 한도 (AWS 기본 60). Service Quotas로 올렸으면 그 값"
+  type        = number
+  default     = 60
+}
+
+variable "auto_grow" {
+  description = "EBS 자동 증설 기준 (루트·데이터 공통, 상한만 servers·volumes). 사용률 > threshold% → 크기 + max(increase_percent%, min_increase GiB)"
+  type = object({
+    threshold        = optional(number, 80)
+    increase_percent = optional(number, 20)
+    min_increase     = optional(number, 10)
+  })
+  default = {}
 }

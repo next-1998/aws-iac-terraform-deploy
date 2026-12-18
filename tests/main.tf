@@ -127,6 +127,8 @@ module "ec2_common" {
   network      = module.network_base.contract
   tag_lookup   = false # 같은 실행에서 VPC를 만들어 plan 때 VPC ID를 모름
   sg_rules_csv = var.common_sg_rules_csv
+  # 용도별 SG (03-compute는 서버 입력에서 정함). was ALB SG는 ALB를 끄는 run에서도 만들어 둠 (모듈 run이 같은 contract를 씀)
+  purpose_sgs = { was = ["app", "alb"], webide = ["app"] }
 }
 
 # EC2 운영 Lambda (02-shared ec2-ops): 주말 중지. VPC endpoint 서브넷에서 실행
@@ -137,36 +139,41 @@ module "ec2_ops" {
   weekend_stop = { enabled = var.enable_weekend_stop }
 }
 
+# EC2 용도 (03-compute와 같은 ec2-app, 2026-12-18 ec2-was·ec2-webide를 합침)
+locals {
+  # was SG 규칙 CSV → 행 목록 (03-compute가 하는 것과 같음)
+  was_sg_text = var.was_sg_rules_csv == null ? "" : trimprefix(replace(var.was_sg_rules_csv, "\r\n", "\n"), "﻿")
+  was_sg_rows = trimspace(local.was_sg_text) == "" ? [] : [for i, r in csvdecode(local.was_sg_text) : merge(r, { _line = "${i + 2}행" })]
+  one_server  = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30, weekend_stop = true } }
+}
+
 module "ec2_was" {
-  source              = "../deployment/ec2-was"
-  common              = merge(module.ec2_common.contract, { access_lists = {} }) # 같은 실행에서 VPC·prefix list를 만들어 목록을 plan 때 모름 (접근자 SG는 03-compute 단계 테스트에서 검사)
-  ami                 = "ami-0123456789abcdef0"
-  enable_alb          = var.was_enable_alb
-  alb_internal        = var.was_alb_internal
+  source              = "../deployment/ec2-app"
+  common              = module.ec2_common.contract
+  purpose             = "was"
+  subnet_lookup       = false # 같은 실행에서 VPC를 만들어 plan 때 VPC ID를 모름
+  servers             = local.one_server
+  volumes             = { "1-1" = { server_no = "1", no = "1", device_name = "/dev/xvdb", volume_size = 20 } }
+  alb                 = var.was_enable_alb ? { internal = var.was_alb_internal, record_name = "web" } : null
   alb_certificate_arn = "arn:aws:acm:ap-northeast-2:111111111111:certificate/x"
-  alb_record_name     = "web"
   access_log_bucket   = "iac-logs-111111111111-ap-northeast-2"
-  weekend_stop_enable = true
-  ebs_volumes         = [{ device_name = "/dev/xvdb", volume_size = 20 }]
-  sg_rules_csv        = var.was_sg_rules_csv
-  peer_sg_ids         = { for k, v in local.purpose_sg_ids : k => v if !startswith(k, "was.") }
+  sg_rules            = local.was_sg_rows
 }
 
 module "ec2_webide" {
-  source       = "../deployment/ec2-webide"
-  common       = merge(module.ec2_common.contract, { access_lists = {} }) # 접근자 SG는 03-compute 단계 테스트에서 검사
-  ami          = "ami-0123456789abcdef0"
-  sg_rules_csv = "sg,no,direction,protocol,from_port,to_port,source,description,memo\napp,1,ingress,tcp,80,80,pl:access_ctl,web ide,웹 IDE 접속\n"
-  peer_sg_ids  = { for k, v in local.purpose_sg_ids : k => v if !startswith(k, "webide.") }
+  source        = "../deployment/ec2-app"
+  common        = module.ec2_common.contract
+  purpose       = "webide"
+  subnet_lookup = false
+  servers       = local.one_server
+  sg_rules      = [{ sg = "app", no = "1", direction = "ingress", protocol = "tcp", from_port = "80", to_port = "80", source = "pl:access_ctl", description = "web ide", memo = "웹 IDE 접속" }]
 }
 
-# 같은 단계 SG 이름표 (03-compute와 같은 방식)
+# 같은 단계 SG 이름표 (<용도>.<sg>, ec2-common이 만듦)
 locals {
-  purpose_sg_ids = merge(
-    { for k, v in module.ec2_was.sg_ids : "was.${k}" => v },
-    { for k, v in module.ec2_webide.sg_ids : "webide.${k}" => v },
-  )
+  purpose_sg_ids = module.ec2_common.contract.purpose_sg_ids
 }
+
 
 locals {
   c = module.network_base.contract
@@ -203,9 +210,9 @@ output "common_sg_rules" { value = module.ec2_common.sg_rules }
 output "webide_sg_rules" { value = module.ec2_webide.sg_rules }
 output "was_sg_rules" { value = module.ec2_was.sg_rules }
 output "purpose_sg_ids" { value = local.purpose_sg_ids }
-output "was_sgs" { value = module.ec2_was.security_group_ids }
-output "was_alb" { value = module.ec2_was.alb_arn != null }
-output "webide_alb" { value = module.ec2_webide.alb_arn == null }
+output "was_sgs" { value = module.ec2_was.servers["1"].sg_ids }
+output "was_alb" { value = module.ec2_was.alb != null }
+output "webide_alb" { value = module.ec2_webide.alb == null }
 output "network_contract" { value = module.network_base.contract }
 output "ec2_common_contract" { value = module.ec2_common.contract }
 output "certificate_validation_records" { value = module.shared_common.validation_records }

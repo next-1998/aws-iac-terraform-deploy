@@ -39,7 +39,7 @@ ec2, db, efs, eks 등 리소스별 서브넷은 **만들지 않습니다.** CIDR
 | 태그 | 붙이는 곳 | 뜻 |
 |---|---|---|
 | `Tier = public / private` | 모든 서브넷 | 인터넷 경로 유무 |
-| `Use-<유형> = true` | 01-network `purpose_subnets.<이름>.use` (`ec2, db, efs, cache, alb, nlb`) | 그 유형의 리소스가 이 서브넷에 생김 |
+| `Use-<유형> = true` | 01-network `purpose_subnets.<이름>.use` (`ec2, ec2-<용도>, db, efs, cache, alb, nlb, eksadm, ekscp, rslvin, eks-<노드그룹>`) | 그 유형의 리소스가 이 서브넷에 생김. `ec2-<용도>`(예: `ec2-frontend`)는 03-compute 그 용도 서버만 (없으면 `Use-ec2`) |
 | `Access-<유형> = true` | `purpose_subnets.<이름>.access` (`db, efs, cache`), 03-compute `ec2_subnet_access` | 그 유형의 리소스 SG가 이 서브넷 대역을 허용 (나중에 생기면 그 리소스 단계를 다시 apply) |
 
 ## 내부 대역 배치 (100.64.0.0/16)
@@ -100,7 +100,7 @@ data의 AZ별 /24 안: `db` /26 (`.0`, 03-database) · `efs` /26 (`.64`, 02-efs)
 | vpce | 없음 | 없음 | 없음 |
 | ec2, db, eks (각 common) | → 같은 AZ public NAT (public일 때. db는 없음) | → TGW, **내부 대역 서브넷이면 → 같은 AZ private NAT** | → peering, **내부 대역이면 → private NAT** |
 | efs, cache 자기 서브넷 (내부 대역 고정 칸) | 없음 | 없음 | 없음 (local만. VPC 안에서만 접근. 외부 접근이 필요하면 routable 대역 Use-efs·Use-cache 용도 지정 서브넷) |
-| 용도 지정 (`purpose_subnets`) | `use`에 ec2·eks-* 가 있으면 → 같은 AZ public NAT (public일 때) | → TGW, **내부 대역이면 → private NAT** | → peering, **내부 대역이면 → private NAT** |
+| 용도 지정 (`purpose_subnets`) | `use`에 ec2·ec2-<용도>·eks-* 가 있으면 → 같은 AZ public NAT (public일 때) | → TGW, **내부 대역이면 → private NAT** | → peering, **내부 대역이면 → private NAT** |
 
 내부 대역(100.64.0.0/16)은 사내망·peering 상대가 돌아오는 경로를 가질 수 없으므로, 내부 대역 서브넷에서 나가는 트래픽은 private NAT(transit 서브넷, routable IP)로 바꿔 내보냅니다. 들어오는 트래픽은 edge 서브넷의 LB를 거칩니다.
 

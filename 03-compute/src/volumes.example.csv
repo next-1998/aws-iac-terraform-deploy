@@ -1,0 +1,3 @@
+purpose,server_no,no,device_name,volume_size,volume_type,mount_point,fs_type,mount_options,auto_grow_max,memo
+backend,1,1,/dev/sdf,100,gp3,/data,xfs,,500,로그·업로드 (자동 증설 500GiB까지)
+backend,2,1,/dev/sdf,100,gp3,/data,xfs,,500,

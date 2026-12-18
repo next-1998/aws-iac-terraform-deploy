@@ -151,3 +151,17 @@ run "resolver_inbound_and_ekscp_by_tag" {
     error_message = "용도 지정: ${jsonencode(module.network_base.contract.subnets.purpose_cidrs_for)}"
   }
 }
+
+run "purpose_subnet_for_ec2_purpose" {
+  # EC2 용도별 서브넷: use = ["ec2-<용도>"] → 태그 Use-ec2-<용도> (03-compute가 그 용도 서버를 둠), NAT·S3 경로도 붙음
+  command = plan
+  variables {
+    purpose_subnets = {
+      web = { cidrs = { a = "10.227.0.112/28", b = "10.227.1.112/28" }, use = ["ec2-frontend"] }
+    }
+  }
+  assert {
+    condition     = toset(keys(module.network_base.contract.subnets.purpose_cidrs_for)) == toset(["ec2-frontend"])
+    error_message = "용도 지정: ${jsonencode(module.network_base.contract.subnets.purpose_cidrs_for)}"
+  }
+}

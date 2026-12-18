@@ -1,0 +1,2 @@
+purpose,alb,alb_internal,alb_record_name,app_port,health_check_path,waf_acl_arn,autoscale_max,autoscale_ami,autoscale_instance_type,scale_out,scale_in,memo
+frontend,true,true,www,8080,/health,,4,,,,,내부 ALB + 확장 서버 0~4대

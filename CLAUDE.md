@@ -12,7 +12,7 @@
 - 단계 폴더: `00-bootstrap` → `01-network` → `02-*` → `03-*` → `04-eks`(클러스터) → `05-eks-node`(노드·addon) → `06-eks-pod` → `07-eks-app` (06·07은 EKS 접속 골격만 있고 나머지는 설계·보류)
   - 같은 번호끼리는 서로 의존하지 않는다 (병렬 apply 가능). 앞 단계 값은 **Parameter Store**(`/iac/<site>/<단계>/...`)로 읽는다.
   - 삭제는 번호의 반대 순서.
-- `deployment/`: 조합 코드. `<유형>-common`(1차: 서브넷·공통 SG·IAM 등) + `<유형>-<용도>`(2차: 목적 리소스).
+- `deployment/`: 조합 코드. `<유형>-common`(1차: 서브넷·공통 SG·IAM 등) + `<유형>-<용도>`(2차: 목적 리소스). EC2는 `ec2-app` 하나를 03-compute가 용도마다 호출 (서버 목록은 `03-compute/src/*.csv`).
 
 ## 설계 원칙 (사용자가 정함, 지킬 것)
 - **Lambda 사용 지양**: 운영 시 Lambda가 관리 포인트(코드·런타임 버전·권한·장애)가 되므로 최대한 쓰지 않는다. AWS 관리형 기능이나 Terraform 리소스로 해결할 수 있으면 그쪽을 택한다. 꼭 필요하면 이유를 남기고 사용자에게 먼저 확인한다.
@@ -45,22 +45,22 @@ bash tests/nested_checks.sh
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
 ## 할 일 목록 (2026-12-18 사용자와 정한 순서, 진행하면 상태 갱신)
-상태: ✅ 끝남 · ⏸ 보류 · (빈칸) 할 일
+상태: ✅ 끝남·결정 · 🔄 진행 중 · ⏸ 보류 · ✖ 안 함 · (빈칸) 할 일
 
 **1단계: 바로 할 것**
 1. ✅ 이슈 #2 구현 완료 댓글 + 닫음 (2026-12-18)
 2. ✅ Runner 기본 1대로 (cicd 03-runner `runner.count` 기본 1, 2026-12-18)
 3. ✅ `legacy/` 정리: 현재 파일에서 삭제 (2026-12-18). **git 이력에서 지울지는 결정 대기** (이력 재작성 + 강제 push 필요)
-4. ⏸ 단순화 ①: ec2-was·webide를 한 모듈로 (사용자 보류 2026-12-18)
-5. ⏸ EC2 용도별 서브넷 `Use-ec2-<용도>` (사용자 보류 2026-12-18, 4와 같이)
+4. ✅ EC2를 코드 하나(`ec2-app`) + CSV로 (2026-12-18 구현·push, mock 테스트만, **실계정 확인 전**)
+5. ✅ EC2 용도별 서브넷 `Use-ec2-<용도>` → `Use-ec2` (4와 같이 구현)
 
 **2단계: 구조 정리 (결정 필요)**
 
-6. 단순화 ⑤: 쓰지 않을 선택형 빼기
-7. 단순화 ③: 입력 방식 하나로 (CSV / tfvars / 둘 다)
-8. 단순화 ②: 00-bootstrap·backup·network-base deploy·cicd 중복 공용화 (공용 위치 결정)
-9. standalone 06 관리용 이미지 접두어를 `mgmt/`로 맞출지
-10. 단순화 ④: SG 규칙 CSV 처리 공용화 (틀리면 규칙 재생성 → 마지막에)
+6. 단순화 ⑤: 쓰지 않을 선택형 빼기 (06 CA·Karpenter·Istio·Kyverno·KEDA, 03-opensearch. WebIDE는 4번에서 CSV 예시가 되므로 제외)
+7. ✅ 단순화 ③ 입력 방식: **지금대로 유지** (tfvars·CSV 둘 다, 사용자 결정 2026-12-18)
+8. ✖ 단순화 ② deploy·cicd 중복 공용화: **안 함** (2026-12-18). 비교 결과 backup만 완전히 같고, 00-bootstrap(deploy_mode·로그 구독 기본값)·network-base(deploy: Resolver inbound·ekscp·환경별 CSV / cicd: TGW 생성·gitlab·runner)는 각자 기능이 달라 합치면 스위치만 늘고 두 repo 버전이 묶임
+9. ✖ standalone 06 관리용 이미지 `mgmt/`: **안 함** (2026-12-18). 사람이 저장소를 만들고 주소를 직접 적으므로 의미 작음, 접두어는 사이트가 정함 (앱은 07 `svc/`라 이미 나뉨)
+10. ✖ 단순화 ④ SG 처리 공용화: **안 함** (2026-12-18). CSV 해석(`sg:`·`pl:`·`cidr:`·`self`, 한도)은 이미 module `_sg_rules_csv` 공용, 남은 차이는 모듈별 기본 규칙이라 효과 작고 규칙 재생성 위험
 
 **3단계: 운영 준비**
 
@@ -88,6 +88,17 @@ bash tests/nested_checks.sh
 23. PC hosts 파일 `gitlab.cicdtest.iac.internal` 줄 2개 지우기 (관리자 권한)
 
 ## 작업 현황
+- **2026-12-18 3차 (할 일 4·5: EC2 `ec2-app` + CSV, 용도별 서브넷 구현, mock 테스트만, 실계정 확인 전)** — 설계 `03-compute/DESIGN-ec2-app.md` (사용자 승인 "네"), module repo 같이
+  - 입력: `03-compute/src/` 시트 5개 `servers.csv`(필수, 헤더만 = 서버 없음)·`purposes.csv`(ALB·자동 확장)·`volumes.csv`·`sg_rules.csv`(purpose 열 + app·acc·alb)·`policies.csv`, 가이드 `src/README.md`, 예시 `*.example.csv`. `ec2_input = "csv"(기본) | "tfvars"`(`ec2_servers`·`ec2_purposes`·`ec2_volumes`·`ec2_sg_rules`·`ec2_policies`, 칸 이름 = CSV 열). 환경별 파일 `deployment/csv-file`
+  - 검사: module repo `module/_ec2_app_csv` (오류에 `servers.csv 3행` 위치) → 03-compute `inputs.tf` output `ec2_input_check` precondition. SG 행 오류(`common` 줄, 없는 용도, ALB 없는 용도의 alb 줄)도 같은 곳
+  - `deployment/ec2-app` (새, `ec2-was`·`ec2-webide` **삭제**): 용도마다 `module.ec2_app["<용도>"]`, 서버 여러 대(`no`), 서버마다 AZ·사양·디스크·key pair·백업·주말 중지, ALB 대상 = 모든 서버, 자동 확장(확장 서버 주말 중지 뺌). 서브넷 `Use-ec2-<용도>` → `Use-ec2`/ec2-common 자기 서브넷
+  - `deployment/ec2-common`: 용도별 SG(`purpose_sgs` → `<np>-sg-<p>-01`·`<p>acc-01`·`<p>alb-01`)를 먼저 만듦 (용도끼리 `sg:<용도>.<sg>` 참조), `project_access`(사이트 전체, 기본 false, 운영 모드면 빠짐) 수행사 SSH를 공통 SG에. 옛 용도별 접근자 SG·ALB 접근 SG 제거
+  - 01-network: `purpose_subnets` use에 `ec2-<용도>` 허용 (NAT·S3 경로 포함)
+  - **설계와 달라진 것 (Claude 판단, 설계 문서 13장, 사용자에게 보고함)**: ① `common` 규칙은 `deployment/ec2-common/src/sg_rules.csv` 그대로 (04-eks eksadm도 읽음) ② ALB 예시 `cidr:0.0.0.0/0`은 CSV가 막아 `pl:corp`로 ③ ALB 허용 대역: alb 인바운드 줄이 있으면 그 줄만, 없으면 기본(내부 VPC+사내망, 외부 0.0.0.0/0) ④ ALB → 서버 아웃바운드는 app SG 참조 ⑤ 태그 서브넷이 없으면 ec2-common 자기 서브넷 유지 (설계: plan 에러) ⑥ tfvars 모드 빈 `ec2_servers` 허용 ⑦ `az` 비우면 첫 AZ
+  - 테스트: 03-compute 20, 01-network 12, 사이트 `tests/` 79 (ec2-was·webide run을 ec2-app·helper run으로 바꿈), `nested_checks.sh` 4, 회귀 02-efs 11·02-shared 13·03-cache 15·03-database 46·04-eks 23·05-eks-node 24 모두 통과
+  - 문서: 03-compute README·`src/README.md`, `deployment/ec2-app/README.md`, ec2-common README, network-base README(use 목록), NAMING.md(EC2 용도 SG), 루트 README, `DESIGN-ec2-asg.md`(대체됨 표시)
+  - **배포된 사이트 영향**: module 주소·SG 이름이 바뀜 (`module.ec2_was` → `module.ec2_app["was"]` 등) → 서버 재생성. 지금은 배포된 사이트 없음
+  - **커밋·push함 (2026-12-18, 사용자 요청)**. **다음**: 실계정 확인 (00 → 01 → 02-shared → 03-compute, 약 1시간 30분: CSV 서버 2용도, `Use-ec2-<용도>` 서브넷, ALB, 자동 확장 최초 이미지, 마운트·Agent `DISK_MAP`) → 할 일 6번
 - **2026-12-18 2차 (할 일 목록 정함 + 1~3 처리)** — 위 "할 일 목록"
   - 이슈 #2: 구현 내용·실계정 결과 댓글 후 닫음 (completed)
   - `legacy/` 삭제 (현재 파일만, README·이 파일 구조 설명 줄도). 이력에는 남아 있음 → 이력 삭제는 결정 대기

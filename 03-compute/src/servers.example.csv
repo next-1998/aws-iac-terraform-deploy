@@ -1,0 +1,5 @@
+purpose,no,ami,instance_type,az,root_volume_size,root_auto_grow_max,backup_plan,key_pair_name,weekend_stop,memo
+frontend,1,ami-0123456789abcdef0,t3.medium,a,30,,daily,,false,웹 서버 1
+frontend,2,ami-0123456789abcdef0,t3.medium,c,30,,daily,,false,웹 서버 2 (다른 AZ)
+backend,1,ami-0fedcba9876543210,m7i.large,a,50,100,daily,,false,업무 서버 (루트 자동 증설 100GiB까지)
+backend,2,ami-0fedcba9876543210,m7i.large,c,50,100,daily,,true,개발 기간만 주말 중지

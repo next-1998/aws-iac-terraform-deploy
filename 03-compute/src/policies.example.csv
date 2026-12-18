@@ -1,0 +1,2 @@
+purpose,no,policy_arn,memo
+backend,1,arn:aws:iam::111111111111:policy/read-app-bucket,앱 버킷 읽기

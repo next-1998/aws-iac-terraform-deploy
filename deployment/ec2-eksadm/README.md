@@ -1,6 +1,6 @@
 # ec2-eksadm
 
-EKS 관리 서버를 만듭니다. **bastion 역할을 겸합니다** (운영자가 접속해 kubectl·docker 등으로 작업하는 서버). `ec2-webide`를 바탕으로 **ALB와 자동 확장을 뺀** 용도 폴더입니다. **04-eks가 만듭니다** (아래 "EKS와의 연결"). 서브넷과 서버 접근 SG는 `deployment/eksadm-common`이 정합니다 (routable 서브넷: 태그 `Use-eksadm` → 없으면 `Use-ec2`).
+EKS 관리 서버를 만듭니다. **bastion 역할을 겸합니다** (운영자가 접속해 kubectl·docker 등으로 작업하는 서버). 옛 `ec2-webide`를 바탕으로 **ALB와 자동 확장을 뺀** 용도 폴더입니다. **04-eks가 만듭니다** (아래 "EKS와의 연결"). 서브넷과 서버 접근 SG는 `deployment/eksadm-common`이 정합니다 (routable 서브넷: 태그 `Use-eksadm` → 없으면 `Use-ec2`).
 
 | 파일 | 리소스 |
 |---|---|
@@ -10,7 +10,7 @@ EKS 관리 서버를 만듭니다. **bastion 역할을 겸합니다** (운영자
 | `iam.tf` | 역할 `<np>-role-eksadm-01`. 필수 정책(SSM, CloudWatch Agent, **AdministratorAccess**: EKS 외 다른 리소스도 이 서버에서 관리하므로 가장 높은 권한) + `policies/eksadm.json.tftpl`(도구 버킷 읽기·복호화, EKS 조회: 관리자 권한을 줄이더라도 도구 설치가 되도록 남겨 둠) + 로그 그룹 생성 거부(EC2 공통) |
 | `ec2.tf` IMDS | **hop limit 1**: 서버 안 컨테이너(docker)는 인스턴스 역할(관리자 권한) 자격 증명을 가져갈 수 없음. 컨테이너에서 AWS를 쓰려면 자격 증명을 따로 넘김 |
 | `tools.tf` | SSM 문서 `<np>-ssd-eksadmtools-01` + 연결 `<np>-ssa-eksadmtools-01` → 도구 설치 (아래) |
-| `volumes.tf`, `autogrow.tf`, `logs.tf` | 데이터 볼륨, EBS 자동 증설(02-shared Lambda), CloudWatch Agent 로그(messages, secure) — `ec2-webide`와 같음 |
+| `volumes.tf`, `autogrow.tf`, `logs.tf` | 데이터 볼륨, EBS 자동 증설(02-shared Lambda), CloudWatch Agent 로그(messages, secure) — `ec2-app`과 같은 방식 |
 
 ## 도구 설치
 

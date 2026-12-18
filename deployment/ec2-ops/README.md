@@ -3,7 +3,7 @@
 `02-shared` 단계에서 **EC2 운영 Lambda**(EBS 자동 증설, 주말 중지)를 사이트에 하나씩 만듭니다. 2026-12-04 `ec2-common`(03-compute)에서 옮김 (사용자 결정): 서비스용 EC2(03-compute)와 EKS 관리 서버 eksadm(04-eks)이 같이 쓰고, 03-compute 없이 EKS만 만드는 사이트에서도 eksadm에 쓸 수 있게.
 
 ```text
-02-shared ── ec2-ops (Lambda 2개, 공용 SG) ──계약 shared.ebs_grow·weekend_stop──▶ 03-compute ec2-common → ec2-was, ec2-webide
+02-shared ── ec2-ops (Lambda 2개, 공용 SG) ──계약 shared.ebs_grow·weekend_stop──▶ 03-compute ec2-common → ec2-app (용도마다)
                                                                               └──▶ 04-eks eksadm-common → ec2-eksadm
 ```
 

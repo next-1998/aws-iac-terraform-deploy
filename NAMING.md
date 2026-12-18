@@ -51,7 +51,8 @@
 |---|---|
 | VPC | `hw-iac-dev-an2-vpc-<naming.vpc>-01` |
 | 서브넷 (EC2, AZ a) | `hw-iac-dev-an2-sbn-ec2-01-a` |
-| 접근자 SG (EC2 / DB / EFS / 캐시) | `hw-iac-dev-an2-sg-wasacc-01` / `hw-iac-dev-an2-sg-rdsappacc-01` / `hw-iac-dev-an2-sg-efsappacc-01` / `hw-iac-dev-an2-sg-cachesessionacc-01` (01-network 접근자 목록 허용, 서비스 SG와 함께 붙음) |
+| 접근자 SG (DB / EFS / 캐시) | `hw-iac-dev-an2-sg-rdsappacc-01` / `hw-iac-dev-an2-sg-efsappacc-01` / `hw-iac-dev-an2-sg-cachesessionacc-01` (01-network 접근자 목록 허용, 서비스 SG와 함께 붙음) |
+| EC2 용도 SG (서비스 / 연동 / ALB) | `hw-iac-dev-an2-sg-was-01` / `hw-iac-dev-an2-sg-wasacc-01` / `hw-iac-dev-an2-sg-wasalb-01` (ec2-common이 03-compute 서버 입력의 용도마다 만듦. acc는 sg_rules.csv에 acc 줄이 있을 때만) |
 | 서브넷 (DB / EFS / 캐시 자기 서브넷, AZ a) | `hw-iac-dev-an2-sbn-db-01-a` / `hw-iac-dev-an2-sbn-efs-01-a` / `hw-iac-dev-an2-sbn-cache-01-a` (태그 서브넷이 없을 때 각 단계가 생성) |
 | 캐시 / 파라미터 그룹 | `hw-iac-dev-an2-cache-session-01` / `hw-iac-dev-an2-cache-pagrp-vk8-session-01` |
 | 용도 지정 서브넷 (01-network purpose_subnets `data`) | `hw-iac-dev-an2-sbn-data-01-a` (태그 `Use-db`, `Use-efs` …) |

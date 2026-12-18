@@ -316,7 +316,8 @@ variable "purpose_subnets" {
   description = <<-EOT
     용도 지정 서브넷 (선택): 여러 종류의 리소스가 함께 쓰는 서브넷을 01-network에서 미리 만듦
       이름 → { cidrs = { AZ 끝 글자 → CIDR }, use = [이 서브넷에 둘 종류] }
-      use: ec2, eksadm, db, efs, cache, alb, nlb, eks-<노드그룹>, ekscp, rslvin (Tier = private). 서브넷 태그 Use-<종류> = true. ec2·eksadm·eks-*가 있으면 NAT(enable_public)·S3 게이트웨이 경로도 붙임
+      use: ec2, ec2-<용도>, eksadm, db, efs, cache, alb, nlb, eks-<노드그룹>, ekscp, rslvin (Tier = private). 서브넷 태그 Use-<종류> = true. ec2·ec2-*·eksadm·eks-*가 있으면 NAT(enable_public)·S3 게이트웨이 경로도 붙임
+           ec2-<용도>: 03-compute 그 용도 서버를 이 서브넷에 둠 (용도 이름은 servers.csv purpose, 소문자·숫자. 없으면 Use-ec2 서브넷)
            eksadm: 04-eks EKS 관리 서버를 이 서브넷에 둠 (없으면 Use-ec2 서브넷. EC2 단계 없이 EKS만 만들 때)
            eks-<노드그룹>: 05-eks-node 그 노드그룹을 이 서브넷에 둠 (EKS를 routable 대역에 둘 때. AZ마다 /23 이상 권장)
            ekscp: 04-eks EKS 컨트롤 플레인 ENI(API 서버 비공개 IP)를 이 서브넷에 둠. VPC 밖(GitLab Runner·사내망)에서 TGW로 EKS API에 붙을 때 필요
@@ -340,8 +341,8 @@ variable "purpose_subnets" {
     error_message = "purpose_subnets 이름은 소문자로 시작하는 소문자·숫자 12자 이하이고, 용도 이름(edge, vpce, transit, public, ec2, db, efs, cache, eks)은 쓸 수 없습니다 (각 단계 서브넷 이름과 겹침)."
   }
   validation {
-    condition     = alltrue([for n, s in var.purpose_subnets : length(s.use) > 0 && alltrue([for u in s.use : contains(["ec2", "eksadm", "ekscp", "rslvin", "db", "efs", "cache", "alb", "nlb"], u) || can(regex("^eks-[a-z][a-z0-9]{0,9}$", u))]) && alltrue([for a in s.access : contains(["db", "efs", "cache"], a)])])
-    error_message = "purpose_subnets의 use는 ec2, eksadm, ekscp, rslvin, db, efs, cache, alb, nlb, eks-<노드그룹> 중 하나 이상이어야 하고, access는 db, efs, cache 중에서 고릅니다."
+    condition     = alltrue([for n, s in var.purpose_subnets : length(s.use) > 0 && alltrue([for u in s.use : contains(["ec2", "eksadm", "ekscp", "rslvin", "db", "efs", "cache", "alb", "nlb"], u) || can(regex("^eks-[a-z][a-z0-9]{0,9}$", u)) || can(regex("^ec2-[a-z][a-z0-9]{0,19}$", u))]) && alltrue([for a in s.access : contains(["db", "efs", "cache"], a)])])
+    error_message = "purpose_subnets의 use는 ec2, ec2-<용도>, eksadm, ekscp, rslvin, db, efs, cache, alb, nlb, eks-<노드그룹> 중 하나 이상이어야 하고, access는 db, efs, cache 중에서 고릅니다."
   }
   validation {
     condition     = alltrue(flatten([for n, s in var.purpose_subnets : [for k, c in s.cidrs : can(cidrhost(c, 0)) && cidrsubnet(c, 0, 0) == c && tonumber(split("/", c)[1]) >= 16 && tonumber(split("/", c)[1]) <= 28]]))

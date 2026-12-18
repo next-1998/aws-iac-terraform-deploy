@@ -21,14 +21,17 @@ output "contract" {
     subnet_cidrs   = { for k, s in local.all_subnets : k => s.cidr }
     # SSH 포트와 처음 만들 때 실행할 설정 스크립트 (ec2-<용도>가 user_data 앞에 붙임)
     ssh_port = var.ssh_port
-    # 접근자 목록 (01-network access_lists) → EC2 용도별 접근자 SG (SSH 포트). 운영 모드면 operation = false 목록은 뺌
-    access_lists = { for n, a in try(var.network.routing.access_lists, {}) : n => { id = a.id, max_entries = a.max_entries, project = !a.operation } if a.operation || !var.operation }
+    # 접근자 목록 (01-network access_lists). 운영 모드면 operation = false 목록(수행사)은 뺌. project_access면 수행사 목록 SSH를 공통 SG에
+    access_lists = local.access_lists
     # 22(기본)면 스크립트를 넣지 않음 (기존 서버·자동 확장 launch template이 바뀌지 않게). 바꾸면 자동 확장 서버는 순차 교체, 고정 서버는 그대로
     ssh_user_data   = var.ssh_port == 22 ? null : templatefile("${path.module}/src/ssh_port.sh", { ssh_port = var.ssh_port })
     route_table_ids = { for az in local.rt_azs : az => module.rt[az].vpc_rt.id } # 자기 서브넷의 라우트 테이블 (태그 서브넷이면 01-network 관리)
 
     # 공통 SG (서버 접근용)
     common_sg_id = module.common_sg.securitygroup_id
+    # 용도별 SG (<용도>.<app|acc|alb> → ID). ec2-app이 규칙을 붙이고 서버·ALB에 연결
+    purpose_sg_ids = { for k, m in module.purpose_sg : k => m.securitygroup_id }
+    project_access = var.project_access
 
     # 로그 그룹 암호화 CMK (00-bootstrap의 logs 키). ec2-<용도>가 Agent 로그 그룹에 씀
     logs_kms_key_arn = var.logs_kms_key_arn
@@ -56,4 +59,9 @@ output "sg_rules" {
     ingress = module.sg_ingress.rules
     egress  = module.sg_egress.rules
   }
+}
+
+output "purpose_sg_names" {
+  description = "용도별 SG 이름 (<용도>.<app|acc|alb> → 이름)"
+  value       = { for k, s in local.purpose_sg_list : k => "${local.np}-sg-${s.purpose}${s.sg == "app" ? "" : s.sg}-01" }
 }

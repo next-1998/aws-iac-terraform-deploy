@@ -21,7 +21,7 @@ workspace/
 | `02-efs` | 사이트 | EFS 유형: `efs-common` + `efs-core` (파일 시스템마다). 02-shared와 병렬 | 구현 |
 | `02-s3` | 사이트 | 업무용 S3 버킷 (`s3-core`, 버킷마다): 보안 기본값(HTTPS·TLS 1.2·암호화 강제), 접근 정책 JSON, 백업·CloudFront 태그. 02-shared·02-efs와 병렬 | 구현 |
 | `02-shared` | 사이트 | 여러 유형이 같이 쓰는 것: 사이트 인증서, 알림 토픽 (`shared-common`) | 구현 |
-| `03-compute` | 사이트 | EC2 유형: `ec2-common` + 용도별 (`ec2-was`, `ec2-webide` …) | 구현 |
+| `03-compute` | 사이트 | EC2: `ec2-common` + `ec2-app` (용도마다, 서버 목록은 `src/*.csv`) | 구현 |
 | `03-database` | 사이트 | DB 유형: `rds-common` + 엔진 조합(`rds-postgres`·`rds-mysql`·`rds-mariadb` → `rds-core`, DB마다). RDS PostgreSQL·MySQL·MariaDB, 비밀번호는 Secrets Manager 관리 | 구현 (RDS) |
 | `03-cache` | 사이트 | 캐시 유형: `cache-common` + `cache-core` (캐시마다). ElastiCache Valkey·Redis, TLS + 이름 규칙 AUTH 토큰, 자체 스냅샷 백업 | 구현 |
 | `03-opensearch` | 사이트 | **선택**. 로그 검색용 OpenSearch Serverless 컬렉션 (`opensearch-core`): VPC 안에서만, 보관 기간 정책. 05-eks-node fluent-bit가 Pod 로그를 직접 보냄 | 구현 (실계정 검증 전) |
@@ -38,7 +38,7 @@ workspace/
 - 조합 코드는 `deployment/`에 있고 단계 폴더가 호출합니다.
   - 1차 조합 `<유형>-common`: 리소스를 만들 때 필요한 것 (서브넷, 공통 SG, IAM, Lambda …)
   - 2차 조합 `<유형>-<용도>`: 만들려는 목적 리소스 (서버, 개별 SG, ALB …)
-- ALB/NLB는 네트워크 단계에서 만들지 않습니다. 필요한 리소스(예: `ec2-was`)를 만들 때 같이 만듭니다.
+- ALB/NLB는 네트워크 단계에서 만들지 않습니다. 필요한 리소스(예: `ec2-app`)를 만들 때 같이 만듭니다.
 
 ```text
 Parameter Store

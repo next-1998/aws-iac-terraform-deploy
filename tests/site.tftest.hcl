@@ -260,26 +260,31 @@ run "alb_per_purpose" {
 
 run "reject_internet_alb_without_public" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
-    common       = run.layout_v1_2az.ec2_common_contract
-    ami          = "ami-0123456789abcdef0"
-    enable_alb   = true
-    alb_internal = false
+    common        = run.layout_v1_2az.ec2_common_contract
+    purpose       = "was"
+    subnet_lookup = false
+    servers       = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
+    alb           = { internal = false }
   }
-  expect_failures = [output.alb_arn]
+  expect_failures = [output.alb]
 }
+
 
 run "reject_alb_with_1_az" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
-    common     = run.az_count_1.ec2_common_contract
-    ami        = "ami-0123456789abcdef0"
-    enable_alb = true
+    common        = run.az_count_1.ec2_common_contract
+    purpose       = "was"
+    subnet_lookup = false
+    servers       = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
+    alb           = {}
   }
-  expect_failures = [output.alb_arn]
+  expect_failures = [output.alb]
 }
+
 
 run "reject_korean_sg_description" {
   command = plan
@@ -307,12 +312,18 @@ run "reject_bad_sg_csv_rows" {
 
 run "sg_csv_rules_applied" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
-    common = run.layout_v1_2az.ec2_common_contract
-    ami    = "ami-0123456789abcdef0"
-    # BOM + Windows 줄바꿈 (Excel "CSV UTF-8" 저장 형식)
-    sg_rules_csv = "\ufeffsg,no,direction,protocol,from_port,to_port,source,description,memo\r\napp,1,egress,tcp,1521,1521,cidr:10.185.10.0/24,to legacy db,기존 DB\r\napp,2,ingress,tcp,8443,8443,sg:common,from common,\r\napp,3,egress,all,,,self,self,\r\n"
+    common        = run.layout_v1_2az.ec2_common_contract
+    purpose       = "was"
+    subnet_lookup = false
+    servers       = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
+    # 03-compute src/sg_rules.csv 중 이 용도 행 (값은 문자열)
+    sg_rules = [
+      { sg = "app", no = "1", direction = "egress", protocol = "tcp", from_port = "1521", to_port = "1521", source = "cidr:10.185.10.0/24", description = "to legacy db", memo = "기존 DB", _line = "2행" },
+      { sg = "app", no = "2", direction = "ingress", protocol = "tcp", from_port = "8443", to_port = "8443", source = "sg:common", description = "from common", memo = "", _line = "3행" },
+      { sg = "app", no = "3", direction = "egress", protocol = "all", from_port = "", to_port = "", source = "self", description = "self", memo = "", _line = "4행" },
+    ]
   }
   assert {
     condition     = length([for k, r in output.sg_rules.egress : r if r.cidr_ipv4 == "10.185.10.0/24" && r.from_port == 1521]) == 1
@@ -327,6 +338,7 @@ run "sg_csv_rules_applied" {
     error_message = "CSV self 규칙: ${jsonencode(output.sg_rules.egress)}"
   }
 }
+
 
 ############################################################
 # 잘못된 입력은 plan에서 막힘 (network-base 단독 실행)
@@ -507,17 +519,20 @@ run "reject_weekend_stop_without_ec2_endpoint" {
 ############################################################
 run "ec2_role_has_cloudwatch_agent_policy" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
-    common      = run.layout_v1_2az.ec2_common_contract
-    ami         = "ami-0123456789abcdef0"
-    policy_arns = { cloudwatch_agent = "arn:aws:iam::111111111111:policy/other" } # 덮어쓰기 시도
+    common        = run.layout_v1_2az.ec2_common_contract
+    purpose       = "was"
+    subnet_lookup = false
+    servers       = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
+    policy_arns   = { "1" = "arn:aws:iam::111111111111:policy/other" } # policies.csv 정책 (필수 정책은 덮어쓸 수 없음)
   }
   assert {
-    condition     = module.role_policy.policy_arns["cloudwatch_agent"] == "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy" && module.role_policy.policy_arns["ssm"] == "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-    error_message = "필수 정책이 빠지거나 덮어써짐: ${jsonencode(module.role_policy.policy_arns)}"
+    condition     = module.role_policy.policy_arns["cloudwatch_agent"] == "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy" && module.role_policy.policy_arns["ssm"] == "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore" && module.role_policy.policy_arns["p1"] == "arn:aws:iam::111111111111:policy/other"
+    error_message = "필수 정책이 빠지거나 추가 정책이 없음: ${jsonencode(module.role_policy.policy_arns)}"
   }
 }
+
 
 run "reject_closed_network_without_cloudwatch_endpoints" {
   command = plan
@@ -535,16 +550,19 @@ run "reject_closed_network_without_cloudwatch_endpoints" {
 ############################################################
 run "ec2_egress_closed_by_default" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
-    common = run.layout_v1_2az.ec2_common_contract
-    ami    = "ami-0123456789abcdef0"
+    common        = run.layout_v1_2az.ec2_common_contract
+    purpose       = "was"
+    subnet_lookup = false
+    servers       = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
   }
   assert {
     condition     = !anytrue([for k, r in output.sg_rules.egress : r.cidr_ipv4 == "0.0.0.0/0"]) && length(output.sg_rules.egress) > 0
     error_message = "EC2 SG 아웃바운드에 0.0.0.0/0이 있으면 안 됨"
   }
 }
+
 
 ############################################################
 # src/sg_rules.example.csv 예제가 형식에 맞는지 (복사해서 쓰는 예제라 항상 통과해야 함)
@@ -562,34 +580,7 @@ run "sg_example_csv_common" {
   }
 }
 
-run "sg_example_csv_was" {
-  command = plan
-  module { source = "../deployment/ec2-was" }
-  variables {
-    common       = run.layout_v1_2az.ec2_common_contract
-    ami          = "ami-0123456789abcdef0"
-    enable_alb   = true # 예제에 alb 행이 있음
-    sg_rules_csv = file("../deployment/ec2-was/src/sg_rules.example.csv")
-  }
-  assert {
-    condition     = length([for k, r in output.sg_rules.ingress : k if !startswith(k, "base|")]) == 2 && length([for k, r in output.sg_rules.egress : k if !startswith(k, "base|")]) == 3
-    error_message = "ec2-was 예제: ${jsonencode(keys(output.sg_rules.ingress))} ${jsonencode(keys(output.sg_rules.egress))}"
-  }
-}
 
-run "sg_example_csv_webide" {
-  command = plan
-  module { source = "../deployment/ec2-webide" }
-  variables {
-    common       = run.layout_v1_2az.ec2_common_contract
-    ami          = "ami-0123456789abcdef0"
-    sg_rules_csv = file("../deployment/ec2-webide/src/sg_rules.example.csv")
-  }
-  assert {
-    condition     = length([for k, r in output.sg_rules.ingress : k if !startswith(k, "base|")]) == 1 && length([for k, r in output.sg_rules.egress : k if !startswith(k, "base|")]) == 2
-    error_message = "ec2-webide 예제: ${jsonencode(keys(output.sg_rules.ingress))} ${jsonencode(keys(output.sg_rules.egress))}"
-  }
-}
 
 ############################################################
 # SG CSV: 코드 기본 규칙과 같은 규칙, 표기만 다른 중복, 규칙 한도 (모두 apply 실패 원인 → plan에서 막음)
@@ -709,60 +700,73 @@ run "reject_invalid_no" {
 ############################################################
 run "agent_log_groups_precreated_14_days" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
-    common = run.layout_v1_2az.ec2_common_contract
-    ami    = "ami-0123456789abcdef0"
+    common        = run.layout_v1_2az.ec2_common_contract
+    purpose       = "was"
+    subnet_lookup = false
+    servers       = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
   }
   assert {
-    # 기본은 OS 로그(messages), 인증 로그(secure). 이름 규칙: /<VPC 이름>/<리소스 유형>/<리소스 이름>/<로그 이름>
+    # 기본은 OS 로그(messages), 인증 로그(secure). 이름 규칙: /<VPC 이름>/<리소스 유형>/<리소스 이름>/<로그 이름> (용도의 서버가 같이 씀)
     condition     = jsonencode(output.agent_log_groups) == jsonencode({ messages = "/simple-vpc/ec2/hw-iac-dev-an2-ec2-was/messages", secure = "/simple-vpc/ec2/hw-iac-dev-an2-ec2-was/secure" })
     error_message = "Agent 로그 그룹: ${jsonencode(output.agent_log_groups)}"
   }
   assert {
-    # Agent 설치·설정 SSM 연결이 서버마다 하나
+    # Agent 설치·설정 SSM 연결이 용도마다 하나
     condition     = keys(output.cloudwatch_agent) == ["hw-iac-dev-an2-ssa-wascwagent-01"]
     error_message = "Agent SSM 연결: ${jsonencode(keys(output.cloudwatch_agent))}"
   }
 }
 
+
 run "cloudwatch_agent_off_without_os_log_groups" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
     common           = run.layout_v1_2az.ec2_common_contract
-    ami              = "ami-0123456789abcdef0"
+    purpose          = "was"
+    subnet_lookup    = false
+    servers          = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
     agent_log_groups = { app = "애플리케이션 로그" }
   }
   assert {
-    # messages, secure 로그 그룹이 없으면 Agent 기본 설정을 걸지 않음 (Agent가 로그 그룹을 만들지 않도록)
     condition     = length(output.cloudwatch_agent) == 0 && keys(output.agent_log_groups) == ["app"]
     error_message = "Agent SSM 연결: ${jsonencode(keys(output.cloudwatch_agent))}"
   }
 }
 
+
 run "sg_base_rule_signature_format" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
-    common = run.layout_v1_2az.ec2_common_contract
-    ami    = "ami-0123456789abcdef0"
+    common        = run.layout_v1_2az.ec2_common_contract
+    purpose       = "was"
+    subnet_lookup = false
+    servers       = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
   }
   assert {
-    # 폴더의 기본 규칙 서명이 helper의 CSV 서명 형식과 같아야 중복 검사가 동작함
+    # 기본 규칙 서명이 helper의 CSV 서명 형식과 같아야 중복 검사가 동작함
     condition     = contains(output.sg_base_rules, "app|egress|-1|||cidr:${lower(run.layout_v1_2az.vpc_cidrs[0])}")
     error_message = "기본 규칙 서명: ${jsonencode(output.sg_base_rules)}"
   }
 }
 
+
 run "volumes_kept_when_protected" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
     common          = run.layout_v1_2az.ec2_common_contract
-    ami             = "ami-0123456789abcdef0"
+    purpose         = "was"
+    subnet_lookup   = false
+    servers         = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
     protect_volumes = true
-    ebs_volumes     = [{ device_name = "/dev/sdf", volume_size = 50, mount_point = "/data" }, { device_name = "/dev/sdg", volume_size = 100 }]
+    volumes = {
+      "1-1" = { server_no = "1", no = "1", device_name = "/dev/sdf", volume_size = 50, mount_point = "/data" }
+      "1-2" = { server_no = "1", no = "2", device_name = "/dev/sdg", volume_size = 100 }
+    }
   }
   assert {
     # EC2는 루트만, 데이터 볼륨은 따로 만들어 붙임 (볼륨마다 볼륨 + 연결)
@@ -770,19 +774,22 @@ run "volumes_kept_when_protected" {
     error_message = "데이터 볼륨: ${length(module.data_volume)}개, 연결 ${length(module.data_volume_attachment)}개"
   }
   assert {
-    # mount_point가 있는 볼륨만 마운트 대상 → 마운트용 SSM 연결 1개, 붙이기만 하는 볼륨은 대상 아님
-    condition     = length(output.volume_mount) == 1 && keys(local.mount_volumes) == ["/dev/sdf"]
-    error_message = "마운트 대상: ${jsonencode(keys(local.mount_volumes))}"
+    # mount_point가 있는 볼륨만 마운트 대상 → 서버의 마운트 SSM 연결 1개
+    condition     = keys(output.volume_mount) == ["hw-iac-dev-an2-ssa-wasmount-01"] && keys(local.mount_lines) == ["1"] && length(local.mount_lines["1"]) == 1
+    error_message = "마운트 대상: ${jsonencode(local.mount_lines)}"
   }
 }
 
+
 run "no_mount_without_mount_point" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
-    common      = run.layout_v1_2az.ec2_common_contract
-    ami         = "ami-0123456789abcdef0"
-    ebs_volumes = [{ device_name = "/dev/sdf", volume_size = 50 }]
+    common        = run.layout_v1_2az.ec2_common_contract
+    purpose       = "was"
+    subnet_lookup = false
+    servers       = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
+    volumes       = { "1-1" = { server_no = "1", no = "1", device_name = "/dev/sdf", volume_size = 50 } }
   }
   assert {
     condition     = length(output.volume_mount) == 0 && length(module.data_volume) == 1
@@ -790,30 +797,42 @@ run "no_mount_without_mount_point" {
   }
 }
 
+
 run "reject_system_mount_point" {
+  # 입력 검사는 03-compute의 module/_ec2_app_csv (errors → 03-compute output ec2_input_check가 막음)
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../../aws-iac-terraform-module/module/_ec2_app_csv" }
   variables {
-    common      = run.layout_v1_2az.ec2_common_contract
-    ami         = "ami-0123456789abcdef0"
-    ebs_volumes = [{ device_name = "/dev/sdf", volume_size = 50, mount_point = "/var" }]
+    name_prefix = "hw-iac-dev-an2"
+    az_letters  = ["a", "b"]
+    servers     = [{ purpose = "was", no = "1", ami = "ami-0123456789abcdef0" }]
+    volumes     = [{ purpose = "was", server_no = "1", no = "1", device_name = "/dev/sdf", volume_size = "50", mount_point = "/var" }]
   }
-  expect_failures = [var.ebs_volumes]
+  assert {
+    condition     = length(output.errors) == 1 && strcontains(output.errors[0], "mount_point '/var'") && length(output.apps) == 0
+    error_message = "errors: ${jsonencode(output.errors)}"
+  }
 }
+
 
 run "reject_duplicate_mount_point" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../../aws-iac-terraform-module/module/_ec2_app_csv" }
   variables {
-    common = run.layout_v1_2az.ec2_common_contract
-    ami    = "ami-0123456789abcdef0"
-    ebs_volumes = [
-      { device_name = "/dev/sdf", volume_size = 50, mount_point = "/data" },
-      { device_name = "/dev/sdg", volume_size = 50, mount_point = "/data/" },
+    name_prefix = "hw-iac-dev-an2"
+    az_letters  = ["a", "b"]
+    servers     = [{ purpose = "was", no = "1", ami = "ami-0123456789abcdef0" }]
+    volumes = [
+      { purpose = "was", server_no = "1", no = "1", device_name = "/dev/sdf", volume_size = "50", mount_point = "/data" },
+      { purpose = "was", server_no = "1", no = "2", device_name = "/dev/sdg", volume_size = "50", mount_point = "/data/" },
     ]
   }
-  expect_failures = [var.ebs_volumes]
+  assert {
+    condition     = length(output.errors) == 1 && strcontains(output.errors[0], "같은 mount_point")
+    error_message = "errors: ${jsonencode(output.errors)}"
+  }
 }
+
 
 ############################################################
 # prefix list CSV (deployment/network-base/src/prefix_lists.csv → module/_prefix_lists_csv)
@@ -900,10 +919,12 @@ run "same_stage_sg_reference_by_name" {
 ############################################################
 run "autoscale_off_by_default" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
-    common = run.layout_v1_2az.ec2_common_contract
-    ami    = "ami-0123456789abcdef0"
+    common        = run.layout_v1_2az.ec2_common_contract
+    purpose       = "was"
+    subnet_lookup = false
+    servers       = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
   }
   assert {
     condition     = output.autoscale == null && length(module.asg) == 0 && length(module.initial_image) == 0 && length(module.asg_alarm) == 0
@@ -911,52 +932,63 @@ run "autoscale_off_by_default" {
   }
 }
 
+
 run "autoscale_with_initial_image" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
-    common      = run.layout_v1_2az.ec2_common_contract
-    ami         = "ami-0123456789abcdef0"
-    enable_alb  = true
-    ebs_volumes = [{ device_name = "/dev/sdf", volume_size = 20, mount_point = "/data" }]
-    autoscale   = { enabled = true, max_extra = 2 }
+    common        = run.layout_v1_2az.ec2_common_contract
+    purpose       = "was"
+    subnet_lookup = false
+    servers       = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
+    alb           = {}
+    volumes       = { "1-1" = { server_no = "1", no = "1", device_name = "/dev/sdf", volume_size = 20, mount_point = "/data" } }
+    autoscale     = { max_extra = 2, instance_type = "t3.micro", first_server = 1 }
   }
   assert {
-    # autoscale.ami가 없으면 고정 서버로 최초 이미지, ALB 대상 그룹에 연결, 알람 2개·정책 2개, 주말 중지는 기본 꺼짐
+    # autoscale.ami가 없으면 첫 서버로 최초 이미지, ALB 대상 그룹에 연결, 알람 2개·정책 2개
     condition = (
       length(module.initial_image) == 1 && length(module.asg) == 1 && length(module.asg_tg) == 1 &&
-      length(module.asg_policy) == 1 && length(module.asg_alarm) == 1 && length(module.asg_schedule) == 0 &&
-      output.autoscale.initial_image
+      length(module.asg_policy) == 1 && length(module.asg_alarm) == 1 && output.autoscale.initial_image && output.autoscale.image_server == "1"
     )
     error_message = "자동 확장 구성: ${jsonencode(output.autoscale)}"
   }
 }
 
-run "autoscale_with_fixed_ami_and_weekend_stop" {
+
+run "autoscale_with_fixed_ami" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../deployment/ec2-app" }
   variables {
-    common    = run.layout_v1_2az.ec2_common_contract
-    ami       = "ami-0123456789abcdef0"
-    autoscale = { enabled = true, ami = "ami-0fedcba9876543210", max_extra = 3, weekend_stop = { enabled = true } }
+    common        = run.layout_v1_2az.ec2_common_contract
+    purpose       = "was"
+    subnet_lookup = false
+    servers       = { "1" = { no = 1, nn = "01", ami = "ami-0123456789abcdef0", instance_type = "t3.micro", root_volume_size = 30 } }
+    autoscale     = { max_extra = 3, ami = "ami-0fedcba9876543210", instance_type = "t3.micro", first_server = 1 }
   }
   assert {
-    # 고정 AMI ID가 있으면 최초 이미지를 만들지 않음, ALB를 끄면 대상 그룹 연결 없음, 주말 중지 켜면 예약 2개
-    condition     = length(module.initial_image) == 0 && output.autoscale.image_id == "ami-0fedcba9876543210" && length(module.asg_tg) == 0 && length(module.asg_schedule) == 1
+    # 고정 AMI ID가 있으면 최초 이미지를 만들지 않음, ALB가 없으면 대상 그룹 연결 없음 (확장 서버 주말 중지는 1차 범위에서 뺌)
+    condition     = length(module.initial_image) == 0 && output.autoscale.image_id == "ami-0fedcba9876543210" && length(module.asg_tg) == 0
     error_message = "고정 AMI: ${jsonencode(output.autoscale)}"
   }
 }
 
+
 run "reject_autoscale_thresholds" {
   command = plan
-  module { source = "../deployment/ec2-was" }
+  module { source = "../../aws-iac-terraform-module/module/_ec2_app_csv" }
   variables {
-    common    = run.layout_v1_2az.ec2_common_contract
-    ami       = "ami-0123456789abcdef0"
-    autoscale = { enabled = true, max_extra = 2, scale_out = 60, scale_in = 70 }
+    name_prefix = "hw-iac-dev-an2"
+    az_letters  = ["a", "b"]
+    servers     = [{ purpose = "was", no = "1", ami = "ami-0123456789abcdef0" }]
+    purposes    = [{ purpose = "was", autoscale_max = "2", scale_out = "60", scale_in = "70" }]
   }
-  expect_failures = [var.autoscale]
+  assert {
+    condition     = length(output.errors) == 1 && strcontains(output.errors[0], "scale_in")
+    error_message = "errors: ${jsonencode(output.errors)}"
+  }
 }
+
 
 ############################################################
 # SG 규칙 CSV 검사 보강 (QA)

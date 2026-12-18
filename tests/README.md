@@ -1,6 +1,6 @@
 # tests
 
-`deployment/` 조합 코드를 단계 구분 없이 직접 이어서(network-base → shared-common → ec2-common → ec2-was, ec2-webide) 검사하는 통합 테스트입니다. mock provider를 쓰므로 **AWS에 접속하지 않습니다.**
+`deployment/` 조합 코드를 단계 구분 없이 직접 이어서(network-base → shared-common → ec2-common → ec2-app (was·webide 두 용도)) 검사하는 통합 테스트입니다. mock provider를 쓰므로 **AWS에 접속하지 않습니다.**
 
 ```bash
 terraform -chdir=tests init
