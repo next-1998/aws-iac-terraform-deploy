@@ -99,6 +99,13 @@ bash tests/nested_checks.sh
   - 문서: 03-compute README·`src/README.md`, `deployment/ec2-app/README.md`, ec2-common README, network-base README(use 목록), NAMING.md(EC2 용도 SG), 루트 README, `DESIGN-ec2-asg.md`(대체됨 표시)
   - **배포된 사이트 영향**: module 주소·SG 이름이 바뀜 (`module.ec2_was` → `module.ec2_app["was"]` 등) → 서버 재생성. 지금은 배포된 사이트 없음
   - **커밋·push함 (2026-12-18, 사용자 요청)**. **다음**: 실계정 확인 (00 → 01 → 02-shared → 03-compute, 약 1시간 30분: CSV 서버 2용도, `Use-ec2-<용도>` 서브넷, ALB, 자동 확장 최초 이미지, 마운트·Agent `DISK_MAP`) → 할 일 6번
+  - **인수인계 (2026-12-18 마감, 다른 환경에서 이어 감)**: 커밋 module `794d1c1`, deploy `2918927`
+    1. 시작: 세 repo `git pull` (브랜치 `tf1.17-aws6_mgkim`). test-iac 서버를 켜고(꺼져 있으면 사용자에게 요청) 서버 `~/iac/` module·deploy도 pull. **서버에서는 push 안 함**, 시험 tfvars·CSV는 서버에서만 만들고 커밋 안 함
+    2. 시험 값 (서버): 01-network `purpose_subnets`에 `use = ["ec2-was"]` 서브넷 하나 (나머지 용도는 `Use-ec2` 대체 경로 확인용), 03-compute `src/*.csv`에 용도 2개(예: was 서버 2대 + ALB + 자동 확장 최초 이미지 + 볼륨 마운트, webide 1대), 용도끼리 `sg:<용도>.<sg>` 참조 1줄. **CSV 하나는 Excel로 저장**해 BOM·`TRUE`/`FALSE` 확인
+    3. 순서: 00 → 01 → 02-shared → 03-compute apply → 다시 plan 변경 0
+    4. 확인: 서버별 서브넷(`Use-ec2-was` / `Use-ec2`), 서버마다 마운트·fstab, CloudWatch Agent 디스크 지표(`DISK_MAP`, `cwagent_setup.sh`는 `bash -n`만 해 봄), ALB 대상 그룹에 서버 전부 healthy, 자동 확장 최초 이미지(AMI) 생성, SG 교차 참조 규칙
+    5. 결과는 이 파일·`03-compute/DESIGN-ec2-app.md` 상태 줄에 기록 → 전체 destroy (03 → 00 역순) → 남은 리소스 확인 → test-iac 중지
+    - 삭제 금지: A IAM 정책 `NdsManagingPolicy`·`NdsOperatingPolicy`·`sts`, test-iac 인스턴스·EIP·기본 VPC·역할 `role-terraform-iac`. 서버로 파일을 `git archive`로 보낼 땐 `core.autocrlf=false`
 - **2026-12-18 2차 (할 일 목록 정함 + 1~3 처리)** — 위 "할 일 목록"
   - 이슈 #2: 구현 내용·실계정 결과 댓글 후 닫음 (completed)
   - `legacy/` 삭제 (현재 파일만, README·이 파일 구조 설명 줄도). 이력에는 남아 있음 → 이력 삭제는 결정 대기
