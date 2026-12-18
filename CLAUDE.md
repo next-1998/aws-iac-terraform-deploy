@@ -13,7 +13,6 @@
   - 같은 번호끼리는 서로 의존하지 않는다 (병렬 apply 가능). 앞 단계 값은 **Parameter Store**(`/iac/<site>/<단계>/...`)로 읽는다.
   - 삭제는 번호의 반대 순서.
 - `deployment/`: 조합 코드. `<유형>-common`(1차: 서브넷·공통 SG·IAM 등) + `<유형>-<용도>`(2차: 목적 리소스).
-- `legacy/`: 이전 구조 코드. 참고용, 수정·실행하지 않는다.
 
 ## 설계 원칙 (사용자가 정함, 지킬 것)
 - **Lambda 사용 지양**: 운영 시 Lambda가 관리 포인트(코드·런타임 버전·권한·장애)가 되므로 최대한 쓰지 않는다. AWS 관리형 기능이나 Terraform 리소스로 해결할 수 있으면 그쪽을 택한다. 꼭 필요하면 이유를 남기고 사용자에게 먼저 확인한다.
@@ -45,7 +44,55 @@ bash tests/nested_checks.sh
 - 작업 시작: `git pull` (module repo도 같이). 작업 끝: 아래 "작업 현황"을 갱신하고 커밋·push.
 - 다른 PC의 Claude는 이 파일만 보고 이어서 작업하므로, 진행 중인 일과 다음 할 일을 구체적으로 적는다.
 
+## 할 일 목록 (2026-12-18 사용자와 정한 순서, 진행하면 상태 갱신)
+상태: ✅ 끝남 · ⏸ 보류 · (빈칸) 할 일
+
+**1단계: 바로 할 것**
+1. ✅ 이슈 #2 구현 완료 댓글 + 닫음 (2026-12-18)
+2. ✅ Runner 기본 1대로 (cicd 03-runner `runner.count` 기본 1, 2026-12-18)
+3. ✅ `legacy/` 정리: 현재 파일에서 삭제 (2026-12-18). **git 이력에서 지울지는 결정 대기** (이력 재작성 + 강제 push 필요)
+4. ⏸ 단순화 ①: ec2-was·webide를 한 모듈로 (사용자 보류 2026-12-18)
+5. ⏸ EC2 용도별 서브넷 `Use-ec2-<용도>` (사용자 보류 2026-12-18, 4와 같이)
+
+**2단계: 구조 정리 (결정 필요)**
+
+6. 단순화 ⑤: 쓰지 않을 선택형 빼기
+7. 단순화 ③: 입력 방식 하나로 (CSV / tfvars / 둘 다)
+8. 단순화 ②: 00-bootstrap·backup·network-base deploy·cicd 중복 공용화 (공용 위치 결정)
+9. standalone 06 관리용 이미지 접두어를 `mgmt/`로 맞출지
+10. 단순화 ④: SG 규칙 CSV 처리 공용화 (틀리면 규칙 재생성 → 마지막에)
+
+**3단계: 운영 준비**
+
+11. 운영 보호: prd 승인(protected environment), 태그 규칙, module 버전 고정, 이중화 conftest
+12. CI/CD 모드인데 06 `image_registry`가 Runner 계정이 아니면 plan 경고 (선택)
+13. 06 mgmt 노드 크기 안내 (켜는 구성요소별 requests 합)
+14. 06 작은 개선: istiod·gateway 노드 분산, Karpenter 노드 Name 태그, Kyverno 제외 namespace
+
+**4단계: 실계정 검증 (2·3단계 코드가 모이면 한 번에)**
+
+15. 07 앱을 B ECR `svc/app/...`에서 받는지, Kyverno 허용 목록에 B `svc`
+16. B 00이 49개인 이유 확인
+17. Backup 새 유형 이름(`BackupExternal-*`)을 모듈 기본값에
+18. 단순화 뒤 plan 변경 0 확인 (state 이동 검증)
+
+**5단계: 큰 기능 (설계부터)**
+
+19. Identity Center + Keycloak (아래 "2026-12-17 2차" 보류 1)
+20. Argo CD (19와 연결, 아래 "2026-12-14 7차")
+21. 06 남은 선택형: External Secrets, Prometheus·Grafana
+22. internal → private NAT 경로, 폐쇄망 프록시 egress 실계정 확인
+
+**언제든**
+
+23. PC hosts 파일 `gitlab.cicdtest.iac.internal` 줄 2개 지우기 (관리자 권한)
+
 ## 작업 현황
+- **2026-12-18 2차 (할 일 목록 정함 + 1~3 처리)** — 위 "할 일 목록"
+  - 이슈 #2: 구현 내용·실계정 결과 댓글 후 닫음 (completed)
+  - `legacy/` 삭제 (현재 파일만, README·이 파일 구조 설명 줄도). 이력에는 남아 있음 → 이력 삭제는 결정 대기
+  - cicd Runner 기본 1대 (cicd repo 작업 현황)
+  - 단순화 ①·EC2 용도별 서브넷은 사용자 보류
 - **2026-12-18 (07 앱 레지스트리 기본값 = 이 계정 ECR `svc`, mock 테스트만, 실계정 확인 전)**
   - **사용자 결정**: 앱 이미지 저장소 접두어 **`svc`** (관리용 `mgmt`와 짝) → 저장소 `svc/app/<서비스>/<이름>` (07 입력 형식 `app/<서비스>/<이름>:<태그>` 그대로). 앱은 각 서비스 계정 ECR
   - 07: `image_registry` null이면 **이 계정 ECR `<계정>.dkr.ecr.<리전>.amazonaws.com/<app_repository_prefix>`** (새 입력 `app_repository_prefix` 기본 `svc`). 전에는 06 계약 레지스트리를 따라가서 CI/CD 구성이면 앱도 중앙 ECR(`mgmt/app/...`)로 갔음 (12-17 시험 demo 2개). "레지스트리 없음" 오류 제거. 테스트 19 통과 (새: 기본 svc·접두어 변경, `no_registry_blocks` 대체, 비 ECR 시험 run은 07 `image_registry` 직접 넣음)
